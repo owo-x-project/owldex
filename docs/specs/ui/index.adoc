@@ -4,6 +4,49 @@
 
 常駐プロセスが localhost で配信する、正本を閲覧するための UI。
 
-== 文書
+== 表示
 
-* xref:requirements.adoc[要件]
+[[ui.readable]]読みやすく組む::
+日本語の組版、読みやすい行の長さ、目次、ダークモード、コードの色分けを備え、見やすさを最優先にする。
+
+[[ui.server-rendered]]HTML をサーバー側で作る::
+正本の HTML は常駐プロセスが作り、ブラウザ側での組み立てを待たずに表示する。
+
+[[ui.requirement-cards]]要件を見出しで示す::
+要件は見出しを主に表示し、本文の細部は折りたためる。
+ID は見出しにポインターを重ねたときに示し、コピーできる。
+要件ごとに、それを参照している設計とテストの数を示す。
+
+== 軽快さ
+
+[[ui.partial-navigation]]ページの一部だけを差し替える::
+画面の移動ではページ全体を読み直さず、変わる部分だけを差し替える。
+リンクにポインターを重ねた時点で、移動先を先に読み込む。
+
+[[ui.live-update]]ファイルの変更をすぐに映す::
+正本が変わったら、常駐プロセスが SSE で知らせ、スクロールの位置を保ったまま表示を差分で更新する。
+
+[[ui.no-build-step]]UI の部品はビルド工程なしで作る::
+UI の部品は素の JavaScript の Web Components で作り、npm やビルドの工程を持たない。
+
+== worktree と差分
+
+[[ui.worktrees]]worktree ごとの正本を見られる::
+リポジトリのすべての worktree を切り替えて、それぞれの正本を見られる。
+関連する要件: xref:../workspace/requirements.adoc#workspace.all-worktrees[すべての worktree を受け持つ]。
+
+[[ui.diff]]差分を見られる::
+worktree どうしの差分と、各 worktree の push していない差分を見られる。
+差分は、描画した文書の上で強調する表示と、ソースの差分の表示を切り替えられる。
+関連する要件: xref:../workspace/requirements.adoc#workspace.git-read-only[git を読み取りだけに使う]。
+
+== プラグインによる拡張
+
+[[ui.plugin-tiers]]プラグインは 3 つの段階で表示を拡張できる::
++
+--
+. 静的な断片: プラグインが HTML や SVG の断片を返し、UI がそれを埋め込む
+. 標準の部品: プラグインがタグとデータを返し、本体の部品（並べ替えと絞り込みのできる表、拡大と移動のできる図、タブなど）が描く
+. 独自の部品: プラグインが同梱した Web Component を、Shadow DOM で切り離して描く
+--
+関連する要件: xref:../plugin-host/index.adoc#plugin-host.headless[UI がなくても動く]。

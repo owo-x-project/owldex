@@ -1,1 +1,3 @@
-{"id": "check-suppression", "about": "check/requirements.adoc#check.no-suppression", "rejected": "検査に例外の指定を設ける", "reason": "規則が少なく、どれも直せば済む"}
+{"id": "check-suppression", "about": "check/index.adoc#check.no-suppression", "rejected": "検査に例外の指定を設ける", "reason": "規則が少なく、どれも直せば済む"}
+{"id": "fix-handwritten-only", "about": "check/index.adoc#check.fix", "rejected": "検査で見つけた問題をすべて人や AI が手で直す", "reason": "リンクの漏れや並び順など判断のいらない問題まで手で直すと、手間が増えて直し漏れも出る"}
+{"id": "hook-report-only", "about": "check/index.adoc#check.after-edit", "rejected": "編集の直後のフックでは問題を示すだけにし、--fix は AI か人が実行する", "reason": "判断のいらない修正まで AI に手で行わせることになる"}

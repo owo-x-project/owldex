@@ -8,7 +8,7 @@ docs/plans/main/phase-03-review-plugin-api.md を読み、何を決めるかを�
 
 ## 目的と前提
 
-[プラグインホストの要件](../../specs/plugin-host/requirements.adoc)と [UI の要件](../../specs/ui/requirements.adoc)のプラグインによる拡張を満たす API を決める。
+[プラグインホストの要件](../../specs/plugin-host/index.adoc)と [UI の要件](../../specs/ui/index.adoc)のプラグインによる拡張を満たす API を決める。
 
 決めること:
 

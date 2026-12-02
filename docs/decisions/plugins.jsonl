@@ -1,9 +1,9 @@
-{"id": "typst-in-core", "about": "plugins/pdf/requirements.adoc#plugins.pdf.typst", "rejected": "Typst を本体に組み込む", "reason": "本体が数十 MB になる。既定で有効なプラグインにしても、導入した時点で使えることは変わらない"}
-{"id": "decisions-in-specs", "about": "plugins/decisions/requirements.adoc#plugins.decisions.not-specs", "rejected": "取捨選択の記録を正本に含める", "reason": "正本は今の事実だけを持つ"}
-{"id": "plan-status-folders", "about": "plugins/plan/requirements.adoc#plugins.plan.derived-status", "rejected": "作業計画の状態をフォルダ（doing、ready、waiting）で表す", "reason": "フォルダの移動と表の更新がブランチごとに食い違い、取り込みでぶつかる。状態はファイル名から計算できる"}
-{"id": "plan-handwritten-index", "about": "plugins/plan/requirements.adoc#plugins.plan.derived-status", "rejected": "作業計画の早見表を手で書く", "reason": "ファイル名から導けるので二重の管理になる"}
-{"id": "plan-carryover-notes", "about": "plugins/plan/requirements.adoc#plugins.plan.no-carryover", "rejected": "持ち越しを担当ごとのメモに溜める", "reason": "溜める場所があると持ち越しが放置される"}
-{"id": "plan-asciidoc", "about": "plugins/plan/requirements.adoc#plugins.plan.markdown", "rejected": "作業計画を AsciiDoc で書く", "reason": "正本ではなく、AI が書きやすい形を優先する。形式でも正本と区別できる"}
-{"id": "diagram-free-kinds", "about": "plugins/diagram/requirements.adoc#plugins.diagram.kinds", "rejected": "図の種類の名前を自由にする", "reason": "足りない図を提案できなくなる"}
-{"id": "plan-untracked", "about": "plugins/plan/requirements.adoc#plugins.plan.markdown", "rejected": "作業計画を git で管理せず .owldex/ に置く", "reason": "チームで共有し、ほかの worktree からも同じ計画を見られるようにする"}
+{"id": "typst-in-core", "about": "plugins/pdf/index.adoc#plugins.pdf.typst", "rejected": "Typst を本体に組み込む", "reason": "本体が数十 MB になる。既定で有効なプラグインにしても、導入した時点で使えることは変わらない"}
+{"id": "decisions-in-specs", "about": "plugins/decisions/index.adoc#plugins.decisions.not-specs", "rejected": "取捨選択の記録を正本に含める", "reason": "正本は今の事実だけを持つ"}
+{"id": "plan-status-folders", "about": "plugins/plan/index.adoc#plugins.plan.derived-status", "rejected": "作業計画の状態をフォルダ（doing、ready、waiting）で表す", "reason": "フォルダの移動と表の更新がブランチごとに食い違い、取り込みでぶつかる。状態はファイル名から計算できる"}
+{"id": "plan-handwritten-index", "about": "plugins/plan/index.adoc#plugins.plan.derived-status", "rejected": "作業計画の早見表を手で書く", "reason": "ファイル名から導けるので二重の管理になる"}
+{"id": "plan-carryover-notes", "about": "plugins/plan/index.adoc#plugins.plan.no-carryover", "rejected": "持ち越しを担当ごとのメモに溜める", "reason": "溜める場所があると持ち越しが放置される"}
+{"id": "plan-asciidoc", "about": "plugins/plan/index.adoc#plugins.plan.markdown", "rejected": "作業計画を AsciiDoc で書く", "reason": "正本ではなく、AI が書きやすい形を優先する。形式でも正本と区別できる"}
+{"id": "diagram-free-kinds", "about": "plugins/diagram/index.adoc#plugins.diagram.kinds", "rejected": "図の種類の名前を自由にする", "reason": "足りない図を提案できなくなる"}
+{"id": "plan-untracked", "about": "plugins/plan/index.adoc#plugins.plan.markdown", "rejected": "作業計画を git で管理せず .owldex/ に置く", "reason": "チームで共有し、ほかの worktree からも同じ計画を見られるようにする"}
 {"id": "plan-in-core", "about": "plugins/index.adoc", "rejected": "作業計画を本体の標準の機能にする", "reason": "本体を正本の管理だけに保つ。プラグインの API を試す最初の題材にもなる"}

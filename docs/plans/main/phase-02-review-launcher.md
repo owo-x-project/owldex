@@ -8,7 +8,7 @@ docs/plans/main/phase-02-review-launcher.md を読み、何を決めるかをユ
 
 ## 目的と前提
 
-[配布の要件](../../specs/distribution/requirements.adoc)を、Git Bash も curl もない Windows を含めて満たせる形を決める。
+[配布の要件](../../specs/distribution/index.adoc)を、Git Bash も curl もない Windows を含めて満たせる形を決める。
 
 決めること:
 

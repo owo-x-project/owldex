@@ -11,19 +11,19 @@ PDF への書き出しは既定で有効とする。
 
 |`plan`
 |`docs/plans/`
-|作業計画の管理。xref:plan/requirements.adoc[作業計画の要件] を参照
+|作業計画の管理。xref:plan/index.adoc[作業計画] を参照
 
 |`decisions`
 |`docs/decisions/`
-|取捨選択の記録。xref:decisions/requirements.adoc[取捨選択の記録の要件] を参照
+|取捨選択の記録。xref:decisions/index.adoc[取捨選択の記録] を参照
 
 |`diagram`
 |付随ファイル `*.d2`
-|D2 による図の作成と表示、足りない図の提案、書き出し。xref:diagram/requirements.adoc[図の要件] を参照
+|D2 による図の作成と表示、足りない図の提案、書き出し。xref:diagram/index.adoc[図] を参照
 
 |`pdf`
 |なし
-|正本の PDF への書き出し。既定で有効。xref:pdf/requirements.adoc[PDF の要件] を参照
+|正本の PDF への書き出し。既定で有効。xref:pdf/index.adoc[PDF ] を参照
 
 |`estimate`
 |`docs/estimates/`

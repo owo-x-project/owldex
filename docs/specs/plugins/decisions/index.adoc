@@ -4,6 +4,36 @@
 
 `docs/decisions/` に、検討して採らなかった案と短い理由を積み重ねる公式プラグイン。
 
-== 文書
+== 要件
 
-* xref:requirements.adoc[要件]
+[[plugins.decisions.not-specs]]取捨選択の記録は正本に含めない::
+記録は正本ではないので、`docs/specs/` ではなく `docs/decisions/` に置き、git で管理する。
+関連する要件: xref:../../requirements.adoc#facts-only[正本は今の事実だけを持つ]。
+
+[[plugins.decisions.jsonl]]1 件を JSONL の 1 行で書く::
+記録は、正本の最上位のノードごとの `docs/decisions/<ノードの名前>.jsonl` に書く。
+ルートの文書についての記録は `index.jsonl` に書く。
+1 行が 1 件で、次の項目だけを持つ。
++
+[cols="1,3"]
+|===
+|項目 |中身
+
+|`id`
+|リポジトリ全体で一意な名前。小文字の英字、数字、ハイフンで書く
+
+|`about`
+|何についての取捨選択か。`docs/specs/` からの相対パスで、必要なら `#<ID>` を付ける
+
+|`rejected`
+|採らなかった案
+
+|`reason`
+|採らなかった理由。短く書く
+|===
+
+[[plugins.decisions.no-conflict]]並列に書き足してもぶつからない::
+`.gitattributes` で `docs/decisions/*.jsonl` に `merge=union` を指定し、別々のブランチで書き足した行が取り込みでぶつからないようにする。
+
+[[plugins.decisions.show-beside-specs]]正本の横に示す::
+UI では、記録を `about` の指す正本の横に示す。

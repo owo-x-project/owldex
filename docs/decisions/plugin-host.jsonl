@@ -1,2 +1,2 @@
-{"id": "plugin-declaration-untracked", "about": "plugin-host/requirements.adoc#plugin-host.declaration", "rejected": "使うプラグインの宣言を .owldex/ に置く", "reason": "チームで揃わず、人によって検査の結果が変わる"}
-{"id": "wasm-per-worktree", "about": "plugin-host/requirements.adoc#plugin-host.storage", "rejected": "プラグインの wasm を worktree ごとに置く", "reason": "同じ wasm が worktree の数だけ複製される"}
+{"id": "plugin-declaration-untracked", "about": "plugin-host/index.adoc#plugin-host.declaration", "rejected": "使うプラグインの宣言を .owldex/ に置く", "reason": "チームで揃わず、人によって検査の結果が変わる"}
+{"id": "wasm-per-worktree", "about": "plugin-host/index.adoc#plugin-host.storage", "rejected": "プラグインの wasm を worktree ごとに置く", "reason": "同じ wasm が worktree の数だけ複製される"}

@@ -8,7 +8,7 @@
 導入先には Claude Code だけがあればよい。
 Node.js、Git Bash、curl などが入っていることを前提にしない。
 worktree の一覧と差分の機能だけは、導入先にある git を読み取りに使う。
-関連する要件: xref:distribution/requirements.adoc#distribution.own-platform-only[自分の OS の実行ファイルだけを取得する]。
+関連する要件: xref:distribution/index.adoc#distribution.own-platform-only[自分の OS の実行ファイルだけを取得する]。
 
 [[supported-platforms]]主要な OS で動く::
 Linux、macOS、Windows で動く。
@@ -25,33 +25,33 @@ Linux、macOS、Windows で動く。
 [[human-and-ai]]人と AI が同じ正本を扱える::
 人は UI から正本を閲覧、検索する。
 AI は grep と Edit で正本を読み書きでき、owldex 専用の手段を使わなくても作業できる。
-関連する要件: xref:claude-code/requirements.adoc#claude-code.writing-rules[正本の書き方を AI に教える]。
+関連する要件: xref:claude-code/index.adoc#claude-code.writing-rules[正本の書き方を AI に教える]。
 
 [[clean-docs]]`docs/` を簡潔に保つ::
 `docs/` の配下に置けるものを規約で決め、規約から外れたものは検査で見つける。
-規約は xref:conventions/requirements.adoc[正本の規約] にある。
+規約は xref:conventions/index.adoc[正本の規約] にある。
 
 [[files-are-the-truth]]ファイルだけを正しいデータとする::
 検索の索引などはいつでも捨てて作り直せるキャッシュとし、正しいデータは常に `docs/` 配下のファイルにある。
-関連する要件: xref:search/requirements.adoc#search.disposable-index[索引は捨てられるキャッシュとする]。
+関連する要件: xref:search/index.adoc#search.disposable-index[索引は捨てられるキャッシュとする]。
 
 == 機能
 
 [[sanity-check]]形式と参照だけを検査する::
 既定の検査は、正本を健全に保つための最小限（配置、構文、参照、ID）に限る。
-詳細は xref:check/requirements.adoc[検査の要件] にある。
+詳細は xref:check/index.adoc[検査の要件] にある。
 
 [[pdf-export]]PDF に書き出せる::
 導入した時点で、正本を PDF に書き出せる。
-関連する要件: xref:plugins/pdf/requirements.adoc#plugins.pdf.enabled-by-default[既定で有効にする]。
+関連する要件: xref:plugins/pdf/index.adoc#plugins.pdf.enabled-by-default[既定で有効にする]。
 
 [[wasm-plugins]]wasm プラグインで拡張できる::
 プラグインは wasm 形式で作り、一度ビルドすれば対応するすべての OS で動く。
-関連する要件: xref:plugin-host/requirements.adoc#plugin-host.portable[一度ビルドすれば全 OS で動く]。
+関連する要件: xref:plugin-host/index.adoc#plugin-host.portable[一度ビルドすれば全 OS で動く]。
 
 [[readability-first]]表示は見やすさを最優先する::
 UI での正本の表示は、見やすさを最優先にし、そのうえで軽快に動く。
-関連する要件: xref:ui/requirements.adoc#ui.readable[読みやすく組む]。
+関連する要件: xref:ui/index.adoc#ui.readable[読みやすく組む]。
 
 == 作り方
 
@@ -60,4 +60,4 @@ UI での正本の表示は、見やすさを最優先にし、そのうえで�
 
 [[dogfood]]owldex 自身の正本を owldex で管理する::
 owldex の正本、取捨選択の記録、作業計画は、owldex の規約に従ってこのリポジトリの `docs/` に置く。
-関連する要件: xref:plugins/decisions/requirements.adoc#plugins.decisions.not-specs[取捨選択の記録は正本に含めない]。
+関連する要件: xref:plugins/decisions/index.adoc#plugins.decisions.not-specs[取捨選択の記録は正本に含めない]。

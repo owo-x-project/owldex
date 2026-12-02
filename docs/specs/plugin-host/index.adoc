@@ -4,6 +4,38 @@
 
 wasm プラグインを置き、読み込み、検査や表示や書き出しを拡張させる仕組み。
 
-== 文書
+== 置き方
 
-* xref:requirements.adoc[要件]
+[[plugin-host.declaration]]使うプラグインを `docs/owldex.toml` で宣言する::
+使うプラグイン、その版、wasm の sha256 を `docs/owldex.toml` に書き、チームで同じプラグインを使う。
+
+[[plugin-host.storage]]wasm の実体はメインの worktree に 1 組だけ置く::
+プラグインの wasm と、コンパイル済みのキャッシュは、メインの worktree の `.owldex/plugins/` に置く。
+ほかの worktree には置かない。
+
+[[plugin-host.official-fetch]]公式のプラグインは宣言から自動で取得する::
+宣言された公式のプラグインが手元になければ、owldex が取得し、sha256 で確かめる。
+
+[[plugin-host.custom]]自作のプラグインを使える::
+自作のプラグインは、手元のパスか URL と sha256 を宣言して使う。
+URL で宣言したものは、各自の手元で自動で取得する。
+
+== プラグインにできること
+
+[[plugin-host.portable]]一度ビルドすれば全 OS で動く::
+プラグインは wasm で作り、対応するすべての OS で同じものが動く。
+
+[[plugin-host.headless]]UI がなくても動く::
+プラグインの検査と書き出しは、UI がなくても CLI とフックから使える。
+
+[[plugin-host.docs-directory]]`docs/` の直下にディレクトリを 1 つ持てる::
+プラグインは `docs/` の直下に、自分が管理するディレクトリを 1 つまで宣言できる。
+関連する要件: xref:../conventions/index.adoc#conventions.docs-top-level[docs/ の直下に置けるものを限る]。
+
+[[plugin-host.attached-files]]付随ファイルの形を登録できる::
+プラグインは、正本のノードに置ける付随ファイルの形（`<名前>.<種類>.<拡張子>`）を登録できる。
+関連する要件: xref:../conventions/index.adoc#conventions.attached-files[付随ファイルは <名前>.<種類>.<拡張子> とする]。
+
+[[plugin-host.attributes]]文書の属性を宣言できる::
+プラグインは、正本の文書の頭に書いてよい属性を宣言できる。
+関連する要件: xref:../conventions/index.adoc#conventions.header[文書の頭にはタイトル、説明、目次の指定だけを書く]。

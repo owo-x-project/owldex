@@ -1,2 +1,2 @@
-{"id": "leptos-spa", "about": "ui/requirements.adoc", "rejected": "UI を Leptos の wasm の SPA で作る", "reason": "文書の閲覧では、初回の読み込みと応答の軽さでサーバー側の描画に劣る"}
-{"id": "typescript-spa", "about": "ui/requirements.adoc", "rejected": "UI を TypeScript の SPA で作る", "reason": "言語が増え、開発に Node.js が要る"}
+{"id": "leptos-spa", "about": "ui/index.adoc", "rejected": "UI を Leptos の wasm の SPA で作る", "reason": "文書の閲覧では、初回の読み込みと応答の軽さでサーバー側の描画に劣る"}
+{"id": "typescript-spa", "about": "ui/index.adoc", "rejected": "UI を TypeScript の SPA で作る", "reason": "言語が増え、開発に Node.js が要る"}

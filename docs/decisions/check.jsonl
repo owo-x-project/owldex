@@ -1,0 +1,1 @@
+{"id": "check-suppression", "about": "check/requirements.adoc#check.no-suppression", "rejected": "検査に例外の指定を設ける", "reason": "規則が少なく、どれも直せば済む"}

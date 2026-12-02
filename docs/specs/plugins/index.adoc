@@ -1,0 +1,58 @@
+= 公式プラグイン
+:description: owldex が公式に提供するプラグインの一覧
+:toc: left
+
+公式プラグインは wasm として配布する。
+PDF への書き出しは既定で有効とする。
+
+[cols="1,1,3"]
+|===
+|名前 |管理する置き場 |受け持ち
+
+|`plan`
+|`docs/plans/`
+|作業計画の管理。xref:plan/requirements.adoc[作業計画の要件] を参照
+
+|`decisions`
+|`docs/decisions/`
+|取捨選択の記録。xref:decisions/requirements.adoc[取捨選択の記録の要件] を参照
+
+|`diagram`
+|付随ファイル `*.d2`
+|D2 による図の作成と表示、足りない図の提案、書き出し。xref:diagram/requirements.adoc[図の要件] を参照
+
+|`pdf`
+|なし
+|正本の PDF への書き出し。既定で有効。xref:pdf/requirements.adoc[PDF の要件] を参照
+
+|`estimate`
+|`docs/estimates/`
+|工数の見積もりと、見積もり表の書き出し
+
+|`requirement-check`
+|`docs/rules/`
+|ルールに反する要件や設計、漏れている要件や設計の検出
+
+|`test-check`
+|`docs/rules/`
+|ルールに反するテスト、漏れているテストの検出
+
+|`api`
+|付随ファイル `*.openapi.yaml`
+|OpenAPI による API 定義の管理、一覧の表示、書き出し
+
+|`events`
+|付随ファイル `*.asyncapi.yaml`
+|AsyncAPI によるイベント定義の管理、一覧の表示、書き出し
+
+|`database`
+|付随ファイル
+|DB 設計の管理、一覧の表示、書き出し
+|===
+
+== ノード
+
+* xref:decisions/index.adoc[取捨選択の記録]
+* xref:diagram/index.adoc[図]
+* xref:pdf/index.adoc[PDF]
+* xref:plan/index.adoc[作業計画]

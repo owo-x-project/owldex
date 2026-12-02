@@ -1,0 +1,68 @@
+= owldex の構成
+:description: owldex を構成する要素と、それぞれの受け持ち
+:toc: left
+
+== 構成要素
+
+owldex は、Rust で作る 1 つの実行ファイルと、それを Claude Code から使うための Claude Code プラグインからなる。
+
+[cols="1,3"]
+|===
+|要素 |受け持ち
+
+|文書モデル
+|AsciiDoc を 1 つのパーサーで読み、すべての機能が共有する文書モデルを作る。表示、検査、検索、PDF への書き出しで同じパーサーを使い、機能ごとに解釈が食い違わないようにする。
+
+|検査
+|文書モデルに対して、形式と参照を確かめる。xref:check/requirements.adoc[検査の要件] を参照。
+
+|検索
+|文書モデルからメモリ上に索引を作り、条件を組み合わせて検索する。xref:search/requirements.adoc[検索の要件] を参照。
+
+|常駐プロセス
+|リポジトリごとに 1 つ動き、すべての worktree の変更を見張り、UI を配信する。xref:workspace/requirements.adoc[常駐と worktree の要件] を参照。
+
+|UI
+|常駐プロセスが localhost で配信する Web の UI。xref:ui/requirements.adoc[UI の要件] を参照。
+
+|プラグインホスト
+|wasm プラグインを読み込み、検査、表示、書き出しなどを拡張させる。xref:plugin-host/requirements.adoc[プラグインホストの要件] を参照。
+
+|Claude Code プラグイン
+|起動スクリプト、フック、skill からなり、Claude Code の作業に owldex を組み込む。xref:claude-code/requirements.adoc[Claude Code との統合の要件] を参照。
+|===
+
+== 技術の選定
+
+* 実装言語は Rust とする。UI の部品にだけ、ビルド工程のない素の JavaScript を使う。
+* git は CLI を読み取りだけに使う（worktree の一覧、差分、push していない変更）。
+* PDF への書き出しは Typst を使い、既定で有効な公式プラグインとして提供する。
+
+== 置き場
+
+[cols="2,1,3"]
+|===
+|置き場 |git で管理する |中身
+
+|`docs/specs/`
+|する
+|正本と、そのノードに同居する付随ファイル
+
+|`docs/` のほかのディレクトリ
+|する
+|正本ではないが共有するデータ（取捨選択の記録、作業計画、検査のルール、見積もりの前提）。プラグインごとに 1 つ
+
+|`docs/owldex.toml`
+|する
+|設定。使うプラグインの宣言
+
+|`.owldex/`
+|しない
+|worktree ごとの書き出し結果と一時ファイル。メインの worktree ではプラグインの wasm も置く
+
+|`<git の共通ディレクトリ>/owldex/`
+|しない（`.git` の中）
+|常駐プロセスの錠と状態、索引のキャッシュ
+|===
+
+`docs/` の配下の詳しい規約は xref:conventions/requirements.adoc[正本の規約] にある。

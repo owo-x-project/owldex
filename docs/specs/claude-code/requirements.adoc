@@ -1,0 +1,40 @@
+= Claude Code との統合の要件
+:description: Claude Code プラグインとして、AI の作業に owldex を組み込む方法
+:toc: left
+
+== フック
+
+[[claude-code.ensure-on-start]]起動時に常駐プロセスを確かめる::
+Claude Code が起動したら、常駐プロセスを動かすか、動いているものにセッションを登録する。
+関連する要件: xref:../workspace/requirements.adoc#workspace.lifecycle[使われている間だけ動く]。
+
+[[claude-code.check-after-edit]]編集の直後に検査を返す::
+AI が `docs/` の配下を編集したら、その直後に検査し、問題を AI に返す。
+関連する要件: xref:../check/requirements.adoc#check.after-edit[AI が編集した直後に検査する]。
+
+[[claude-code.release-on-end]]終了時にセッションの登録を外す::
+Claude Code が終わったら、常駐プロセスからセッションの登録を外す。
+関連する要件: xref:../workspace/requirements.adoc#workspace.lifecycle[使われている間だけ動く]。
+
+== コマンド
+
+[[claude-code.cli-on-path]]AI が owldex をコマンドとして使える::
+起動スクリプトはプラグインの `bin/` に置き、AI が Bash から `owldex` と打てば使えるようにする。
+関連する要件: xref:../distribution/requirements.adoc#distribution.launchers[どのシェルからでも起動できる]。
+
+== skill
+
+[[claude-code.writing-rules]]正本の書き方を AI に教える::
+skill は、xref:../conventions/requirements.adoc[正本の規約] と、今の事実だけを自然な日本語で書く決まりを AI に示す。
+
+[[claude-code.no-ids-in-conversation]]会話では人向けでない識別子を使わない::
+AI がユーザーに伝えるときは、要件の ID、取捨選択の記録の ID、作業計画のフェーズの番号などの人向けでない識別子を使わない。
++
+--
+* 要件はノードの名前と見出しで伝える（例: 決済の「カードで支払える」要件）
+* フェーズは内容で伝える（例: パーサーを試して選ぶフェーズ）
+* 根拠を示すときは、識別子の代わりにファイルへのリンクを使う
+* ユーザーが自分から識別子を挙げたときと、Edit やコマンドの引数として道具に渡すときは、使ってよい
+--
++
+このルールは skill の必須のルールとする。

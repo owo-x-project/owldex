@@ -1,0 +1,40 @@
+= owldex
+:description: Claude Code のプラグインとして動く、専用 UI 付きの正本管理ツール
+:toc: left
+
+owldex は、リポジトリの正本を AsciiDoc で構造化して管理し、専用の UI で閲覧、検索、差分の確認をできるようにする道具である。
+人は UI から正本を調べ、AI は普段の作業と同じく grep と Edit で正本を読み書きする。
+
+== 範囲
+
+owldex が受け持つこと::
+正本の配置と書き方の規約、形式と参照の検査、検索、UI での表示、worktree をまたいだ差分の表示、PDF への書き出し、wasm プラグインによる拡張。
+
+owldex が受け持たないこと::
+正本の中身が正しいかどうかの検証（要件の漏れや矛盾は、検査のプラグインが受け持つ）。
+経緯や予定の管理（正本の外に置く）。
+
+== 用語
+
+正本:: `docs/specs/` 配下の AsciiDoc の文書。今の事実だけを書く。
+ノード:: `docs/specs/` とその配下のディレクトリ。独自の要件を持つまとまりを表す。
+付随ファイル:: プラグインが扱う、正本のノードに同居するファイル（D2 の図、OpenAPI の定義など）。
+常駐プロセス:: リポジトリごとに 1 つだけ動く owldex のプロセス。すべての worktree を受け持つ。
+プラグイン:: wasm 形式で作る owldex の拡張。一度ビルドすれば、どの OS でも動く。
+
+== 文書
+
+* xref:requirements.adoc[要件]
+* xref:architecture.adoc[構成]
+
+== ノード
+
+* xref:check/index.adoc[検査]
+* xref:claude-code/index.adoc[Claude Code との統合]
+* xref:conventions/index.adoc[正本の規約]
+* xref:distribution/index.adoc[配布]
+* xref:plugin-host/index.adoc[プラグインホスト]
+* xref:plugins/index.adoc[公式プラグイン]
+* xref:search/index.adoc[検索]
+* xref:ui/index.adoc[UI]
+* xref:workspace/index.adoc[常駐と worktree]

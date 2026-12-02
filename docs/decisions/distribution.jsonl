@@ -1,0 +1,1 @@
+{"id": "bundle-all-binaries", "about": "distribution/requirements.adoc#distribution.own-platform-only", "rejected": "全 OS の実行ファイルをプラグインに同梱する", "reason": "使わない OS の分まで全員の手元に置かれ、軽さの要件に反する"}

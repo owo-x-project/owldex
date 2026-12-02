@@ -1,0 +1,9 @@
+= 作業計画
+:description: AI に書かせる作業計画を管理する公式プラグイン
+:toc: left
+
+`docs/plans/` の作業計画を、ファイル名だけで管理する公式プラグイン。
+
+== 文書
+
+* xref:requirements.adoc[要件]

@@ -1,0 +1,9 @@
+= 検索
+:description: 正本を条件で探す機能
+:toc: left
+
+正本を条件の組み合わせで探す機能。
+
+== 文書
+
+* xref:requirements.adoc[要件]

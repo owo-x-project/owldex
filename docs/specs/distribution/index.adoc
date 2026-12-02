@@ -1,0 +1,9 @@
+= 配布
+:description: owldex の実行ファイルを導入先に届ける方法
+:toc: left
+
+Claude Code プラグインから、各 OS の実行ファイルを導入先に届ける方法。
+
+== 文書
+
+* xref:requirements.adoc[要件]

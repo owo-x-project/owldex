@@ -1,0 +1,9 @@
+= 取捨選択の記録
+:description: 検討して採らなかった案を積み重ねる公式プラグイン
+:toc: left
+
+`docs/decisions/` に、検討して採らなかった案と短い理由を積み重ねる公式プラグイン。
+
+== 文書
+
+* xref:requirements.adoc[要件]

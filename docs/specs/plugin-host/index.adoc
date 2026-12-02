@@ -1,0 +1,9 @@
+= プラグインホスト
+:description: wasm プラグインを読み込み、owldex を拡張させる仕組み
+:toc: left
+
+wasm プラグインを置き、読み込み、検査や表示や書き出しを拡張させる仕組み。
+
+== 文書
+
+* xref:requirements.adoc[要件]

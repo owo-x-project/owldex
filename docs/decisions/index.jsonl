@@ -1,0 +1,2 @@
+{"id": "go-language", "about": "architecture.adoc", "rejected": "Go で実装する", "reason": "AsciiDoc のパーサーと Typst による PDF の選択肢が Rust の側にしかない"}
+{"id": "asciidoctor-js", "about": "architecture.adoc", "rejected": "asciidoctor.js で描画する", "reason": "JavaScript と Rust でパーサーが二重になり、表示と検査の解釈が食い違う"}

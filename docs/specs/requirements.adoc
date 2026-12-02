@@ -1,0 +1,63 @@
+= owldex の要件
+:description: owldex 全体が満たすこと
+:toc: left
+
+== 導入と動作環境
+
+[[no-extra-dependency]]Claude Code のほかに依存を求めない::
+導入先には Claude Code だけがあればよい。
+Node.js、Git Bash、curl などが入っていることを前提にしない。
+worktree の一覧と差分の機能だけは、導入先にある git を読み取りに使う。
+関連する要件: xref:distribution/requirements.adoc#distribution.own-platform-only[自分の OS の実行ファイルだけを取得する]。
+
+[[supported-platforms]]主要な OS で動く::
+Linux、macOS、Windows で動く。
+
+[[lightweight]]少ない資源で動く::
+メモリやディスクに余裕の少ない開発環境でも、作業の妨げにならない軽さで動く。
+
+== 正本の扱い
+
+[[facts-only]]正本は今の事実だけを持つ::
+経緯、予定、状態、日付を正本に書かない。
+決定が変わったら、古い記述を新しい結論で置き換える。
+
+[[human-and-ai]]人と AI が同じ正本を扱える::
+人は UI から正本を閲覧、検索する。
+AI は grep と Edit で正本を読み書きでき、owldex 専用の手段を使わなくても作業できる。
+関連する要件: xref:claude-code/requirements.adoc#claude-code.writing-rules[正本の書き方を AI に教える]。
+
+[[clean-docs]]`docs/` を簡潔に保つ::
+`docs/` の配下に置けるものを規約で決め、規約から外れたものは検査で見つける。
+規約は xref:conventions/requirements.adoc[正本の規約] にある。
+
+[[files-are-the-truth]]ファイルだけを正しいデータとする::
+検索の索引などはいつでも捨てて作り直せるキャッシュとし、正しいデータは常に `docs/` 配下のファイルにある。
+関連する要件: xref:search/requirements.adoc#search.disposable-index[索引は捨てられるキャッシュとする]。
+
+== 機能
+
+[[sanity-check]]形式と参照だけを検査する::
+既定の検査は、正本を健全に保つための最小限（配置、構文、参照、ID）に限る。
+詳細は xref:check/requirements.adoc[検査の要件] にある。
+
+[[pdf-export]]PDF に書き出せる::
+導入した時点で、正本を PDF に書き出せる。
+関連する要件: xref:plugins/pdf/requirements.adoc#plugins.pdf.enabled-by-default[既定で有効にする]。
+
+[[wasm-plugins]]wasm プラグインで拡張できる::
+プラグインは wasm 形式で作り、一度ビルドすれば対応するすべての OS で動く。
+関連する要件: xref:plugin-host/requirements.adoc#plugin-host.portable[一度ビルドすれば全 OS で動く]。
+
+[[readability-first]]表示は見やすさを最優先する::
+UI での正本の表示は、見やすさを最優先にし、そのうえで軽快に動く。
+関連する要件: xref:ui/requirements.adoc#ui.readable[読みやすく組む]。
+
+== 作り方
+
+[[minimal]]本当に必要なものだけを実装する::
+既存のライブラリで済むものは積極的に使い、自前の実装と使う言語を最小限に抑える。
+
+[[dogfood]]owldex 自身の正本を owldex で管理する::
+owldex の正本、取捨選択の記録、作業計画は、owldex の規約に従ってこのリポジトリの `docs/` に置く。
+関連する要件: xref:plugins/decisions/requirements.adoc#plugins.decisions.not-specs[取捨選択の記録は正本に含めない]。

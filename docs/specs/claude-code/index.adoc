@@ -1,0 +1,9 @@
+= Claude Code との統合
+:description: Claude Code プラグインとして AI の作業に owldex を組み込む方法
+:toc: left
+
+フック、コマンド、skill によって、Claude Code での AI の作業に owldex を組み込む。
+
+== 文書
+
+* xref:requirements.adoc[要件]

@@ -1,0 +1,13 @@
+= 配布の要件
+:description: owldex の実行ファイルを導入先に届ける方法
+:toc: left
+
+[[distribution.own-platform-only]]自分の OS の実行ファイルだけを取得する::
+Claude Code プラグインには起動スクリプトだけを入れ、初回の実行時に、その OS 向けの実行ファイルだけを取得する。
+関連する要件: xref:../requirements.adoc#no-extra-dependency[Claude Code のほかに依存を求めない]。
+
+[[distribution.verify]]取得したものを確かめる::
+取得した実行ファイルはチェックサムで確かめ、合わなければ使わない。
+
+[[distribution.launchers]]どのシェルからでも起動できる::
+起動スクリプトは、POSIX の sh 向けと Windows の `.cmd` 向けの 2 つを用意し、Git Bash のない Windows でも起動できる。

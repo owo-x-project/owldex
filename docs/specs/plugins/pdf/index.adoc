@@ -1,0 +1,9 @@
+= PDF
+:description: 正本を PDF に書き出す公式プラグイン
+:toc: left
+
+正本を Typst で組んで PDF に書き出す、既定で有効な公式プラグイン。
+
+== 文書
+
+* xref:requirements.adoc[要件]

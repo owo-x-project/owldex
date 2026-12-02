@@ -1,0 +1,10 @@
+= 常駐と worktree
+:description: リポジトリごとに 1 つ動く常駐プロセスと、worktree の扱い
+:toc: left
+
+リポジトリごとに 1 つだけ動き、すべての worktree の正本を受け持つ常駐プロセス。
+
+== 文書
+
+* xref:requirements.adoc[要件]
+* xref:design.adoc[設計]

@@ -1,0 +1,9 @@
+= 正本の規約
+:description: docs/ の配下の置き方と、正本の書き方の決まり
+:toc: left
+
+`docs/` の配下に何をどう置くかと、正本の文書の書き方を決める。owldex の検査はこの規約を確かめる。
+
+== 文書
+
+* xref:requirements.adoc[要件]

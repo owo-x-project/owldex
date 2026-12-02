@@ -1,0 +1,9 @@
+= UI
+:description: 正本を閲覧する Web の UI
+:toc: left
+
+常駐プロセスが localhost で配信する、正本を閲覧するための UI。
+
+== 文書
+
+* xref:requirements.adoc[要件]

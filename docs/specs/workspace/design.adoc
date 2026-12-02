@@ -1,0 +1,52 @@
+= 常駐と worktree の設計
+:description: 常駐プロセスを 1 つに保つ仕組みと、worktree の扱い方
+:toc: left
+
+== 状態の置き場
+
+すべての worktree から同じ場所になる git の共通ディレクトリ（`git rev-parse --git-common-dir`）に置く。
+
+----
+<git の共通ディレクトリ>/owldex/
+├── daemon.lock   OS のファイルロック。持てるのは 1 プロセスだけ
+├── daemon.json   待ち受けのポートとプロセス ID
+└── sessions/     動いている Claude Code のセッションの登録。期限付き
+----
+
+これで xref:requirements.adoc#workspace.clean-worktree[作業ツリーを汚さないこと] を満たす。
+
+== 起動と停止
+
+. Claude Code が起動すると、フックが `owldex ensure` を実行する。
+. `owldex ensure` は錠を取りにいく。取れたら常駐プロセスを起動する。ほかのプロセスが持っていれば、セッションを登録するだけで終わる。
+. Claude Code が終わると、フックがセッションの登録を外す。
+. 常駐プロセスは、登録が 1 つもなく、UI の接続もなくなったら止まる。
+. 終わりのフックが届かなかったセッションは、プロセスの生存の確認と登録の期限切れで片付ける。
+
+これで xref:requirements.adoc#workspace.one-process[1 つだけ動かすこと] と xref:requirements.adoc#workspace.lifecycle[使われている間だけ動くこと] を満たす。
+
+== worktree の追従
+
+常駐プロセスは `<git の共通ディレクトリ>/worktrees/` を見張り、worktree の追加と削除を知る。
+Claude Code の worktree の作成と削除のフックからも知らせを受ける。
+
+== git の使い方
+
+使うのは次の読み取りのコマンドだけとする。
+
+[cols="1,2"]
+|===
+|用途 |コマンド
+
+|git の共通ディレクトリの場所
+|`git rev-parse --git-common-dir`
+
+|worktree の一覧
+|`git worktree list --porcelain`
+
+|worktree どうしの差分
+|`git diff <worktree の HEAD>..<worktree の HEAD> -- docs/` と、作業ツリーの変更
+
+|push していない変更
+|`git rev-list @{u}..HEAD` と `git diff @{u}...HEAD -- docs/`
+|===

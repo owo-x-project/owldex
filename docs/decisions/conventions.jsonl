@@ -1,0 +1,10 @@
+{"id": "free-attributes", "about": "conventions/requirements.adoc#conventions.header", "rejected": "文書の属性を自由に書けるようにする", "reason": "状態や日付が正本に入り込み、書き方がばらつく"}
+{"id": "arch-design-by-structure", "about": "conventions/requirements.adoc#conventions.file-kinds", "rejected": "子のあるノードは architecture、末端のノードは design と構造で決める", "reason": "子のあるノード自身の実現の方法を書く場所がなくなる"}
+{"id": "requirement-as-section", "about": "conventions/requirements.adoc#conventions.requirement-form", "rejected": "1 つの要件を 1 つのセクションで書く", "reason": "目次が要件で埋まり、単純な要件でも行数がかさむ"}
+{"id": "requirement-as-list-item", "about": "conventions/requirements.adoc#conventions.requirement-form", "rejected": "1 つの要件を箇条書きの 1 項目で書く", "reason": "細部や条件を書く余地が少ない"}
+{"id": "sequential-id", "about": "conventions/requirements.adoc#conventions.id-form", "rejected": "要件の ID を連番にする", "reason": "並列の worktree で同じ番号を取り合ってぶつかる"}
+{"id": "leaf-name-id", "about": "conventions/requirements.adoc#conventions.id-form", "rejected": "要件の ID を末端のノードの名前と要件の名前にする", "reason": "同じ名前のノードでぶつかり、ID から場所が分からない"}
+{"id": "docs-owldex-dir", "about": "conventions/requirements.adoc#conventions.docs-top-level", "rejected": "正本以外の共有データを docs/owldex/ にまとめる", "reason": "階層が 1 段深くなる。機能ごとのディレクトリなら名前で中身が分かる"}
+{"id": "index-optional", "about": "conventions/requirements.adoc#conventions.file-kinds", "rejected": "index.adoc を置くかどうかをノードごとに任意にする", "reason": "index.adoc がないノードの文書には、ルートからリンクでたどれず孤立する"}
+{"id": "no-handwritten-links", "about": "conventions/requirements.adoc#conventions.index-links", "rejected": "index.adoc にも文書へのリンクを手で書かない", "reason": "IDE や GitHub で読むときにたどれなくなる。漏れと切れは検査で見つけられる"}
+{"id": "toc-in-ui-only", "about": "conventions/requirements.adoc#conventions.header", "rejected": "目次と参照のつながりを owldex の UI だけで示す", "reason": "owldex がなくても IDE や GitHub で正本を読めるようにする"}

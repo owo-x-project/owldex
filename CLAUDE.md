@@ -1,0 +1,10 @@
+# owldex
+
+Claude Code のプラグインとして動く、専用 UI 付きの正本管理ツール。owldex 自身の正本、取捨選択の記録、作業計画は、owldex の規約に従って `docs/` に置く（dogfood）。
+
+- 返答と文書は日本語で書く。識別子、コマンド、製品名は原文のまま扱う
+- 正本は `docs/specs/`。書く前に [正本の規約](docs/specs/conventions/requirements.adoc) を読む。今の事実だけを書き、経緯や予定は書かない
+- 採らなかった案は `docs/decisions/*.jsonl` に 1 行 1 件で書く（[取捨選択の記録の要件](docs/specs/plugins/decisions/requirements.adoc)）
+- 作業計画は `docs/plans/`（[作業計画の要件](docs/specs/plugins/plan/requirements.adoc)）。着手できるのは、担当ごとにファイル名の順が最も早いフェーズ
+- 方針や規約、技術の選定はユーザーと相談して決める。合意していない案を正本に書かない
+- ユーザーへの会話では、要件の ID、記録の ID、フェーズの番号などの人向けでない識別子を使わず、名前や見出しで伝える。根拠はファイルへのリンクで示す

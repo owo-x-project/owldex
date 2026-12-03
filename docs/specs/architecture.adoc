@@ -35,6 +35,7 @@ owldex は、Rust で作る 1 つの実行ファイルと、それを Claude Cod
 == 技術の選定
 
 * 実装言語は Rust とする。UI の部品にだけ、ビルド工程のない素の JavaScript を使う。
+* AsciiDoc は asciidoc-parser で読み、HTML への描画には asciidoc-html5 を使う。ソースのブロックの色分けは UI の側で行う。
 * git は CLI を読み取りだけに使う（worktree の一覧、差分、push していない変更）。
 * PDF への書き出しは Typst を使い、既定で有効な公式プラグインとして提供する。
 

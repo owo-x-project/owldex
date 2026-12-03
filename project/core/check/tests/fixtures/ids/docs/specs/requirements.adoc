@@ -1,0 +1,14 @@
+= 例の要件
+:description: 説明
+:toc: left
+
+[[root-name]]ルートの要件::
+本文。
+
+[[X.Bad]]大文字::
+本文。
+
+[[other.place]]よその場所::
+本文。
+
+用語:: ID のない項目。

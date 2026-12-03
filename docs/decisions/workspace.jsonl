@@ -1,1 +1,2 @@
 {"id": "gix", "about": "workspace/requirements.adoc#workspace.git-read-only", "rejected": "git の読み取りを gix で実装する", "reason": "3 種類の読み取りのために実行ファイルとビルドが重くなる。worktree のある環境には git がある"}
+{"id": "worktree-hooks", "about": "workspace/design.adoc", "rejected": "Claude Code の worktree の作成と削除のフックで常駐プロセスに知らせる", "reason": "作成のフックを登録すると git の worktree の作成を置き換え、作成を owldex が行うことになる。共通ディレクトリを見張れば足りる"}

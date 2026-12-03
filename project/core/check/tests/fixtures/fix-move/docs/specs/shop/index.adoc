@@ -1,0 +1,19 @@
+= 店
+:description: 説明
+:toc: left
+
+店の正本。
+
+== 要件
+
+=== 支払い
+
+[[shop.pay]]払える::
+カードで払える。
+
+[[shop.refund]]返金できる::
+返金できる。xref:#shop.pay[払える] の後で。
+
+== 文書
+
+* xref:design.adoc[店の設計]

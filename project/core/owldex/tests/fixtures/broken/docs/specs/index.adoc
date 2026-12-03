@@ -1,0 +1,7 @@
+= 例
+:description: 説明
+:toc: left
+
+== 文書
+
+* xref:requirements.adoc[要件]

@@ -1,0 +1,13 @@
+= X
+:description: 説明
+:toc: left
+
+== 要件
+
+[[x.in-index]]ほかのファイルがあるのに index にある::
+本文。
+
+== 文書
+
+* xref:requirements.adoc[X の要件]
+* xref:design.adoc[X の設計]

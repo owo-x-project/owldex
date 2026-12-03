@@ -38,10 +38,10 @@ Linux 向けは musl で静的にリンクし、ディストリビューショ�
 |ファイル |使われる場面
 
 |`owldex`
-|sh のスクリプト。Linux と macOS、Windows の Git Bash で、`owldex` と打ったときに起動する
+|sh のスクリプト。Linux と macOS、Windows の Git Bash で、`owldex` と打ったときとフックから起動する
 
 |`owldex.cmd`
-|cmd のスクリプト。Windows の PowerShell と cmd で、`owldex` と打ったときに起動する。1 行目を `:; exec sh "$(dirname "$0")/owldex" "$@"` とし、sh から起動されたら `owldex` に処理を渡す。cmd はこの行をラベルとして読み飛ばす
+|cmd のスクリプト。Windows の PowerShell と cmd で、`owldex` と打ったときとフックから起動する。1 行目を `:; exec sh "$(dirname "$0")/owldex" "$@"` とし、sh から起動されたら `owldex` に処理を渡す。cmd はこの行をラベルとして読み飛ばす
 |===
 
 どちらも、自分の版の番号と、ターゲットごとのチェックサム（SHA-256）を中に直接持つ。
@@ -105,14 +105,26 @@ OS に標準で入っている道具を使う。
 |`%LOCALAPPDATA%\owldex\<版>\owldex.exe`。Git Bash の `owldex` も、`cygpath` で変換した同じ場所を使う
 |===
 
-Claude Code のフックと、Bash から起動した `bin/` の起動スクリプトは、同じ決まりで同じ場所にたどり着く。
-Bash から起動したコマンドにはプラグインのデータ用の環境変数が渡らないので、それに頼らない。
+Claude Code のフックと、人が Claude Code の中で打った `owldex` は、同じ決まりで同じ場所にたどり着く。
+人が打ったコマンドにはプラグインのデータ用の環境変数が渡るとは限らないので、それに頼らない。
+
+== MCP サーバー用の置き場
+
+MCP サーバーの宣言は全 OS で 1 つなので、OS ごとに違う置き場を指せない。
+そこで、起動時のフック（`owldex hook session-start`）が、置き場の実行ファイルを、プラグインのデータ用の場所の `${CLAUDE_PLUGIN_DATA}/<版>/owldex`（Windows では `owldex.exe`）にも置く。
+フックにはプラグインのデータ用の環境変数が渡るので、フックからはこの場所にたどり着ける。
+
+. 版のディレクトリに実行ファイルがあれば、版のディレクトリの `last-used` の更新時刻を新しくして終わる。
+. なければ、版のディレクトリと `last-used` を作り、置き場の実行ファイルを版のディレクトリの中の一時ファイルにハードリンクする。ハードリンクを作れなければコピーする。
+. 一時ファイルの名前を実行ファイルの名前に変え、新しく置いたことを呼び出し元に知らせる。
+. 置き場と同じ決まりで、ほかの版のディレクトリを片付ける。
+
+MCP サーバーの宣言については xref:../claude-code/design.adoc[Claude Code との統合の設計] を参照。
 
 == 取得の時機
 
-Claude Code が起動すると、フックが起動スクリプトを通して `owldex ensure` を実行する（xref:../workspace/design.adoc[常駐と worktree の設計] を参照）。
-フックはサンドボックスの外で動くので、このときに取得と置き場への書き込みが済む。
-サンドボックスの中の Bash は、作業ディレクトリと一時ディレクトリの外に書き込めず、許された相手のほかに通信できないが、取得済みの実行ファイルは読み取って起動できる。
+Claude Code が起動すると、フックが起動スクリプトを通して `owldex hook session-start` を実行する。
+フックはサンドボックスの外で動くので、このときに取得と置き場への書き込みが済み、続けて MCP サーバー用の置き場に置かれる。
 これで xref:requirements.adoc#distribution.fetch-on-start[使う前に取得を済ませること] を満たす。
 
 == フックからの起動
@@ -121,8 +133,10 @@ Claude Code が起動すると、フックが起動スクリプトを通して `
 
 [source,json]
 ----
-"command": "cd \"${CLAUDE_PLUGIN_ROOT}/bin\"; ./owldex.cmd ensure"
+"command": "cd \"${CLAUDE_PLUGIN_ROOT}/bin\"; ./owldex.cmd hook session-start"
 ----
+
+ほかのフックも、`hook` のサブコマンドだけを変えて同じ形で書く。
 
 フックのコマンドを解釈するシェルは、macOS と Linux では sh、Windows では Git Bash か、それがなければ PowerShell になる。
 `cd` と `;` と相対パスでの起動は、このどれでも同じように解釈される。

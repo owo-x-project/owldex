@@ -1,0 +1,4 @@
+= 子の設計
+:description: 説明
+:toc: left
+

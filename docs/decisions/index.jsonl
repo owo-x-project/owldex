@@ -2,3 +2,5 @@
 {"id": "asciidoctor-js", "about": "architecture.adoc", "rejected": "asciidoctor.js で描画する", "reason": "JavaScript と Rust でパーサーが二重になり、表示と検査の解釈が食い違う"}
 {"id": "acdc-parser", "about": "architecture.adoc", "rejected": "acdc（acdc-parser）で読み、描画する", "reason": "Asciidoctor と見た目が異なる描画が多い。HTML の変換器が crates.io になく、API を壊す変更が続いている"}
 {"id": "no-tools-at-all", "about": "requirements.adoc#no-extra-dependency", "rejected": "curl も wget もない Linux でも取得できるようにする", "reason": "sh だけでは HTTPS を扱えず、作る量が大きく増える"}
+{"id": "extism-plugins", "about": "architecture.adoc", "rejected": "プラグインを Extism で動かし、バイト列でやり取りする", "reason": "型と版の管理を JSON などで自前で行うことになり、依存も 1 段増える"}
+{"id": "interpreter-runtime", "about": "architecture.adoc", "rejected": "プラグインを wasmi などのインタープリターで、独自の約束で動かす", "reason": "Typst で PDF を組むような重い処理に遅く、約束を全部自前で作ることになる"}

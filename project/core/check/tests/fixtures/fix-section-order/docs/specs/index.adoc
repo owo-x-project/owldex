@@ -1,0 +1,15 @@
+= 例
+:description: 説明
+:toc: left
+
+== ノード
+
+* xref:gone-1/index.adoc[消えた 1]
+* xref:gone-2/index.adoc[消えた 2]
+
+== 文書
+
+大事な説明の段落。
+
+* xref:architecture.adoc[構成]
+* xref:requirements.adoc[要件]

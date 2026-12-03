@@ -1,0 +1,17 @@
+= 例
+:description: 説明
+:toc: left
+
+例の正本。
+
+== 用語
+
+客:: 買う人。
+
+== 文書
+
+* xref:requirements.adoc[要件]
+
+== ノード
+
+* xref:shop/index.adoc[店]

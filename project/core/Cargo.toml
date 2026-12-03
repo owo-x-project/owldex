@@ -1,0 +1,24 @@
+[workspace]
+resolver = "3"
+members = ["owldex", "model", "check"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+owldex-model = { path = "model" }
+owldex-check = { path = "check" }
+asciidoc-parser = "0.31.2"
+clap = { version = "4", features = ["derive"] }
+anyhow = "1"
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }

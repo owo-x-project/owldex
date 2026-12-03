@@ -26,18 +26,21 @@ owldex は、Rust で作る 1 つの実行ファイルと、それを Claude Cod
 |常駐プロセスが localhost で配信する Web の UI。xref:ui/index.adoc[UI の要件] を参照。
 
 |プラグインホスト
-|wasm プラグインを読み込み、検査、表示、書き出しなどを拡張させる。xref:plugin-host/index.adoc[プラグインホストの要件] を参照。
+|wasm プラグインを読み込み、検査、表示、書き出しなどを拡張させる。xref:plugin-host/requirements.adoc[プラグインホストの要件] を参照。
 
 |Claude Code プラグイン
-|起動スクリプト、フック、skill からなり、Claude Code の作業に owldex を組み込む。xref:claude-code/index.adoc[Claude Code との統合の要件] を参照。
+|起動スクリプト、フック、MCP サーバー、skill からなり、Claude Code の作業に owldex を組み込む。xref:claude-code/requirements.adoc[Claude Code との統合の要件] を参照。
 |===
 
 == 技術の選定
 
 * 実装言語は Rust とする。UI の部品にだけ、ビルド工程のない素の JavaScript を使う。
 * AsciiDoc は asciidoc-parser で読み、HTML への描画には asciidoc-html5 を使う。ソースのブロックの色分けは UI の側で行う。
+* プラグインは wasmtime の上で Component Model のコンポーネントとして動かし、インターフェースを WIT で定義する。
 * git は CLI を読み取りだけに使う（worktree の一覧、差分、push していない変更）。
-* PDF への書き出しは Typst を使い、既定で有効な公式プラグインとして提供する。
+* PDF への書き出しは Typst を使い、公式プラグインとして提供する。PDF のプラグインには、日本語のフォントとして Noto Sans JP の可変フォントを同梱し、欧文と等幅には Typst が同梱するフォントを使う。
+* 図の公式プラグインは、本家の D2 を標準の Go でビルドし、componentize-go でコンポーネントにする。
+* 公式プラグインに同梱したフォントのライセンスの文面は、そのプラグインの GitHub Releases に添える。
 
 == 置き場
 

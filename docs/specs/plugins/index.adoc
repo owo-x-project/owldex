@@ -3,7 +3,7 @@
 :toc: left
 
 公式プラグインは wasm として配布する。
-PDF への書き出しは既定で有効とする。
+ほかのプラグインと同じく、使うものを `docs/owldex.toml` で宣言する。
 
 [cols="1,1,3"]
 |===
@@ -23,19 +23,15 @@ PDF への書き出しは既定で有効とする。
 
 |`pdf`
 |なし
-|正本の PDF への書き出し。既定で有効。xref:pdf/index.adoc[PDF ] を参照
+|正本の PDF への書き出し。xref:pdf/index.adoc[PDF ] を参照
 
 |`estimate`
 |`docs/estimates/`
 |工数の見積もりと、見積もり表の書き出し
 
-|`requirement-check`
+|`rules`
 |`docs/rules/`
-|ルールに反する要件や設計、漏れている要件や設計の検出
-
-|`test-check`
-|`docs/rules/`
-|ルールに反するテスト、漏れているテストの検出
+|ルールに反する要件、設計、テストと、漏れている要件、設計、テストの検出。ルールごとに対象を書く
 
 |`api`
 |付随ファイル `*.openapi.yaml`

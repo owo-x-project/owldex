@@ -1,0 +1,120 @@
+= Claude Code との統合の設計
+:description: MCP サーバーの宣言と起動、ツール、フック、人が打つコマンド
+:toc: left
+
+== MCP サーバーの宣言
+
+Claude Code プラグインの MCP サーバーの宣言は、全 OS で 1 つだけ書き、次の形にする。
+
+[source,json]
+----
+"owldex": {
+  "command": "${CLAUDE_PLUGIN_DATA}/<版>/owldex",
+  "args": ["mcp"]
+}
+----
+
+`<版>` には、起動スクリプトと同じく、リリースのときに版の番号を書き込む。
+
+`command` は、起動スクリプトを通さず、起動時のフックが置いた実行ファイルを直接指す（xref:../distribution/design.adoc[配布の設計] の「MCP サーバー用の置き場」を参照）。
+MCP サーバーの宣言は引数の配列の形で、Windows ではこの形で `.cmd` の起動スクリプトを起動できない。
+実行ファイルなら、全 OS で同じ宣言で起動できる。
+Windows では、拡張子のないパスを起動すると `.exe` が補われ、`owldex.exe` が起動する。
+
+== MCP サーバーの起動とセッション
+
+Claude Code は MCP サーバーを起動時のフックと並んで起動し、どちらが先かは決まっていない。
+MCP サーバー用の置き場に実行ファイルがまだないうちに起動すると、そのセッションの MCP サーバーは起動に失敗する。
+起動時のフックは、実行ファイルを MCP サーバー用の置き場に新しく置いたときに、`/mcp` でつなぎ直すか Claude Code を起動し直すようユーザーに示す。
+これが起きるのは、初めて使うときと、プラグインの版が上がったあとの最初の起動のときである。
+
+`owldex mcp` は次の順に動く。
+
+. `CLAUDE_PROJECT_DIR` から対象のリポジトリを決める。
+. 常駐プロセスが動いていなければ起動し、常駐プロセスにつなぐ（xref:../workspace/design.adoc[常駐と worktree の設計] を参照）。
+. つないでいる間、ツールの呼び出しを常駐プロセスに取り次ぐ。
+. Claude Code が終わって標準入力が閉じたら、接続を切って終わる。
+
+常駐プロセスは、この接続が続いている間をセッションとみなす。
+これで xref:requirements.adoc#claude-code.mcp-session[MCP サーバーがつないでいる間をセッションとすること] を満たす。
+
+== ツール
+
+[cols="1,3"]
+|===
+|ツール |働き
+
+|`check`
+|検査し、見つけた問題を返す。直さない
+
+|`search`
+|条件を組み合わせて正本を探す（xref:../search/index.adoc[検索] を参照）
+
+|`refs`
+|指定した要件や文書を参照している箇所を返す（xref:../search/index.adoc#search.references[参照している箇所を探せる] を参照）
+
+|`export`
+|プラグインの名前と形式を受け取り、書き出し先に書き出す
+
+|`mv`
+|ノードや文書を移し、要件の ID と参照をまとめて書き換える（xref:../check/index.adoc#check.move[ノードと文書を参照ごと移せる] を参照）
+
+|`<プラグインの名前>_<コマンド>`
+|有効なプラグインのコマンド（例: `plan_ls`）
+|===
+
+`docs/owldex.toml` が変わって有効なプラグインが変わったら、ツールの一覧を作り直し、Claude Code に一覧が変わったことを知らせる。
+
+== 指示文
+
+有効なプラグインの AI 向けの指示をまとめて、サーバーの指示文として渡す。
+Claude Code はサーバーの指示文を 4,096 文字で打ち切るので、その長さに収める。
+これで xref:requirements.adoc#claude-code.mcp-instructions[有効なプラグインに応じた指示を渡すこと] を満たす。
+
+== フック
+
+フックは、すべて `owldex hook <サブコマンド>` を呼ぶ。
+起動の書き方は xref:../distribution/design.adoc[配布の設計] の「フックからの起動」による。
+
+[cols="1,1,3"]
+|===
+|フックの種類 |サブコマンド |働き
+
+|`SessionStart`
+|`session-start`
+|実行ファイルの取得は起動スクリプトが済ませる。実行ファイルを MCP サーバー用の置き場に置き、新しく置いたときは、`systemMessage` でユーザーに、`additionalContext` で AI に、つなぎ直すよう示す
+
+|`PostToolUse`（`Edit\|Write`）
+|`post-edit`
+|編集されたファイルが `docs/` の配下にあれば検査し、機械的に直せる問題を直して、直した内容と残った問題を `additionalContext` で AI に返す。常駐プロセスが動いていれば検査を頼み、動いていなければ自分で検査する
+|===
+
+これで xref:requirements.adoc#claude-code.prepare-on-start[起動時に MCP サーバーの実行ファイルを用意すること] と xref:requirements.adoc#claude-code.check-after-edit[編集の直後に検査を返すこと] を満たす。
+
+== 人が打つコマンド
+
+[cols="1,3"]
+|===
+|コマンド |働き
+
+|`owldex help`
+|コマンドの一覧と使い方を示す
+
+|`owldex version`
+|版を示す
+
+|`owldex check [--fix] [--json]`
+|検査する。`--fix` を付けると機械的に直せる問題を直す（xref:../check/index.adoc#check.fix[機械的に直せる問題を `owldex check --fix` で直す] を参照）
+
+|`owldex mv <元> <先>`
+|ノードや文書を参照ごと移す
+
+|`owldex export <プラグインの名前> [<形式>] [--out <ディレクトリ>]`
+|書き出す
+
+|`owldex webui`
+|常駐プロセスが動いていなければ起動し、UI を既定のブラウザで開く
+|===
+
+プラグインのコマンドは MCP のツールにだけ出し、人が打つコマンドにはしない。
+人はプラグインの表示を UI で見る。

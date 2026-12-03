@@ -9,26 +9,25 @@
 ----
 <git の共通ディレクトリ>/owldex/
 ├── daemon.lock   OS のファイルロック。持てるのは 1 プロセスだけ
-├── daemon.json   待ち受けのポートとプロセス ID
-└── sessions/     動いている Claude Code のセッションの登録。期限付き
+└── daemon.json   待ち受けのポートとプロセス ID
 ----
 
 これで xref:requirements.adoc#workspace.clean-worktree[作業ツリーを汚さないこと] を満たす。
 
 == 起動と停止
 
-. Claude Code が起動すると、フックが `owldex ensure` を実行する。
-. `owldex ensure` は錠を取りにいく。取れたら常駐プロセスを起動する。ほかのプロセスが持っていれば、セッションを登録するだけで終わる。
-. Claude Code が終わると、フックがセッションの登録を外す。
-. 常駐プロセスは、登録が 1 つもなく、UI の接続もなくなったら止まる。
-. 終わりのフックが届かなかったセッションは、プロセスの生存の確認と登録の期限切れで片付ける。
+. Claude Code が MCP サーバー（`owldex mcp`）を起動すると、MCP サーバーは錠を取りにいく。取れたら常駐プロセスを起動する。ほかのプロセスが持っていれば、そのまま進む。
+. MCP サーバーは常駐プロセスにつなぎ、つないでいる間をセッションとする（xref:../claude-code/design.adoc[Claude Code との統合の設計] を参照）。
+. Claude Code が終わると、MCP サーバーも終わり、接続が切れる。Claude Code が異常終了しても、OS が MCP サーバーの接続を閉じる。
+. 常駐プロセスは、MCP サーバーの接続も UI の接続もなくなったら止まる。
+
+人が `owldex webui` を打ったときも、同じ手順で常駐プロセスを起動する。UI の接続が続く間は止まらない。
 
 これで xref:requirements.adoc#workspace.one-process[1 つだけ動かすこと] と xref:requirements.adoc#workspace.lifecycle[使われている間だけ動くこと] を満たす。
 
 == worktree の追従
 
 常駐プロセスは `<git の共通ディレクトリ>/worktrees/` を見張り、worktree の追加と削除を知る。
-Claude Code の worktree の作成と削除のフックからも知らせを受ける。
 
 == git の使い方
 

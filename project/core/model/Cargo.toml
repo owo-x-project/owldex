@@ -1,0 +1,12 @@
+[package]
+name = "owldex-model"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+asciidoc-parser.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

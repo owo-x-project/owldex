@@ -31,7 +31,7 @@
 [[plugins.plan.derived-status]]状態はファイル名から計算する::
 着手できるか、待ちかは、番号と `--after-` から計算する。
 状態ごとのフォルダや、手で書く早見表は置かない。
-早見表は UI と `owldex plan ls` が作る。
+早見表は UI と MCP の `plan_ls` のツールが作る。
 
 === 完了
 

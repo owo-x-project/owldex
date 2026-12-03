@@ -1,0 +1,14 @@
+= 例
+:description: 説明
+:toc: left
+
+本文 xref:#ref[参照] と <<ref,参照>> を見る。
+
+== 要件
+
+[[ref]]参照できる::
+本文。
+
+== 文書
+
+* xref:architecture.adoc[構成]

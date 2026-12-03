@@ -1,0 +1,11 @@
+= Y
+:description: 説明
+:toc: left
+
+[[y.outside]]節の外::
+本文。
+
+== 要件
+
+[[y.inside]]節の中::
+本文。

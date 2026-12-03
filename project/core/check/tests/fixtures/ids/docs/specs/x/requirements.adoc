@@ -1,0 +1,6 @@
+= X の要件
+:description: 説明
+:toc: left
+
+[[x.dup]]重なる::
+本文。

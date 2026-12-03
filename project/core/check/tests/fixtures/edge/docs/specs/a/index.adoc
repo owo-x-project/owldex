@@ -1,0 +1,8 @@
+= A
+:description: 説明
+:toc: left
+
+== 要件
+
+[[a.x]]エックス::
+xref:../index#dup[ルート]。

@@ -26,7 +26,7 @@ Linux、macOS、Windows で動く。
 [[human-and-ai]]人と AI が同じ正本を扱える::
 人は UI から正本を閲覧、検索する。
 AI は grep と Edit で正本を読み書きでき、owldex 専用の手段を使わなくても作業できる。
-関連する要件: xref:claude-code/index.adoc#claude-code.writing-rules[正本の書き方を AI に教える]。
+関連する要件: xref:claude-code/requirements.adoc#claude-code.writing-rules[正本の書き方を AI に教える]。
 
 [[clean-docs]]`docs/` を簡潔に保つ::
 `docs/` の配下に置けるものを規約で決め、規約から外れたものは検査で見つける。
@@ -43,12 +43,12 @@ AI は grep と Edit で正本を読み書きでき、owldex 専用の手段を�
 詳細は xref:check/index.adoc[検査の要件] にある。
 
 [[pdf-export]]PDF に書き出せる::
-導入した時点で、正本を PDF に書き出せる。
-関連する要件: xref:plugins/pdf/index.adoc#plugins.pdf.enabled-by-default[既定で有効にする]。
+公式プラグインの `pdf` を宣言すれば、正本を PDF に書き出せる。
+関連する要件: xref:plugins/pdf/index.adoc#plugins.pdf.typst[Typst で組む]。
 
 [[wasm-plugins]]wasm プラグインで拡張できる::
 プラグインは wasm 形式で作り、一度ビルドすれば対応するすべての OS で動く。
-関連する要件: xref:plugin-host/index.adoc#plugin-host.portable[一度ビルドすれば全 OS で動く]。
+関連する要件: xref:plugin-host/requirements.adoc#plugin-host.portable[一度ビルドすれば全 OS で動く]。
 
 [[readability-first]]表示は見やすさを最優先する::
 UI での正本の表示は、見やすさを最優先にし、そのうえで軽快に動く。

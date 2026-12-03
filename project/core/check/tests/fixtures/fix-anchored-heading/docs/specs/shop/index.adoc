@@ -1,0 +1,16 @@
+= 店
+:description: 説明
+:toc: left
+
+[#reqs]
+== 要件
+
+[[pay-group]]
+=== 支払い
+
+[[shop.pay]]払える::
+本文。
+
+== 文書
+
+* xref:design.adoc[店の設計]

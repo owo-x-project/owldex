@@ -1,2 +1,5 @@
 {"id": "leptos-spa", "about": "ui/index.adoc", "rejected": "UI を Leptos の wasm の SPA で作る", "reason": "文書の閲覧では、初回の読み込みと応答の軽さでサーバー側の描画に劣る"}
 {"id": "typescript-spa", "about": "ui/index.adoc", "rejected": "UI を TypeScript の SPA で作る", "reason": "言語が増え、開発に Node.js が要る"}
+{"id": "inline-placement-only", "about": "ui/index.adoc#ui.plugin-placement", "rejected": "プラグインの表示を置ける位置をマクロの位置だけにする", "reason": "取捨選択の記録を正本の横に示すことと、作業計画の早見表を満たせない"}
+{"id": "custom-part-iframe", "about": "ui/index.adoc#ui.plugin-tiers", "rejected": "独自の部品を sandbox の付いた iframe で切り離す", "reason": "高さやテーマの受け渡しが重くなる。個人が自分の責任で使う道具で、責任の外の防御は実装しない"}
+{"id": "ui-csp", "about": "ui/index.adoc#ui.plugin-tiers", "rejected": "UI のページに CSP を掛け、プラグインの部品から外への通信を禁じる", "reason": "個人が自分の責任で使う道具で、責任の外の防御は実装しない"}

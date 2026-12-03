@@ -1,0 +1,22 @@
+= 店
+:description: 説明
+:toc: left
+
+店の正本。
+
+[source,asciidoc]
+----
+[[commerce.checkout.card-payment]]カードで支払える::
+xref:checkout/index.adoc[決済]
+----
+
+== 要件
+
+=== 支払い
+
+[[shop.pay]]払える::
+登録したカードで払える。
++
+--
+* 失敗したら確定しない
+--

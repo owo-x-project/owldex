@@ -1,0 +1,10 @@
+= 例の要件
+:description: 説明
+:toc: left
+
+[[one]]ひとつ::
+xref:missing.adoc[ない文書] と xref:a/index.adoc#a.nothing[ないアンカー] と xref:#one[自分] と <<nowhere>>。
++
+include::gone.adoc[]
++
+image::gone.flow.d2[図]

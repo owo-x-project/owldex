@@ -1,0 +1,5 @@
+= 例
+:description: 説明
+:toc: left
+
+image::refund.flow.d2[返金の流れ]

@@ -1,0 +1,263 @@
+//! asciidoc-parser で 1 つの文書を読み、文書モデルの形にする。
+
+use asciidoc_parser::{
+    Document as AdocDocument, HasSpan, Parser, Span,
+    blocks::{Block, FindBlocks, IsBlock, ListItemMarker, TableCellContent},
+    content::Content,
+    inlines::{InlineNode, RefVariant},
+    warnings::{WarningSeverity, WarningType},
+};
+
+use crate::{
+    Attribute, Document, ListEntry, ParseWarning, Pos, Reference, ReferenceKind, Section,
+    WarningKind,
+};
+
+/// 1 つの文書を読む。`path` は `docs/specs/` からの相対パス。
+pub fn parse_document(path: &str, source: String) -> Document {
+    let mut parser = Parser::default();
+    let adoc = parser.parse(&source);
+    let mut doc = Document {
+        path: path.to_string(),
+        source,
+        ..Default::default()
+    };
+
+    let header = adoc.header();
+    if let (Some(title), Some(span)) = (header.title(), header.title_source()) {
+        let pos = origin(&adoc, span).unwrap_or(Pos::new(span.line(), 1));
+        doc.title = Some((title.to_string(), pos));
+        doc.header_end_line = pos.line;
+    }
+    for attr in header.attributes() {
+        let name = attr.name();
+        let pos = origin(&adoc, *name).unwrap_or(Pos::new(name.line(), 1));
+        doc.header_end_line = doc.header_end_line.max(pos.line);
+        doc.attributes.push(Attribute {
+            name: name.data().to_string(),
+            value: attr
+                .raw_value()
+                .map(|v| v.data().to_string())
+                .unwrap_or_default(),
+            pos: Pos::new(pos.line, 1),
+            in_body: false,
+        });
+    }
+
+    for w in adoc.warnings() {
+        if w.severity != WarningSeverity::Warning {
+            continue;
+        }
+        let pos = match &w.origin {
+            Some(_) => continue,
+            None => match origin(&adoc, w.source) {
+                Some(pos) => pos,
+                None => continue,
+            },
+        };
+        let kind = match &w.warning {
+            WarningType::DuplicateId(id) => WarningKind::DuplicateId(id.clone()),
+            WarningType::PossibleInvalidReference(_) => WarningKind::UnresolvedReference,
+            _ => WarningKind::Other,
+        };
+        doc.warnings.push(ParseWarning {
+            message: w.warning.to_string(),
+            pos,
+            kind,
+        });
+    }
+
+    let mut walker = Walker {
+        adoc: &adoc,
+        doc: &mut doc,
+    };
+    for block in adoc.descendant_blocks() {
+        walker.block(block);
+    }
+
+    scan_includes(&mut doc);
+    doc.anchors = adoc.catalog().ids().map(str::to_string).collect();
+    doc.references.sort_by_key(|r| r.pos);
+    doc.list_entries.sort_by_key(|e| e.pos);
+    doc.sections.sort_by_key(|s| s.pos);
+    let tops: Vec<(usize, String)> = doc
+        .sections
+        .iter()
+        .filter(|s| s.level == 1)
+        .map(|s| (s.pos.line, s.title.clone()))
+        .collect();
+    for entry in &mut doc.list_entries {
+        entry.top_section = tops
+            .iter()
+            .rev()
+            .find(|(line, _)| *line < entry.pos.line)
+            .map(|(_, t)| t.clone());
+    }
+    doc
+}
+
+/// 元の文書での位置。include で取り込んだ所なら `None`。
+fn origin(adoc: &AdocDocument<'_>, span: Span<'_>) -> Option<Pos> {
+    let o = adoc.origin_of(span);
+    if o.file.is_some() {
+        return None;
+    }
+    Some(Pos::new(o.line, o.col.unwrap_or(1)))
+}
+
+struct Walker<'a, 'src> {
+    adoc: &'a AdocDocument<'src>,
+    doc: &'a mut Document,
+}
+
+impl Walker<'_, '_> {
+    fn block(&mut self, block: &Block<'_>) {
+        match block {
+            Block::Section(s) => {
+                if let Some(pos) = origin(self.adoc, block.span()) {
+                    self.doc.sections.push(Section {
+                        level: s.level(),
+                        title: s.section_title().to_string(),
+                        pos,
+                    });
+                }
+            }
+            Block::ListItem(item) => {
+                if let ListItemMarker::DefinedTerm { term, source, .. } = item.list_item_marker()
+                    && let Some(pos) = origin(self.adoc, source)
+                {
+                    let id = term
+                        .inlines()
+                        .iter()
+                        .find(|n| !matches!(n, InlineNode::Text { value, .. } if value.trim().is_empty()))
+                        .and_then(|n| match n {
+                            InlineNode::Anchor(a) if a.location.line() == source.line() && a.location.col() == source.col() => {
+                                Some(a.id.to_string())
+                            }
+                            _ => None,
+                        });
+                    self.doc.list_entries.push(ListEntry {
+                        id,
+                        pos,
+                        top_section: None,
+                    });
+                    self.content(&term);
+                }
+            }
+            Block::Media(m) => {
+                if let Some(target) = m.target()
+                    && let Some(pos) = origin(self.adoc, block.span())
+                {
+                    self.doc.references.push(Reference {
+                        kind: ReferenceKind::Image,
+                        target: target.data().to_string(),
+                        pos,
+                    });
+                }
+            }
+            Block::DocumentAttribute(attr) => {
+                let name = attr.name();
+                if let Some(pos) = origin(self.adoc, *name) {
+                    self.doc.attributes.push(Attribute {
+                        name: name.data().to_string(),
+                        value: attr
+                            .raw_value()
+                            .map(|v| v.data().to_string())
+                            .unwrap_or_default(),
+                        pos: Pos::new(pos.line, 1),
+                        in_body: true,
+                    });
+                }
+            }
+            _ => {}
+        }
+        if let Some(title) = block.title_content() {
+            self.content(title);
+        }
+        if let Some(inlines) = block.inlines() {
+            self.inlines(inlines);
+        }
+        if let Block::Table(table) = block {
+            let rows = table
+                .header_row()
+                .into_iter()
+                .chain(table.body_rows())
+                .chain(table.footer_row());
+            for row in rows {
+                for cell in row.cells() {
+                    match cell.content() {
+                        TableCellContent::Simple(content) => self.content(content),
+                        TableCellContent::AsciiDoc(cell) => {
+                            for b in cell.blocks() {
+                                self.block(b);
+                                for d in b.descendant_blocks() {
+                                    self.block(d);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn content(&mut self, content: &Content<'_>) {
+        self.inlines(content.inlines());
+    }
+
+    fn inlines(&mut self, nodes: &[InlineNode<'_>]) {
+        for node in nodes {
+            match node {
+                InlineNode::Ref(r) => {
+                    if r.variant == RefVariant::Xref
+                        && let Some(pos) = origin(self.adoc, r.location)
+                    {
+                        self.doc.references.push(Reference {
+                            kind: ReferenceKind::Xref,
+                            target: unescape(&r.target),
+                            pos,
+                        });
+                    }
+                    self.inlines(&r.children);
+                }
+                InlineNode::Image(i) => {
+                    if let Some(pos) = origin(self.adoc, i.location) {
+                        self.doc.references.push(Reference {
+                            kind: ReferenceKind::Image,
+                            target: unescape(&i.target),
+                            pos,
+                        });
+                    }
+                }
+                InlineNode::Styled(s) => self.inlines(&s.children),
+                _ => {}
+            }
+        }
+    }
+}
+
+/// パーサーが HTML の文字参照にした対象を元に戻す。
+fn unescape(s: &str) -> String {
+    s.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&")
+}
+
+/// include の指定は前処理で行の単位に扱われるので、行を見て拾う。
+fn scan_includes(doc: &mut Document) {
+    let mut found = vec![];
+    for (i, line) in doc.source.lines().enumerate() {
+        if let Some(rest) = line.strip_prefix("include::")
+            && let Some((target, _)) = rest.split_once('[')
+        {
+            found.push(Reference {
+                kind: ReferenceKind::Include,
+                target: target.to_string(),
+                pos: Pos::new(i + 1, 1),
+            });
+        }
+    }
+    doc.references.extend(found);
+}

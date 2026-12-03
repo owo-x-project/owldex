@@ -1,0 +1,8 @@
+= X の設計
+:description: 説明
+:toc: left
+
+== 中身
+
+[[x.dup]]重なる::
+本文。

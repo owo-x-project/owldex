@@ -1,0 +1,9 @@
+= 構成
+:description: 構成
+:toc: left
+:author: 誰か
+:revdate: 2026-01-01
+
+:status: 下書き
+
+本文。

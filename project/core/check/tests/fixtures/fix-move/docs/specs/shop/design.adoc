@@ -1,0 +1,7 @@
+= 店の設計
+:description: 説明
+:toc: left
+
+== 支払いの作り
+
+xref:index.adoc#shop.refund[返金できる] を満たす。

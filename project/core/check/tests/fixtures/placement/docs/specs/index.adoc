@@ -1,0 +1,7 @@
+= 例
+:description: 説明
+:toc: left
+
+== ノード
+
+* xref:Bad_Node/index.adoc[悪い名前]

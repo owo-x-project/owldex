@@ -1,0 +1,16 @@
+[package]
+name = "owldex"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+owldex-model.workspace = true
+owldex-check.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

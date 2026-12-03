@@ -1,0 +1,10 @@
+= 例
+:description: 例
+
+例。
+
+== ノード
+
+* xref:b/index.adoc[B]
+* xref:gone/index.adoc[なくなった]
+* xref:a/index.adoc[A]

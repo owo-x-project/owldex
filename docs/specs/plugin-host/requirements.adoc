@@ -1,0 +1,60 @@
+= プラグインホストの要件
+:description: プラグインの置き方と、プラグインにできること
+:toc: left
+
+== 置き方
+
+[[plugin-host.declaration]]使うプラグインを `docs/owldex.toml` で宣言する::
+使うプラグインと取得元（公式のものは版、自作のものは URL かパス）を `docs/owldex.toml` に書き、チームで同じプラグインを使う。
+プラグインごとの設定は `docs/owldex.toml` に書かず、設定が要るプラグインは自分の `docs/` の直下のディレクトリに持つ。
+
+[[plugin-host.storage]]wasm の実体はメインの worktree に 1 組だけ置く::
+プラグインの wasm と、コンパイル済みのキャッシュは、メインの worktree の `.owldex/plugins/` に置く。
+ほかの worktree には置かない。
+
+[[plugin-host.official-fetch]]公式のプラグインは宣言から自動で取得する::
+宣言された公式のプラグインが手元になければ、owldex が取得する。
+
+[[plugin-host.custom]]自作のプラグインを使える::
+自作のプラグインは、リポジトリの中のパスか URL を宣言して使う。
+URL で宣言したものは、各自の手元で自動で取得する。
+
+== プラグインにできること
+
+[[plugin-host.portable]]一度ビルドすれば全 OS で動く::
+プラグインは wasm で作り、対応するすべての OS で同じものが動く。
+
+[[plugin-host.headless]]UI がなくても動く::
+プラグインの検査と書き出しは、UI がなくても MCP のツール、人が打つコマンド、フックから使える。
+
+[[plugin-host.docs-directory]]`docs/` の直下にディレクトリを 1 つ持てる::
+プラグインは `docs/` の直下に、自分が管理するディレクトリを 1 つまで宣言できる。
+関連する要件: xref:../conventions/index.adoc#conventions.docs-top-level[docs/ の直下で owldex が扱うものを決める]。
+
+[[plugin-host.attached-files]]付随ファイルの形を登録できる::
+プラグインは、正本のノードに置ける付随ファイルの形（`<名前>.<種類>.<拡張子>`）を登録できる。
+関連する要件: xref:../conventions/index.adoc#conventions.attached-files[付随ファイルは <名前>.<種類>.<拡張子> とする]。
+
+[[plugin-host.attributes]]文書の属性を宣言できる::
+プラグインは、正本の文書の頭に書いてよい属性を宣言できる。
+関連する要件: xref:../conventions/index.adoc#conventions.header[文書の頭にはタイトル、説明、目次の指定だけを書く]。
+
+[[plugin-host.block-macros]]ブロックのマクロを登録できる::
+プラグインは、正本に書けるブロックのマクロ（`api-index::[]` など）を登録し、UI での表示を受け持てる。
+ブロックのマクロは、付随ファイルを 1 つ指すのではない表示にだけ使う。
+マクロの名前がプラグインどうしでぶつかったら、読み込みで誤りにする。
+
+[[plugin-host.subcommands]]コマンドを足せる::
+プラグインは、`<プラグインの名前>_<コマンド>` の名前の MCP のツールを足せる。
+関連する要件: xref:../claude-code/requirements.adoc#claude-code.mcp-server[AI は owldex を MCP サーバーとして使う]。
+
+[[plugin-host.ai-instructions]]AI 向けの指示を足せる::
+プラグインは、自分が扱うファイルの書き方などを、AI 向けの短い指示として渡せる。
+
+[[plugin-host.export-destination]]書き出し先を選べる::
+書き出しは、人が打つコマンド、MCP のツール、UI のどれからでも、書き出し先のディレクトリを指定できる。
+指定がなければ `.owldex/out/<プラグインの名前>/` に書く。
+
+[[plugin-host.no-writes]]プラグインはファイルを書き換えない::
+プラグインは、書き出しの結果のほかに、ファイルを書かない。
+プラグインの検査が見つけた問題は、AI か人が直す。

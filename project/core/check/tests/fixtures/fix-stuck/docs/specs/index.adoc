@@ -1,0 +1,9 @@
+= 例
+:description: 説明
+:shop: shop/old.adoc
+
+本文は xref:{shop}#shop.pay[払える] を指す。
+
+== ノード
+
+* xref:shop/index.adoc[店]

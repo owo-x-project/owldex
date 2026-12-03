@@ -1,0 +1,179 @@
+= コードの規約
+:description: owldex 自身のコードの置き方、使う crate、テスト、ツールの版の決まり
+:toc: left
+
+owldex 自身のソースコードをどこに置き、何で作り、どう確かめるかを決める。
+owldex を使うリポジトリの置き方は xref:../conventions/index.adoc[正本の規約] が決め、ここでは扱わない。
+
+== 要件
+
+=== 置き場
+
+[[code.repository-root]]リポジトリの直下に置くものを少なく保つ::
+git で管理するもののうち、リポジトリの直下に置くのは次のものだけとする。
++
+[cols="1,3"]
+|===
+|置き場 |中身
+
+|`docs/`
+|正本、取捨選択の記録、作業計画
+
+|`project/`
+|ソースコード
+
+|`.claude-plugin/marketplace.json`
+|Claude Code の marketplace の定義。`/plugin marketplace add` はリポジトリの直下からしか読まないので、ここに置き、Claude Code プラグインのディレクトリを相対パスで指す
+
+|`.mise.toml`
+|ツールの版とタスク
+
+|`.gitignore`、`.gitattributes`、`CLAUDE.md`
+|git と Claude Code の設定
+|===
+
+[[code.project-layout]]`project/` を配り方ごとに分ける::
+`project/` の直下は、配り方が異なる単位ごとに分ける。
++
+[cols="1,3"]
+|===
+|置き場 |中身
+
+|`core/`
+|本体。Cargo のワークスペースで、GitHub Releases から配る実行ファイルを作る
+
+|`claude-code/`
+|Claude Code プラグイン（起動スクリプトのある `bin/`、フック、skill など）。marketplace から配る
+
+|`plugins/`
+|公式プラグイン。`wit/` にプラグインのインターフェース `owldex:plugin` を置き、本体と公式プラグインがこれを共有する。プラグインごとに `plugins/<名前>/` を置き、GitHub Releases から wasm を配る
+|===
+
+[[code.core-crates]]本体を構成要素ごとの crate に分ける::
+本体は xref:../architecture.adoc[構成] の構成要素ごとに crate に分け、`core/` の直下に並べる。
+依存の向きを crate の境界で守り、wasmtime のような重い依存をそれを使う crate に閉じ込める。
++
+[cols="1,1,3"]
+|===
+|置き場 |パッケージ名 |受け持ち
+
+|`owldex/`
+|`owldex`
+|実行ファイル。CLI、常駐プロセス、MCP サーバー、UI の配信。UI の部品（素の JavaScript）は `owldex/ui/` に置き、実行ファイルに埋め込む
+
+|`model/`
+|`owldex-model`
+|文書モデル
+
+|`check/`
+|`owldex-check`
+|検査
+
+|`search/`
+|`owldex-search`
+|検索
+
+|`plugin-host/`
+|`owldex-plugin-host`
+|プラグインを動かす
+|===
++
+どの crate も crates.io に公開しないので、`publish = false` とする。
+
+[[code.plugin-projects]]公式プラグインは本体と別にビルドする::
+公式プラグインは、本体の Cargo のワークスペースに入れず、`plugins/<名前>/` ごとに独立してビルドする。
+Rust で作るプラグインは、それぞれが独立した Cargo のプロジェクトとする。
+
+[[code.build-output]]ビルドの結果は git で管理しない::
+`target/` などのビルドの結果は、それを作るプロジェクトの中に出し、`.gitignore` に入れる。
+
+=== ツールと設定
+
+[[code.mise]]ツールの版とタスクを直下の `.mise.toml` で固定する::
+Rust などのツールは mise で用意し、版を番号で固定する。
+Rust は `profile = "minimal"` とし、`rustfmt` と `clippy` を加える。
+`rust-toolchain.toml` は置かない。
+ビルド、テスト、リント、書式の整形はタスクにし、リポジトリの直下から `mise run <タスク>` で動かす。
+
+[[code.edition]]edition は 2024 とする::
+本体の crate は Rust の edition 2024 で書く。
+固定した版の Rust でビルドできればよく、より古い Rust でのビルドは保証しない。
+
+[[code.format]]書式は rustfmt の既定に従う::
+`rustfmt.toml` は置かず、rustfmt の既定の書式に従う。
+
+[[code.lint]]リントを `core/Cargo.toml` でまとめて決める::
+`[workspace.lints]` に次のリントを書き、各 crate は `lints.workspace = true` で従う。
++
+--
+* `unsafe_code` は `deny` とする。wasmtime のコンパイル済みのコンポーネントを読み込む箇所のように、`unsafe` が避けられない箇所でだけ許す
+* clippy は既定のリント（`all`）を `warn` とする
+--
++
+リントのタスクは、`cargo fmt --check` と、`-D warnings` を付けた clippy を動かし、警告が 1 つでもあれば失敗する。
+
+=== crate
+
+[[code.crates]]本体で使う crate を決める::
+本体では次の crate を使う。
++
+[cols="1,2"]
+|===
+|用途 |crate
+
+|CLI の引数
+|`clap`（derive）
+
+|ライブラリの crate の誤り
+|`thiserror`
+
+|実行ファイルの誤り
+|`anyhow`
+
+|JSON の入出力
+|`serde`、`serde_json`
+
+|`docs/owldex.toml` の読み込み
+|`toml`
+
+|AsciiDoc の読み込み
+|`asciidoc-parser`
+|===
+
+[[code.std-first]]標準ライブラリで足りることに crate を足さない::
+ディレクトリをたどる、テストから実行ファイルを起動するなど、標準ライブラリで足りることには crate を足さない。
+
+[[code.findings-not-errors]]検査で見つけた問題は誤りとして扱わない::
+検査で見つけた問題は、ふつうのデータとして返す。
+`thiserror` と `anyhow` で扱うのは、ファイルが読めないなど、処理そのものが続けられない場合だけとする。
+
+=== テスト
+
+[[code.requirement-tests]]要件を確かめるテストは crate の `tests/` に置く::
+要件を確かめるテストは、crate の公開の API を通して確かめ、その crate の `tests/` に置く。
+ファイルは正本の節ごとに 1 つとする。
+テストに使う小さな `docs/` の一式は、`tests/fixtures/<場面>/` に置く。
+
+[[code.cli-tests]]CLI としての振る舞いは実行ファイルを起動して確かめる::
+出力の形、`--json`、終了コードなど、CLI としての振る舞いのテストは `core/owldex/tests/` に置く。
+実行ファイルは、Cargo が渡す `CARGO_BIN_EXE_owldex` のパスを `std::process::Command` で起動する。
+
+[[code.unit-tests]]細かい関数のテストはソースの中に書く::
+個々の関数を確かめるテストは、ソースの中の `#[cfg(test)]` のモジュールに書いてよい。
+これらのテストは要件を指さなくてよい。
+
+[[code.test-reference]]要件を確かめるテストは `owldex:` のコメントで要件を指す::
+要件を確かめるテストには、`#[test]` の直前に `// owldex: <要件の ID>` を 1 行に 1 件ずつ書く。
+1 つのテストが複数の要件を確かめるときは、行を重ねる。
+関連する要件: xref:../conventions/index.adoc#conventions.test-reference[テストからは `owldex:` のコメントで要件を指す]。
++
+[source,rust]
+----
+// owldex: check.output-format
+// owldex: conventions.docs-top-level
+#[test]
+fn docs_の直下の知らないファイルを位置付きで示す() {}
+----
+
+[[code.test-names]]テストの関数名は日本語で書く::
+テストの関数名は、確かめる振る舞いを正本と同じ言葉の日本語で書く。

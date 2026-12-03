@@ -1,0 +1,6 @@
+= 例の要件
+:description: 説明
+:toc: left
+
+[[top]]上::
+xref:shop/index.adoc#shop.pay[払える] を使う。

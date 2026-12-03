@@ -1,0 +1,11 @@
+= 例の要件
+:description: 説明
+:toc: left
+
+[[fast]]すぐに返す::
+すぐ返す。
+関連する要件: xref:shop/index.adoc#shop.pay[払える]。
++
+--
+参照は `+xref:<相対パス>#<ID>[]+` と書く。
+--

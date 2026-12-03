@@ -1,0 +1,8 @@
+= 店
+:description: 説明
+:toc: left
+
+== 要件
+
+[[shop.pay]]払える::
+本文。

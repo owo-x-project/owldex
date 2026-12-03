@@ -43,6 +43,8 @@ pub struct FixOutcome {
 struct Edits {
     files: BTreeMap<String, Vec<String>>,
     fixed: Vec<Finding>,
+    /// 新しく作るファイルのうち、改行を CRLF にするもの。
+    crlf: BTreeSet<String>,
 }
 
 impl Edits {
@@ -79,6 +81,7 @@ impl Edits {
 pub fn fix(root: &Path, registry: &Registry) -> Result<FixOutcome, Error> {
     let mut fixed = vec![];
     // 直すたびに読み直す。直しが互いに作り出し合わないので、回数は小さく収まる。
+    let mut previous: Vec<Finding> = vec![];
     for _ in 0..1000 {
         let ws = Workspace::load(root)?;
         if !ws.has_specs {
@@ -93,13 +96,19 @@ pub fn fix(root: &Path, registry: &Registry) -> Result<FixOutcome, Error> {
         else {
             break;
         };
+        // 同じ直しを繰り返すなら、直しても問題が消えていないので止める。
+        if edits.fixed == previous {
+            break;
+        }
+        previous = edits.fixed.clone();
         for (path, lines) in &edits.files {
             let full = ws.specs_dir().join(path);
             // 元のファイルの改行の形を保つ。
-            let eol = match ws.document(path) {
-                Some(doc) if doc.source.contains("\r\n") => "\r\n",
-                _ => "\n",
+            let crlf = match ws.document(path) {
+                Some(doc) => doc.crlf,
+                None => edits.crlf.contains(path),
             };
+            let eol = if crlf { "\r\n" } else { "\n" };
             let mut text = lines.join(eol);
             text.push_str(eol);
             std::fs::write(&full, text).map_err(|source| Error::Write {
@@ -160,12 +169,14 @@ fn move_requirements(ws: &Workspace) -> Edits {
         else {
             continue;
         };
+        // 節は、見出しの前の `[#id]` などの行から、次の節の最初の行の前まで。
+        let first = index.sections[h].start_line;
         let start = index.sections[h].pos.line;
         let total = index.source.lines().count();
         let end = index.sections[h + 1..]
             .iter()
             .find(|s| s.level <= 1)
-            .map_or(total, |s| s.pos.line - 1);
+            .map_or(total, |s| s.start_line - 1);
         let moved: Vec<&str> = index
             .requirements()
             .filter(|(_, e)| e.pos.line > start && e.pos.line <= end)
@@ -191,7 +202,7 @@ fn move_requirements(ws: &Workspace) -> Edits {
                         anchor: Some(a),
                     } if path == index.path => a,
                     Target::SameDocument(a)
-                        if doc.path == index.path && (r.pos.line < start || r.pos.line > end) =>
+                        if doc.path == index.path && (r.pos.line < first || r.pos.line > end) =>
                     {
                         a
                     }
@@ -226,8 +237,8 @@ fn move_requirements(ws: &Workspace) -> Edits {
             }
         }
         trim_blank(&mut body);
-        index_lines.drain(start - 1..end);
-        join_blank_at(&mut index_lines, start - 1);
+        index_lines.drain(first - 1..end);
+        join_blank_at(&mut index_lines, first - 1);
         trim_trailing_blank(&mut index_lines);
         edits.files.insert(index.path.clone(), index_lines);
 
@@ -254,6 +265,9 @@ fn move_requirements(ws: &Workspace) -> Edits {
                 lines
             }
         };
+        if ws.document(&req_path).is_none() && index.crlf {
+            edits.crlf.insert(req_path.clone());
+        }
         edits.files.insert(req_path.clone(), req_lines);
         edits.record(
             &index.path,
@@ -396,8 +410,18 @@ fn index_link_lists(ws: &Workspace) -> Edits {
                     ));
                 }
             }
-            let mut sorted = kept.clone();
-            sorted.sort_by_key(|(rank, _)| *rank);
+            // 規約で並べる先のリンクだけを、それらが占めていた位置の中で並べ直す。
+            let mut ranked: Vec<(Option<usize>, String)> =
+                kept.iter().filter(|(r, _)| r.is_some()).cloned().collect();
+            ranked.sort_by_key(|(rank, _)| *rank);
+            let mut ranked = ranked.into_iter();
+            let sorted: Vec<(Option<usize>, String)> = kept
+                .iter()
+                .map(|item| match item.0 {
+                    Some(_) => ranked.next().unwrap_or_else(|| item.clone()),
+                    None => item.clone(),
+                })
+                .collect();
             if sorted != kept {
                 section_fixed.push((
                     INDEX_LINK_ORDER,
@@ -411,14 +435,18 @@ fn index_link_lists(ws: &Workspace) -> Edits {
                     .iter()
                     .any(|i| i.target.as_deref() == Some(&e.path));
                 if e.required && !linked {
-                    desired.push((rank, format!("* xref:{}[{}]", e.rel, e.title)));
+                    // 順位が後ろのリンクの前に入れる。なければ末尾に足す。
+                    let at = desired
+                        .iter()
+                        .position(|(k, _)| k.is_some_and(|k| k > rank))
+                        .unwrap_or(desired.len());
+                    desired.insert(at, (Some(rank), format!("* xref:{}[{}]", e.rel, e.title)));
                     section_fixed.push((
                         MISSING_INDEX_LINK,
                         format!("「{}」の節に `{}` へのリンクを足した", section.title, e.rel),
                     ));
                 }
             }
-            desired.sort_by_key(|(rank, _)| *rank);
             let desired: Vec<String> = desired.into_iter().map(|(_, l)| l).collect();
             if section_fixed.is_empty() {
                 continue;
@@ -448,7 +476,7 @@ fn index_link_lists(ws: &Workspace) -> Edits {
                     let before = (section.title == "文書")
                         .then(|| plan.sections.iter().find(|s| s.title == "ノード"))
                         .flatten()
-                        .and_then(|s| s.heading_line);
+                        .and_then(|s| s.start_line);
                     let mut block = vec![];
                     let at = match before {
                         Some(line) => line - 1,

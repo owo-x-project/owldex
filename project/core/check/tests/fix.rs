@@ -257,3 +257,62 @@ fn 文書とノードの節を規約の順で足し_改行の形を保つ() {
     // 自分自身へのリンクを先頭に置いた並びは規約どおりなので、書き換えない。
     assert!(!outcome.fixed.iter().any(|f| f.path.contains("child")));
 }
+
+// owldex: check.fix
+// owldex: check.fix-limits
+// owldex: conventions.header
+#[test]
+fn 空行で終わらない文書の頭には目次の指定を一度だけ足す() {
+    let root = copy_fixture("fix-header-no-blank", "all");
+    let outcome = fix(&root, &Registry::default()).unwrap();
+    assert_eq!(
+        brief(&outcome.fixed),
+        vec!["docs/specs/index.adoc:3 toc-left"]
+    );
+    assert_eq!(
+        read(&root, "docs/specs/index.adoc"),
+        "= 例\n:description: 説明\n:toc: left\n----\ncode\n----\n"
+    );
+    assert!(!outcome.remaining.is_empty());
+}
+
+// owldex: check.fix
+// owldex: conventions.small-node
+#[test]
+fn 見出しの前のアンカーの行を節と一緒に扱う() {
+    let root = copy_fixture("fix-section-anchors", "all");
+    let outcome = fix(&root, &Registry::default()).unwrap();
+    assert_eq!(brief(&outcome.remaining), Vec::<String>::new());
+    assert_eq!(
+        read(&root, "docs/specs/shop/index.adoc"),
+        "= 店
+:description: 説明
+:toc: left
+
+[#docs]
+== 文書
+
+* xref:requirements.adoc[店の要件]
+* xref:design.adoc[店の設計]
+"
+    );
+    assert_eq!(
+        read(&root, "docs/specs/shop/requirements.adoc"),
+        "= 店の要件\n:description: 店の要件\n:toc: left\n\n[[shop.pay]]払える::\n本文。\n"
+    );
+    assert!(
+        read(&root, "docs/specs/index.adoc")
+            .contains("* xref:requirements.adoc[例の要件]\n\n[#nodes]\n== ノード\n")
+    );
+}
+
+// owldex: check.fix
+// owldex: conventions.index-links
+#[test]
+fn 規約にない先のリンクは位置を変えない() {
+    let root = copy_fixture("extra-link", "all");
+    let before = read(&root, "docs/specs/index.adoc");
+    let outcome = fix(&root, &Registry::default()).unwrap();
+    assert!(outcome.fixed.is_empty(), "{:?}", outcome.fixed);
+    assert_eq!(read(&root, "docs/specs/index.adoc"), before);
+}

@@ -15,11 +15,19 @@ use crate::{
 
 /// 1 つの文書を読む。`path` は `docs/specs/` からの相対パス。
 pub fn parse_document(path: &str, source: String) -> Document {
+    // パーサーは CRLF の説明リストを読めないので、LF にそろえてから読む。
+    let crlf = source.contains("\r\n");
+    let source = if crlf {
+        source.replace("\r\n", "\n")
+    } else {
+        source
+    };
     let mut parser = Parser::default();
     let adoc = parser.parse(&source);
     let mut doc = Document {
         path: path.to_string(),
         source,
+        crlf,
         ..Default::default()
     };
 
@@ -55,12 +63,17 @@ pub fn parse_document(path: &str, source: String) -> Document {
                 .push((what.to_string(), Pos::new(pos.line, 1)));
         }
     }
-    // 文書の頭は、最初の空行の前で終わる。値を `\` で続けた行もここに含む。
+    // 作成者の行と版の行は、頭が空行で終わっていないときに本文を読み違えたものもあるので、
+    // 頭の終わりはタイトルと属性の行から決める。
+    // 値を `\` で次の行に続けた属性は、続きの行までを文書の頭に含める。
     if doc.header_end_line > 0 {
         let lines: Vec<&str> = doc.source.lines().collect();
         while lines
-            .get(doc.header_end_line)
-            .is_some_and(|l| !l.trim().is_empty())
+            .get(doc.header_end_line - 1)
+            .is_some_and(|l| l.ends_with(" \\"))
+            && lines
+                .get(doc.header_end_line)
+                .is_some_and(|l| !l.trim().is_empty())
         {
             doc.header_end_line += 1;
         }
@@ -139,10 +152,12 @@ impl Walker<'_, '_> {
                 // 見出しの前の `[#id]` などの行を含めず、見出しの行の位置を取る。
                 if let Some(pos) = origin(self.adoc, s.section_title_source()) {
                     let pos = Pos::new(pos.line, 1);
+                    let start_line = origin(self.adoc, block.span()).map_or(pos.line, |p| p.line);
                     self.doc.sections.push(Section {
                         level: s.level(),
                         title: s.section_title().to_string(),
                         pos,
+                        start_line,
                     });
                 }
             }
@@ -273,10 +288,24 @@ fn unescape(s: &str) -> String {
 fn scan_includes(doc: &mut Document) {
     let mut found = vec![];
     let mut comment: Option<&str> = None;
+    let mut verbatim: Option<&str> = None;
     for (i, line) in doc.source.lines().enumerate() {
-        // コメントのブロックの中の include は処理されない。
         let trimmed = line.trim_end();
-        if trimmed.len() >= 4 && trimmed.chars().all(|c| c == '/') {
+        // リテラルやソースのブロックの中の `////` はコメントを開かない。include はそこでも処理される。
+        if comment.is_none()
+            && trimmed.len() >= 4
+            && ['-', '.', '+']
+                .iter()
+                .any(|c| trimmed.chars().all(|x| x == *c))
+        {
+            match verbatim {
+                Some(open) if open == trimmed => verbatim = None,
+                None => verbatim = Some(trimmed),
+                _ => {}
+            }
+        }
+        // コメントのブロックの中の include は処理されない。
+        if verbatim.is_none() && trimmed.len() >= 4 && trimmed.chars().all(|c| c == '/') {
             match comment {
                 Some(open) if open == trimmed => comment = None,
                 None => comment = Some(trimmed),

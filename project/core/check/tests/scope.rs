@@ -246,3 +246,18 @@ fn コメントの中の_include_と拡張子のない参照を誤って示さ�
         ]
     );
 }
+
+// owldex: check.scope
+#[test]
+fn ソースのブロックの中の区切りでコメントと取り違えずに_include_を確かめる() {
+    let found = brief(&check("include-in-listing"));
+    assert_eq!(found, vec!["docs/specs/index.adoc:9 broken-reference"]);
+}
+
+// owldex: check.scope
+// owldex: conventions.id-form
+#[test]
+fn 改行が_crlf_の文書でも要件を読む() {
+    let found = brief(&check("crlf"));
+    assert_eq!(found, vec!["docs/specs/index.adoc:7 id-location"]);
+}

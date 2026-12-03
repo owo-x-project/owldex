@@ -1,0 +1,8 @@
+= 例
+:description: 説明
+:toc: left
+
+== 要件
+
+[[bad.place]]場所が違う::
+本文。

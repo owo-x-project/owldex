@@ -194,6 +194,8 @@ pub struct IndexLinks {
 pub struct LinkSection {
     pub title: &'static str,
     pub heading_line: Option<usize>,
+    /// 見出しの前の `[#id]` などの行を含めた、節の最初の行。
+    pub start_line: Option<usize>,
     pub items: Vec<LinkItem>,
     pub expected: Vec<Expected>,
 }
@@ -215,19 +217,20 @@ pub struct Expected {
 }
 
 impl LinkSection {
-    /// リンクの規約の順での順位。規約にない先は最後に置く。
-    pub fn rank(&self, item: &LinkItem) -> usize {
+    /// 規約で並べる先なら、その順位。規約にない先は `None`。
+    pub fn rank(&self, item: &LinkItem) -> Option<usize> {
         self.expected
             .iter()
             .position(|e| item.target.as_deref() == Some(&e.path))
-            .unwrap_or(self.expected.len())
     }
 
-    /// 規約の順に並んでいない最初のリンクの行。
+    /// 規約の順に並んでいない最初のリンクの行。規約にない先のリンクは、位置を問わない。
     pub fn first_out_of_order(&self) -> Option<usize> {
         let mut last = 0;
-        for item in self.items.iter().filter(|i| i.exists) {
-            let rank = self.rank(item);
+        for item in &self.items {
+            let Some(rank) = self.rank(item) else {
+                continue;
+            };
             if rank < last {
                 return Some(item.line);
             }
@@ -281,12 +284,13 @@ pub fn index_links(ws: &Workspace, node: &Node) -> Option<IndexLinks> {
             .iter()
             .position(|s| s.level == 1 && s.title.trim() == title);
         let heading_line = heading.map(|i| doc.sections[i].pos.line);
+        let start_line = heading.map(|i| doc.sections[i].start_line);
         let end_line = heading
             .and_then(|i| {
                 doc.sections[i + 1..]
                     .iter()
                     .find(|s| s.level <= 1)
-                    .map(|s| s.pos.line - 1)
+                    .map(|s| s.start_line - 1)
             })
             .unwrap_or(total_lines);
         let mut items = vec![];
@@ -318,6 +322,7 @@ pub fn index_links(ws: &Workspace, node: &Node) -> Option<IndexLinks> {
         sections.push(LinkSection {
             title,
             heading_line,
+            start_line,
             items,
             expected,
         });

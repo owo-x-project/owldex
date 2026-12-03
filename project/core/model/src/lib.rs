@@ -111,7 +111,10 @@ pub struct Section {
     /// `==` が 1、`===` が 2。
     pub level: usize,
     pub title: String,
+    /// 見出しの行の位置。
     pub pos: Pos,
+    /// 見出しの前の `[#id]` などの行を含めた、節の最初の行。
+    pub start_line: usize,
 }
 
 /// 説明リストの項目。行頭が `[[<ID>]]` の項目は要件になる。
@@ -159,7 +162,10 @@ impl Reference {
 pub struct Document {
     /// `docs/specs/` からの相対パス。
     pub path: String,
+    /// 文書の中身。改行は LF にそろえてある。
     pub source: String,
+    /// 元のファイルの改行が CRLF か。
+    pub crlf: bool,
     /// `= タイトル` の文字列と位置。
     pub title: Option<(String, Pos)>,
     pub attributes: Vec<Attribute>,

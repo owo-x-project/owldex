@@ -1,0 +1,10 @@
+= 例
+:description: 説明
+:toc: left
+
+本文 xref:shop/index.adoc#docs[店の文書]。
+
+[#nodes]
+== ノード
+
+* xref:shop/index.adoc[店]

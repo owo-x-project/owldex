@@ -17,3 +17,16 @@ fn fix_は直した内容を同じ形で出し_残りがなければ成功する
     assert_eq!(out.status.code(), Some(0));
     assert_eq!(stdout(&owldex(&root, &["check"])), "");
 }
+
+// owldex: check.fix
+// owldex: check.output-format
+#[test]
+fn fix_の_json_は直した内容を_fixed_に重さ_fixed_で並べる() {
+    let root = copy_fixture("fixable", "json");
+    let out = owldex(&root, &["check", "--fix", "--json"]);
+    let value: serde_json::Value = serde_json::from_str(&stdout(&out)).unwrap();
+    let fixed = value["fixed"].as_array().unwrap();
+    assert_eq!(fixed.len(), 2);
+    assert!(fixed.iter().all(|f| f["severity"] == "fixed"));
+    assert_eq!(value["findings"], serde_json::json!([]));
+}

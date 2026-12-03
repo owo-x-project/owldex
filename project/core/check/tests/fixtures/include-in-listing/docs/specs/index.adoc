@@ -1,0 +1,9 @@
+= 例
+:description: 説明
+:toc: left
+
+----
+////
+----
+
+include::missing.adoc[]

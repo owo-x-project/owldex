@@ -109,3 +109,13 @@ fn 千個のファイルを常駐プロセスなしで検査できる() {
         assert!(elapsed < Duration::from_secs(1), "{elapsed:?} かかった");
     }
 }
+
+// owldex: check.output-format
+#[test]
+fn docs_specs_を持つディレクトリを根にする() {
+    let out = owldex(&fixture("nested").join("sub/docs"), &["check"]);
+    assert_eq!(
+        stdout(&out),
+        "docs/specs/index.adoc:5:4: error[broken-reference]: 参照の先 `gone.adoc` がない\n"
+    );
+}

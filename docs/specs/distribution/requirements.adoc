@@ -14,9 +14,9 @@ Claude Code プラグインには起動スクリプトだけを入れ、初回�
 起動スクリプトは、POSIX の sh 向けと Windows の `.cmd` 向けの 2 つを用意し、Git Bash のない Windows でも起動できる。
 
 [[distribution.fetch-on-start]]使う前に取得を済ませる::
-取得は Claude Code の起動時に済ませる。
-AI が Bash から `owldex` を使うときは、サンドボックスの中で書き込みや通信が許されていなくても、取得済みのものを起動できる。
-関連する要件: xref:../claude-code/index.adoc#claude-code.ensure-on-start[起動時に常駐プロセスを確かめる]。
+取得は Claude Code の起動時のフックで済ませる。
+MCP サーバーは、取得済みの実行ファイルを起動する。
+関連する要件: xref:../claude-code/requirements.adoc#claude-code.prepare-on-start[起動時に MCP サーバーの実行ファイルを用意する]。
 
 [[distribution.no-stale-versions]]古い版を溜めない::
 使われなくなった版の実行ファイルは消し、ディスクを使い続けない。

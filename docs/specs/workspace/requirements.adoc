@@ -9,7 +9,7 @@
 常駐プロセスはリポジトリのすべての worktree の正本を見張り、worktree の追加と削除に自動で追従する。
 
 [[workspace.lifecycle]]使われている間だけ動く::
-最初の Claude Code の起動で動き始め、そのリポジトリの Claude Code がすべて終わったら止まる。
+Claude Code の MCP サーバーがつないだときか、人が UI を開いたときに動き始め、そのリポジトリの Claude Code がすべて終わったら止まる。
 UI を開いている間は止まらない。
 Claude Code が異常終了しても、残ったプロセスが止まらないままにならない。
 

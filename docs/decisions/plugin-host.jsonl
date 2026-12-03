@@ -1,2 +1,31 @@
-{"id": "plugin-declaration-untracked", "about": "plugin-host/index.adoc#plugin-host.declaration", "rejected": "使うプラグインの宣言を .owldex/ に置く", "reason": "チームで揃わず、人によって検査の結果が変わる"}
-{"id": "wasm-per-worktree", "about": "plugin-host/index.adoc#plugin-host.storage", "rejected": "プラグインの wasm を worktree ごとに置く", "reason": "同じ wasm が worktree の数だけ複製される"}
+{"id": "plugin-declaration-untracked", "about": "plugin-host/requirements.adoc#plugin-host.declaration", "rejected": "使うプラグインの宣言を .owldex/ に置く", "reason": "チームで揃わず、人によって検査の結果が変わる"}
+{"id": "wasm-per-worktree", "about": "plugin-host/requirements.adoc#plugin-host.storage", "rejected": "プラグインの wasm を worktree ごとに置く", "reason": "同じ wasm が worktree の数だけ複製される"}
+{"id": "single-world-stubs", "about": "plugin-host/design.adoc", "rejected": "すべての機能を 1 つの world にまとめ、使わない機能は未対応を返させる", "reason": "どのプラグインも空の実装を書かされ、申告と実装の食い違いを型で防げない"}
+{"id": "world-per-combination", "about": "plugin-host/design.adoc", "rejected": "機能の組み合わせごとに world を用意する", "reason": "組み合わせの数だけ world が増える"}
+{"id": "manifest-outside-component", "about": "plugin-host/design.adoc", "rejected": "プラグインの申告を wasm のカスタムセクションか別の TOML ファイルに置く", "reason": "プラグインは wasm 1 つで配るので、ファイルを分けると取得と置き場の管理が崩れる。カスタムセクションは Rust 以外の言語で作りにくい"}
+{"id": "flat-node-list", "about": "plugin-host/design.adoc", "rejected": "文書モデルを平らなノードの配列に直して一度に渡す", "reason": "呼ぶたびに文書を丸ごと写し、リポジトリ全体を見る検査で重くなる"}
+{"id": "json-document-model", "about": "plugin-host/design.adoc", "rejected": "文書モデルを JSON の文字列で渡す", "reason": "型がなく版の管理が JSON 頼みになり、直す手間と読む手間が両方でかかる"}
+{"id": "wasi-filesystem", "about": "plugin-host/design.adoc", "rejected": "WASI のファイルシステムでディレクトリをそのまま見せる", "reason": "常駐プロセスがメモリ上に持つ状態とずれ、.gitignore の扱いをプラグインごとに作ることになる"}
+{"id": "read-docs-only", "about": "plugin-host/design.adoc", "rejected": "プラグインが読める範囲を docs/ と、docs/owldex.toml で許したパスに限る", "reason": "通信できないので読むだけでは外に漏れず、設定の手間に見合わない"}
+{"id": "plugin-edit-list", "about": "plugin-host/design.adoc", "rejected": "プラグインに書き換えを編集の一覧として返させ、本体が適用する", "reason": "AI が直接書くほうが安く、プラグインの検査の指摘も AI が直せば済む"}
+{"id": "plugin-direct-write", "about": "plugin-host/requirements.adoc#plugin-host.no-writes", "rejected": "プラグインに直接ファイルを書かせる", "reason": "直した内容を本体が示せず、範囲の制限も効かない"}
+{"id": "plugin-guidance-as-skill", "about": "plugin-host/requirements.adoc#plugin-host.ai-instructions", "rejected": "プラグインの AI 向けの指示を Claude Code プラグインの skill として配る", "reason": "skill は静的なファイルで、リポジトリごとに有効なプラグインを反映できない"}
+{"id": "check-all-plugins-always", "about": "plugin-host/design.adoc", "rejected": "ファイルが変わるたびに、すべてのプラグインの検査を呼ぶ", "reason": "関係のない検査まで走り、すぐに結果を返す目標に反する"}
+{"id": "plugin-returns-diff", "about": "plugin-host/design.adoc", "rejected": "プラグインの検査に、前回からの差分だけを返させる", "reason": "作る側の負担が大きく、取りこぼしが起きやすい"}
+{"id": "attached-file-macro", "about": "plugin-host/requirements.adoc#plugin-host.block-macros", "rejected": "付随ファイルも独自のブロックのマクロで埋め込む", "reason": "owldex のない所で何も描かれず、参照の検査にもマクロごとの扱いが要る"}
+{"id": "attached-file-include", "about": "plugin-host/requirements.adoc#plugin-host.block-macros", "rejected": "付随ファイルを source ブロックの中に include して埋め込む", "reason": "GitHub は include を展開せず利点が出ない。書き方も長い"}
+{"id": "standard-part-wit-types", "about": "plugin-host/design.adoc", "rejected": "標準の部品のデータを WIT の型で定義する", "reason": "部品ごとの型で WIT が膨らみ、ブラウザーの手前で結局 JSON に直す"}
+{"id": "custom-part-separate-files", "about": "plugin-host/design.adoc", "rejected": "独自の部品の JS を wasm とは別のファイルで配る", "reason": "プラグインを wasm 1 つで配る形が崩れ、取得と置き場の管理が増える"}
+{"id": "sha256-in-declaration", "about": "plugin-host/requirements.adoc#plugin-host.declaration", "rejected": "docs/owldex.toml にプラグインの wasm の sha256 を書く", "reason": "書く手間に見合わない。パスのものは git で揃い、個人が自分の責任で使う道具なのですり替えまでは防がない"}
+{"id": "official-checksum-table", "about": "plugin-host/requirements.adoc#plugin-host.official-fetch", "rejected": "公式のプラグインの sha256 の表を owldex の実行ファイルに埋め込む", "reason": "新しいプラグインの版を使うたびに本体の更新が要る"}
+{"id": "official-version-with-core", "about": "plugin-host/design.adoc", "rejected": "公式のプラグインの版を owldex 本体の版と揃える", "reason": "プラグインを 1 つ直すだけで本体ごと出し直すことになる"}
+{"id": "plugin-config-in-toml", "about": "plugin-host/requirements.adoc#plugin-host.declaration", "rejected": "docs/owldex.toml にプラグインごとの設定の欄を設ける", "reason": "設定が docs/owldex.toml と各ディレクトリに散る"}
+{"id": "storage-by-version", "about": "plugin-host/design.adoc", "rejected": "置き場をプラグインの版で分ける", "reason": "worktree ごとに違う版を並べる仕組みは要らず、メインの worktree の宣言だけに従えば足りる"}
+{"id": "official-plugin-signature", "about": "plugin-host/requirements.adoc#plugin-host.official-fetch", "rejected": "公式のプラグインに署名し、owldex に埋め込んだ公開鍵で確かめる", "reason": "個人が自分の責任で使う道具で、責任の外の防御を実装すると、かえってその責任を負う"}
+{"id": "storage-by-content-hash", "about": "plugin-host/design.adoc", "rejected": "置き場を中身のハッシュで分け、worktree ごとに違う版を並べて置く", "reason": "余計な実装になる。メインの worktree の宣言だけに従えば足りる"}
+{"id": "sanitize-fragments", "about": "plugin-host/design.adoc", "rejected": "静的な断片から script などを取り除いてから埋め込む", "reason": "個人が自分の責任で使う道具で、責任の外の防御は実装しない"}
+{"id": "fixed-export-dir", "about": "plugin-host/requirements.adoc#plugin-host.export-destination", "rejected": "書き出し先を .owldex/out/ に固定する", "reason": "書き出したものを使いたい場所に直接置けない"}
+{"id": "plugin-commands-cli", "about": "plugin-host/requirements.adoc#plugin-host.subcommands", "rejected": "プラグインのコマンドを owldex <プラグインの名前> <サブコマンド> として人が打つコマンドにも出す", "reason": "AI は MCP のツールで使い、人はプラグインの表示を UI で見る"}
+{"id": "fork-html-renderer", "about": "plugin-host/design.adoc", "rejected": "asciidoc-html5 を fork して出力を差し替える口を足す", "reason": "上流の更新を取り込む手間が続く"}
+{"id": "drop-block-macros", "about": "plugin-host/requirements.adoc#plugin-host.block-macros", "rejected": "独自のブロックのマクロをやめ、プラグインの表示を image:: とほかの位置だけにする", "reason": "回避の方法で動き、付随ファイルを指さない表示の置き場がなくなる"}
+{"id": "propose-asciidoc-hooks", "about": "plugin-host/design.adoc", "rejected": "asciidoc-parser と asciidoc-html5 のリポジトリに、マクロを扱う機能を足すよう issue で頼む", "reason": "今の回避の方法で動くので、頼まずに進める"}

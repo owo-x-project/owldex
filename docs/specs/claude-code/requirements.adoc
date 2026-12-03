@@ -1,0 +1,57 @@
+= Claude Code との統合の要件
+:description: Claude Code プラグインとして owldex が満たすこと
+:toc: left
+
+== フック
+
+[[claude-code.prepare-on-start]]起動時に MCP サーバーの実行ファイルを用意する::
+Claude Code が起動したら、実行ファイルを取得し、MCP サーバーとして起動できる場所に置く。
+新しく置いたときは、そのセッションの MCP サーバーが起動に失敗していることがあるので、MCP サーバーにつなぎ直すようユーザーに示す。
+関連する要件: xref:../distribution/requirements.adoc#distribution.fetch-on-start[使う前に取得を済ませる]。
+
+[[claude-code.check-after-edit]]編集の直後に検査を返す::
+AI が `docs/` の配下を編集したら、その直後に検査して機械的に直せる問題を直し、直した内容と残った問題を AI に返す。
+関連する要件: xref:../check/index.adoc#check.after-edit[AI が編集した直後に検査する]。
+
+== MCP サーバー
+
+[[claude-code.mcp-server]]AI は owldex を MCP サーバーとして使う::
+AI は、Claude Code プラグインに同梱した MCP サーバーのツールを通して owldex を使い、Bash からは使わない。
+MCP サーバーは常駐プロセスにつなぎ、本体の機能と、有効なプラグインのコマンドをツールとして出す。
+AI はメモリ上の文書モデルを使って問い合わせられる。
+関連する要件: xref:../plugin-host/requirements.adoc#plugin-host.subcommands[コマンドを足せる]。
+
+[[claude-code.mcp-session]]MCP サーバーがつないでいる間をセッションとする::
+常駐プロセスは、MCP サーバーがつないでいる間を、Claude Code のセッションが動いている間とみなす。
+関連する要件: xref:../workspace/requirements.adoc#workspace.lifecycle[使われている間だけ動く]。
+
+[[claude-code.mcp-read-only]]MCP のツールが書くものを限る::
+MCP のツールが書くのは、書き出しのツールが書き出し先に書くときと、移すツールがノードや文書を参照ごと移すときだけとする。
+正本と `docs/` の配下のファイルの中身は、AI が Edit と Write で書く。
+
+[[claude-code.mcp-instructions]]有効なプラグインに応じた指示を渡す::
+MCP サーバーは、そのリポジトリで有効なプラグインの AI 向けの指示をまとめて、サーバーの指示文として渡す。
+関連する要件: xref:../plugin-host/requirements.adoc#plugin-host.ai-instructions[AI 向けの指示を足せる]。
+
+== 人が打つコマンド
+
+[[claude-code.human-cli]]人は Claude Code の中から owldex を打てる::
+人が直接使う機能だけをコマンドとして用意し、人は Claude Code の中で `! owldex <コマンド>` と打って使う。
+owldex は人の `PATH` を書き換えない。
+
+== skill
+
+[[claude-code.writing-rules]]正本の書き方を AI に教える::
+skill は、xref:../conventions/index.adoc[正本の規約] と、今の事実だけを自然な日本語で書く決まりを AI に示す。
+
+[[claude-code.no-ids-in-conversation]]会話では人向けでない識別子を使わない::
+AI がユーザーに伝えるときは、要件の ID、取捨選択の記録の ID、作業計画のフェーズの番号などの人向けでない識別子を使わない。
++
+--
+* 要件はノードの名前と見出しで伝える（例: 決済の「カードで支払える」要件）
+* フェーズは内容で伝える（例: パーサーを試して選ぶフェーズ）
+* 根拠を示すときは、識別子の代わりにファイルへのリンクを使う
+* ユーザーが自分から識別子を挙げたときと、Edit やツールの引数として道具に渡すときは、使ってよい
+--
++
+このルールは skill の必須のルールとする。

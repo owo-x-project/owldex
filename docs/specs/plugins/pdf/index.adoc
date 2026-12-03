@@ -2,16 +2,15 @@
 :description: 正本を PDF に書き出す公式プラグイン
 :toc: left
 
-正本を Typst で組んで PDF に書き出す、既定で有効な公式プラグイン。
+正本を Typst で組んで PDF に書き出す公式プラグイン。
 
 == 要件
 
-[[plugins.pdf.enabled-by-default]]既定で有効にする::
-`pdf` は既定で有効な公式プラグインとし、owldex を導入した時点で PDF に書き出せる。
-関連する要件: xref:../../requirements.adoc#pdf-export[PDF に書き出せる]。
-
 [[plugins.pdf.typst]]Typst で組む::
 PDF は Typst で組み、本体には組み込まない。
+関連する要件: xref:../../requirements.adoc#pdf-export[PDF に書き出せる]。
 
-[[plugins.pdf.output]]書き出した PDF は `.owldex/` に置く::
-書き出した PDF は git で管理せず、`.owldex/` に置く。
+[[plugins.pdf.same-output]]どの環境でも同じ PDF になる::
+PDF には、プラグインに同梱したフォントだけを使い、OS のフォントは読まない。
+日本語の本文と太字の見出しを、どの OS でも同じ字形で組む。
+

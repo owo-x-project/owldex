@@ -51,4 +51,24 @@ worktree どうしの差分と、各 worktree の push していない差分を�
 . 標準の部品: プラグインがタグとデータを返し、本体の部品（並べ替えと絞り込みのできる表、拡大と移動のできる図、タブなど）が描く
 . 独自の部品: プラグインが同梱した Web Component を、Shadow DOM で切り離して描く
 --
-関連する要件: xref:../plugin-host/index.adoc#plugin-host.headless[UI がなくても動く]。
+関連する要件: xref:../plugin-host/requirements.adoc#plugin-host.headless[UI がなくても動く]。
+
+[[ui.plugin-placement]]プラグインの表示を置ける位置を決める::
+プラグインの表示は、次の 4 つの位置に置ける。
++
+[cols="1,2"]
+|===
+|位置 |例
+
+|正本の中の、付随ファイルを指す `image::` とブロックのマクロの位置
+|図、API の一覧
+
+|文書の横
+|`about` の指す正本の横の、取捨選択の記録
+
+|プラグインのページ
+|作業計画の早見表、取捨選択の記録の一覧
+
+|付随ファイルそのものの表示
+|OpenAPI の定義を開いたときの一覧
+|===

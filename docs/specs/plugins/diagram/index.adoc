@@ -43,10 +43,15 @@ D2 のファイルは、それを使う正本と同じノードに置き、`<名
 |===
 
 [[plugins.diagram.embed]]正本の中に図を描く::
-正本から D2 のファイルを指すと、UI はその位置に図を描き、拡大と移動ができる。
+正本から `image::` で D2 のファイルを指すと、UI はその位置に図を描き、拡大と移動ができる。
 
 [[plugins.diagram.suggest]]足りない図を提案する::
 正本の構成と中身から、足りない図を提案する（例: architecture があるのに component の図がない）。
+
+[[plugins.diagram.layout]]本家の D2 と同じ図を描く::
+図は本家の D2 の CLI と同じ出力になる。
+配置の処理は D2 と同じく dagre を既定とし、ELK と TALA は D2 のファイルの中の D2 自身の設定で選ぶ。
+owldex は配置の処理を選ぶ独自の設定を持たない。
 
 [[plugins.diagram.export]]図を書き出せる::
 図を SVG などに書き出せる。

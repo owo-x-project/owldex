@@ -1,1 +1,12 @@
-{"id": "bundle-all-binaries", "about": "distribution/index.adoc#distribution.own-platform-only", "rejected": "全 OS の実行ファイルをプラグインに同梱する", "reason": "使わない OS の分まで全員の手元に置かれ、軽さの要件に反する"}
+{"id": "bundle-all-binaries", "about": "distribution/requirements.adoc#distribution.own-platform-only", "rejected": "全 OS の実行ファイルをプラグインに同梱する", "reason": "使わない OS の分まで全員の手元に置かれ、軽さの要件に反する"}
+{"id": "separate-release-repo", "about": "distribution/design.adoc", "rejected": "ソースとは別の配布用の公開リポジトリの GitHub Releases に置く", "reason": "リリースの手順が 1 段増える"}
+{"id": "checksum-from-release", "about": "distribution/requirements.adoc#distribution.verify", "rejected": "チェックサムを実行ファイルと同じ取得元から取る", "reason": "壊れたファイルは見つけられても、すり替えは防げない"}
+{"id": "cache-in-plugin-root", "about": "distribution/design.adoc", "rejected": "取得した実行ファイルをプラグインの場所の中に置く", "reason": "Claude Code の文書が、プラグインの場所に書き込まないよう求めている"}
+{"id": "cache-in-plugin-data", "about": "distribution/design.adoc", "rejected": "プラグインのデータ用の場所（~/.claude/plugins/data/<id>/）を起動スクリプトが自分で組み立てる", "reason": "Bash から起動したコマンドには環境変数が渡らず、プラグインの ID や設定ディレクトリが変わると届かない"}
+{"id": "fetch-on-first-run", "about": "distribution/requirements.adoc#distribution.fetch-on-start", "rejected": "AI が初めて Bash から owldex を使うときに取得する", "reason": "サンドボックスの中では置き場に書き込めず、取得元にも通信できない"}
+{"id": "delete-other-versions", "about": "distribution/requirements.adoc#distribution.no-stale-versions", "rejected": "取得のときにほかの版をすべて消す", "reason": "更新の直後に新旧の版のセッションが並ぶと互いを消し合い、起動のたびに取得し直す。Windows では動いている実行ファイルを消せない"}
+{"id": "linux-glibc-build", "about": "distribution/design.adoc", "rejected": "Linux 向けを glibc にリンクしてビルドする", "reason": "動くかどうかがディストリビューションの glibc の版に左右される"}
+{"id": "hook-exec-form", "about": "distribution/design.adoc", "rejected": "フックを引数の配列の形（シェルを通さない形）で書き、起動スクリプトを直接起動する", "reason": "Windows ではこの形で .cmd を起動できず、OS ごとにフックを出し分ける手段もない"}
+{"id": "hook-quoted-path", "about": "distribution/design.adoc", "rejected": "フックのコマンドに、起動スクリプトのパスを引用符で囲んで書く", "reason": "Git Bash のない Windows では PowerShell が解釈し、起動せずに文字列として表示する"}
+{"id": "hook-powershell-shell", "about": "distribution/design.adoc", "rejected": "フックの shell を powershell に固定する", "reason": "macOS と Linux には PowerShell がない"}
+{"id": "dir-mtime-as-last-used", "about": "distribution/requirements.adoc#distribution.no-stale-versions", "rejected": "版のディレクトリ自体の更新時刻を使った印にする", "reason": "cmd からは、ディレクトリの更新時刻を手早く新しくできない"}

@@ -1,0 +1,24 @@
+= 配布の要件
+:description: owldex の実行ファイルを導入先に届けるときに満たすこと
+:toc: left
+
+[[distribution.own-platform-only]]自分の OS の実行ファイルだけを取得する::
+Claude Code プラグインには起動スクリプトだけを入れ、初回の実行時に、その OS 向けの実行ファイルだけを取得する。
+関連する要件: xref:../requirements.adoc#no-extra-dependency[Claude Code のほかに依存を求めない]。
+
+[[distribution.verify]]取得したものを確かめる::
+取得した実行ファイルは、プラグインに入れたチェックサムで確かめ、合わなければ使わない。
+チェックサムを取得元から取らず、取得元のファイルがすり替えられても使わないようにする。
+
+[[distribution.launchers]]どのシェルからでも起動できる::
+起動スクリプトは、POSIX の sh 向けと Windows の `.cmd` 向けの 2 つを用意し、Git Bash のない Windows でも起動できる。
+
+[[distribution.fetch-on-start]]使う前に取得を済ませる::
+取得は Claude Code の起動時に済ませる。
+AI が Bash から `owldex` を使うときは、サンドボックスの中で書き込みや通信が許されていなくても、取得済みのものを起動できる。
+関連する要件: xref:../claude-code/index.adoc#claude-code.ensure-on-start[起動時に常駐プロセスを確かめる]。
+
+[[distribution.no-stale-versions]]古い版を溜めない::
+使われなくなった版の実行ファイルは消し、ディスクを使い続けない。
+同じ導入先で新旧の版が同時に使われていても、互いの実行ファイルを消さない。
+関連する要件: xref:../requirements.adoc#lightweight[少ない資源で動く]。

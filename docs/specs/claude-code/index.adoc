@@ -24,7 +24,7 @@ Claude Code が終わったら、常駐プロセスからセッションの登�
 
 [[claude-code.cli-on-path]]AI が owldex をコマンドとして使える::
 起動スクリプトはプラグインの `bin/` に置き、AI が Bash から `owldex` と打てば使えるようにする。
-関連する要件: xref:../distribution/index.adoc#distribution.launchers[どのシェルからでも起動できる]。
+関連する要件: xref:../distribution/requirements.adoc#distribution.launchers[どのシェルからでも起動できる]。
 
 === skill
 

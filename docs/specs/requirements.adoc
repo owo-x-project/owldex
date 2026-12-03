@@ -6,9 +6,10 @@
 
 [[no-extra-dependency]]Claude Code のほかに依存を求めない::
 導入先には Claude Code だけがあればよい。
-Node.js、Git Bash、curl などが入っていることを前提にしない。
+Node.js、Git Bash などを別に入れることを求めない。
+実行ファイルの取得とチェックサムの計算には、OS に標準で入っている道具を使う。Linux では、curl か wget のどちらかがあることを前提にする。
 worktree の一覧と差分の機能だけは、導入先にある git を読み取りに使う。
-関連する要件: xref:distribution/index.adoc#distribution.own-platform-only[自分の OS の実行ファイルだけを取得する]。
+関連する要件: xref:distribution/requirements.adoc#distribution.own-platform-only[自分の OS の実行ファイルだけを取得する]。
 
 [[supported-platforms]]主要な OS で動く::
 Linux、macOS、Windows で動く。

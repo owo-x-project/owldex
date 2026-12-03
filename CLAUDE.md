@@ -7,4 +7,6 @@ Claude Code のプラグインとして動く、専用 UI 付きの正本管理�
 - 採らなかった案は `docs/decisions/*.jsonl` に 1 行 1 件で書く（[取捨選択の記録の要件](docs/specs/plugins/decisions/index.adoc)）
 - 作業計画は `docs/plans/`（[作業計画の要件](docs/specs/plugins/plan/index.adoc)）。着手できるのは、担当ごとにファイル名の順が最も早いフェーズ
 - 方針や規約、技術の選定はユーザーと相談して決める。合意していない案を正本に書かない
+- リポジトリは完成するまで非公開のままにする。完成したら公開し、その GitHub Releases で実行ファイルを配る。公開するまで GitHub Actions も git のフックも使わない
+- Windows と macOS は実機で検証しない。理論上動く形で正本に書き、公開の前に CI で確かめる
 - ユーザーへの会話では、要件の ID、記録の ID、フェーズの番号などの人向けでない識別子を使わず、名前や見出しで伝える。根拠はファイルへのリンクで示す

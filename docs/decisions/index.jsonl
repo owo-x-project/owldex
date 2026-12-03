@@ -1,3 +1,4 @@
 {"id": "go-language", "about": "architecture.adoc", "rejected": "Go で実装する", "reason": "AsciiDoc のパーサーと Typst による PDF の選択肢が Rust の側にしかない"}
 {"id": "asciidoctor-js", "about": "architecture.adoc", "rejected": "asciidoctor.js で描画する", "reason": "JavaScript と Rust でパーサーが二重になり、表示と検査の解釈が食い違う"}
 {"id": "acdc-parser", "about": "architecture.adoc", "rejected": "acdc（acdc-parser）で読み、描画する", "reason": "Asciidoctor と見た目が異なる描画が多い。HTML の変換器が crates.io になく、API を壊す変更が続いている"}
+{"id": "no-tools-at-all", "about": "requirements.adoc#no-extra-dependency", "rejected": "curl も wget もない Linux でも取得できるようにする", "reason": "sh だけでは HTTPS を扱えず、作る量が大きく増える"}

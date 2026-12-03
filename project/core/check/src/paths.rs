@@ -53,7 +53,8 @@ pub fn target_of(doc: &Document, r: &Reference) -> Target {
             None => Target::External,
         };
     }
-    let path = if r.kind == ReferenceKind::Xref && !path.contains('.') {
+    let last = path.rsplit('/').next().unwrap_or(path);
+    let path = if r.kind == ReferenceKind::Xref && !last.contains('.') {
         // `xref:foo#bar[]` は `foo.adoc` を指す。
         format!("{path}.adoc")
     } else {
@@ -99,7 +100,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn normalize_follows_parents() {
+    fn 親のディレクトリをたどって正規の形にする() {
         assert_eq!(
             normalize("a/b", "../c/index.adoc"),
             Ok("a/c/index.adoc".into())
@@ -109,7 +110,7 @@ mod tests {
     }
 
     #[test]
-    fn relative_walks_up() {
+    fn 文書から見た相対パスを作る() {
         assert_eq!(
             relative("a/b/index.adoc", "a/c/index.adoc"),
             "../c/index.adoc"

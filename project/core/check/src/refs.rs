@@ -82,7 +82,7 @@ pub fn check(ws: &Workspace, registry: &Registry, out: &mut Vec<Finding>) {
         let path = spec_path(&node.file_path("index.adoc"));
         for section in &plan.sections {
             let at = Pos::new(section.heading_line.unwrap_or(1), 1);
-            for e in &section.expected {
+            for e in section.expected.iter().filter(|e| e.required) {
                 if !section
                     .items
                     .iter()
@@ -207,27 +207,31 @@ pub struct LinkItem {
 
 pub struct Expected {
     pub path: String,
+    /// 必ず並べるものか。`index.adoc` 自身へのリンクは、あれば先頭に置くが、なくてもよい。
+    pub required: bool,
     /// `index.adoc` から見た相対パス。
     pub rel: String,
     pub title: String,
 }
 
 impl LinkSection {
+    /// リンクの規約の順での順位。規約にない先は最後に置く。
+    pub fn rank(&self, item: &LinkItem) -> usize {
+        self.expected
+            .iter()
+            .position(|e| item.target.as_deref() == Some(&e.path))
+            .unwrap_or(self.expected.len())
+    }
+
     /// 規約の順に並んでいない最初のリンクの行。
     pub fn first_out_of_order(&self) -> Option<usize> {
-        let mut last = None;
-        for item in &self.items {
-            let Some(rank) = self
-                .expected
-                .iter()
-                .position(|e| item.target.as_deref() == Some(&e.path))
-            else {
-                continue;
-            };
-            if last.is_some_and(|l| rank < l) {
+        let mut last = 0;
+        for item in self.items.iter().filter(|i| i.exists) {
+            let rank = self.rank(item);
+            if rank < last {
                 return Some(item.line);
             }
-            last = Some(rank);
+            last = rank;
         }
         None
     }
@@ -242,7 +246,7 @@ pub fn index_links(ws: &Workspace, node: &Node) -> Option<IndexLinks> {
             .and_then(|d| d.title.as_ref().map(|t| t.0.clone()))
             .unwrap_or_else(|| fallback.to_string())
     };
-    let docs: Vec<Expected> = SPEC_FILES[1..]
+    let docs: Vec<Expected> = SPEC_FILES
         .iter()
         .filter(|f| node.has_file(f))
         .map(|f| {
@@ -250,6 +254,7 @@ pub fn index_links(ws: &Workspace, node: &Node) -> Option<IndexLinks> {
             Expected {
                 title: title_of(&path, f),
                 rel: f.to_string(),
+                required: *f != "index.adoc",
                 path,
             }
         })
@@ -261,6 +266,7 @@ pub fn index_links(ws: &Workspace, node: &Node) -> Option<IndexLinks> {
             let path = join(&join(&node.path, c), "index.adoc");
             ws.document(&path)?;
             Some(Expected {
+                required: true,
                 title: title_of(&path, c),
                 rel: format!("{c}/index.adoc"),
                 path,

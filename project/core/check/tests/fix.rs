@@ -37,7 +37,6 @@ fn リンクの漏れと切れと順と目次の指定を直す() {
 }
 
 // owldex: check.fix
-// owldex: check.output-format
 #[test]
 fn 直した内容をファイルの位置付きで示す() {
     let root = copy_fixture("fix-links", "report");
@@ -155,4 +154,106 @@ fn 書き換えられない参照があってもほかの問題を直し終え�
         "{:?}",
         outcome.remaining
     );
+}
+
+// owldex: check.fix
+// owldex: conventions.small-node
+#[test]
+fn 同じ文書の中を指す参照も移した先へ書き換える() {
+    let root = copy_fixture("fix-same-doc-ref", "all");
+    let outcome = fix(&root, &Registry::default()).unwrap();
+    assert_eq!(brief(&outcome.remaining), Vec::<String>::new());
+    assert!(read(&root, "docs/specs/index.adoc").contains(
+        "本文 xref:requirements.adoc#ref[参照] と <<requirements.adoc#ref,参照>> を見る。"
+    ));
+}
+
+// owldex: check.fix
+// owldex: conventions.index-links
+#[test]
+fn 節の並びが逆でも元の行の位置で直し本文を残す() {
+    let root = copy_fixture("fix-section-order", "all");
+    let outcome = fix(&root, &Registry::default()).unwrap();
+    assert_eq!(brief(&outcome.remaining), Vec::<String>::new());
+    assert_eq!(
+        read(&root, "docs/specs/index.adoc"),
+        "= 例
+:description: 説明
+:toc: left
+
+== ノード
+
+== 文書
+
+大事な説明の段落。
+
+* xref:requirements.adoc[要件]
+* xref:architecture.adoc[構成]
+"
+    );
+}
+
+// owldex: check.fix
+// owldex: conventions.small-node
+#[test]
+fn 見出しの前のアンカーの行を見出しと取り違えない() {
+    let root = copy_fixture("fix-anchored-heading", "all");
+    let outcome = fix(&root, &Registry::default()).unwrap();
+    assert_eq!(brief(&outcome.remaining), Vec::<String>::new());
+    assert_eq!(
+        read(&root, "docs/specs/index.adoc"),
+        "= 例
+:description: 説明
+:toc: left
+
+[#nodes]
+== ノード
+
+* xref:shop/index.adoc[店]
+
+本文の段落。
+"
+    );
+    assert_eq!(
+        read(&root, "docs/specs/shop/requirements.adoc"),
+        "= 店の要件
+:description: 店の要件
+:toc: left
+
+[[pay-group]]
+== 支払い
+
+[[shop.pay]]払える::
+本文。
+"
+    );
+}
+
+// owldex: check.fix
+// owldex: conventions.header
+#[test]
+fn 次の行に続く属性の後に目次の指定を足す() {
+    let root = copy_fixture("fix-continued-header", "all");
+    let outcome = fix(&root, &Registry::default()).unwrap();
+    assert_eq!(brief(&outcome.remaining), Vec::<String>::new());
+    assert_eq!(
+        read(&root, "docs/specs/index.adoc"),
+        "= 例\n:description: とても長い説明で \\\n2 行に分けて書く\n:toc: left\n\n本文。\n"
+    );
+}
+
+// owldex: check.fix
+// owldex: conventions.index-links
+// owldex: conventions.order
+#[test]
+fn 文書とノードの節を規約の順で足し_改行の形を保つ() {
+    let root = copy_fixture("fix-both-sections", "all");
+    let outcome = fix(&root, &Registry::default()).unwrap();
+    assert_eq!(brief(&outcome.remaining), Vec::<String>::new());
+    assert_eq!(
+        read(&root, "docs/specs/index.adoc"),
+        "= 例\r\n:description: 説明\r\n:toc: left\r\n\r\n本文。\r\n\r\n== 文書\r\n\r\n* xref:requirements.adoc[例の要件]\r\n\r\n== ノード\r\n\r\n* xref:child/index.adoc[子]\r\n"
+    );
+    // 自分自身へのリンクを先頭に置いた並びは規約どおりなので、書き換えない。
+    assert!(!outcome.fixed.iter().any(|f| f.path.contains("child")));
 }

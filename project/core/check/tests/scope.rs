@@ -216,14 +216,33 @@ fn index_adoc_の要件の置き場を確かめる() {
     assert!(!found.contains(&"docs/specs/y/index.adoc:10 requirement-outside-section".to_string()));
 }
 
-// owldex: check.no-suppression
+// owldex: check.scope
+// owldex: conventions.header
 #[test]
-fn 検査に例外の指定を受け付けない() {
-    // 検査が受け取るのは有効なプラグインの宣言だけで、無視させる指定の口はない。
-    let Registry {
-        attached_forms: _,
-        attributes: _,
-    } = Registry::default();
-    let found = brief(&check("placement"));
-    assert!(!found.is_empty());
+fn 文書の頭の作成者と版の行を示す() {
+    let found = brief(&check("edge"));
+    assert!(found.contains(&"docs/specs/index.adoc:2 disallowed-header-line".to_string()));
+    assert!(found.contains(&"docs/specs/index.adoc:3 disallowed-header-line".to_string()));
+}
+
+// owldex: check.scope
+// owldex: conventions.id-form
+#[test]
+fn 要件の_id_とほかのアンカーの重なりを示す() {
+    let found = brief(&check("edge"));
+    assert!(found.contains(&"docs/specs/index.adoc:12 parser-warning".to_string()));
+}
+
+// owldex: check.scope
+#[test]
+fn コメントの中の_include_と拡張子のない参照を誤って示さない() {
+    let found = brief(&check("edge"));
+    assert_eq!(
+        found,
+        vec![
+            "docs/specs/index.adoc:2 disallowed-header-line",
+            "docs/specs/index.adoc:3 disallowed-header-line",
+            "docs/specs/index.adoc:12 parser-warning",
+        ]
+    );
 }

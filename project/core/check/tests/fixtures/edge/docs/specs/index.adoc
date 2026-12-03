@@ -1,0 +1,21 @@
+= 例
+作成者 <a@example.com>
+v1.0, 2026-12-01
+:description: 説明
+:toc: left
+
+== 要件
+
+[[dup]]重なる::
+本文。
+
+[[dup]]
+段落にも同じ ID。
+
+////
+include::nothing.adoc[]
+////
+
+== ノード
+
+* xref:a/index.adoc[A]

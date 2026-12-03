@@ -31,6 +31,8 @@ pub const CORE_ATTRIBUTES: [&str; 2] = ["description", "toc"];
 pub enum Severity {
     Error,
     Suggestion,
+    /// `--fix` で直した内容。重さの代わりに示す。
+    Fixed,
 }
 
 impl Severity {
@@ -38,6 +40,7 @@ impl Severity {
         match self {
             Severity::Error => "error",
             Severity::Suggestion => "suggestion",
+            Severity::Fixed => "fixed",
         }
     }
 }

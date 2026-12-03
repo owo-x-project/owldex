@@ -163,6 +163,8 @@ pub struct Document {
     /// `= タイトル` の文字列と位置。
     pub title: Option<(String, Pos)>,
     pub attributes: Vec<Attribute>,
+    /// 文書の頭の、属性ではない行（作成者の行、版の行）。
+    pub header_lines: Vec<(String, Pos)>,
     /// 文書の頭の最後の行。頭がなければ 0。
     pub header_end_line: usize,
     pub warnings: Vec<ParseWarning>,

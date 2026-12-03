@@ -13,7 +13,10 @@ pub fn check(ws: &Workspace, registry: &Registry, out: &mut Vec<Finding>) {
             // 参照の先と要件の ID の重なりは、参照と ID の規則で示す。
             let covered = match &w.kind {
                 WarningKind::UnresolvedReference => true,
-                WarningKind::DuplicateId(id) => doc.requirements().any(|(r, _)| r == id),
+                // 要件どうしの重なりは duplicate-id で示す。要件とほかのアンカーの重なりはここで示す。
+                WarningKind::DuplicateId(id) => {
+                    doc.requirements().filter(|(r, _)| r == id).count() > 1
+                }
                 WarningKind::Other => false,
             };
             if covered {
@@ -32,6 +35,14 @@ pub fn check(ws: &Workspace, registry: &Registry, out: &mut Vec<Finding>) {
                 Pos::new(1, 1),
                 "missing-title",
                 "文書の頭に `= タイトル` がない".to_string(),
+            ));
+        }
+        for (what, pos) in &doc.header_lines {
+            out.push(Finding::error(
+                path.clone(),
+                *pos,
+                "disallowed-header-line",
+                format!("文書の頭に{what}は書けない。書けるのはタイトル、説明、目次の指定と、有効なプラグインが宣言した属性だけ"),
             ));
         }
         for attr in &doc.attributes {

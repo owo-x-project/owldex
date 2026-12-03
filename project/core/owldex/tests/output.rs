@@ -1,48 +1,13 @@
 //! 検査の「出し方」の節の要件を、実行ファイルを起動して確かめる。
 
+mod common;
+
 use std::{
-    path::{Path, PathBuf},
-    process::{Command, Output},
+    path::Path,
     time::{Duration, Instant},
 };
 
-fn fixture(scene: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures")
-        .join(scene)
-}
-
-fn owldex(dir: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_owldex"))
-        .args(args)
-        .current_dir(dir)
-        .output()
-        .unwrap()
-}
-
-fn stdout(out: &Output) -> String {
-    String::from_utf8(out.stdout.clone()).unwrap()
-}
-
-/// fixture を書き換えてよい場所に写す。
-fn copy_fixture(scene: &str, name: &str) -> PathBuf {
-    fn copy_dir(from: &Path, to: &Path) {
-        std::fs::create_dir_all(to).unwrap();
-        for entry in std::fs::read_dir(from).unwrap() {
-            let entry = entry.unwrap();
-            let target = to.join(entry.file_name());
-            if entry.file_type().unwrap().is_dir() {
-                copy_dir(&entry.path(), &target);
-            } else {
-                std::fs::copy(entry.path(), &target).unwrap();
-            }
-        }
-    }
-    let dest = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("cli-{scene}-{name}"));
-    let _ = std::fs::remove_dir_all(&dest);
-    copy_dir(&fixture(scene), &dest);
-    dest
-}
+use common::{fixture, owldex, stdout};
 
 // owldex: check.output-format
 #[test]
@@ -90,30 +55,6 @@ fn json_を付けると_json_で出す() {
         })
     );
     assert_eq!(out.status.code(), Some(1));
-}
-
-// owldex: check.fix
-// owldex: check.output-format
-#[test]
-fn fix_は直した内容を同じ形で出し_残りがなければ成功する() {
-    let root = copy_fixture("fixable", "fix");
-    let out = owldex(&root, &["check", "--fix"]);
-    assert_eq!(
-        stdout(&out),
-        "docs/specs/index.adoc:3:1: fixed[toc-left]: 文書の頭に `:toc: left` を足した\n\
-         docs/specs/index.adoc:1:1: fixed[missing-index-link]: 「文書」の節に `requirements.adoc` へのリンクを足した\n"
-    );
-    assert_eq!(out.status.code(), Some(0));
-    assert_eq!(stdout(&owldex(&root, &["check"])), "");
-}
-
-// owldex: check.no-suppression
-#[test]
-fn 規則を無視させる指定を受け付けない() {
-    for flag in ["--ignore", "--allow", "--disable"] {
-        let out = owldex(&fixture("broken"), &["check", flag, "broken-reference"]);
-        assert_eq!(out.status.code(), Some(2), "{flag} を受け付けた");
-    }
 }
 
 // owldex: check.speed

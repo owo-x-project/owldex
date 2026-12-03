@@ -44,6 +44,28 @@ pub fn parse_document(path: &str, source: String) -> Document {
         });
     }
 
+    for (span, what) in [
+        (header.author_line().map(|a| a.span()), "作成者の行"),
+        (header.revision_line().map(|r| r.span()), "版の行"),
+    ] {
+        if let Some(span) = span
+            && let Some(pos) = origin(&adoc, span)
+        {
+            doc.header_lines
+                .push((what.to_string(), Pos::new(pos.line, 1)));
+        }
+    }
+    // 文書の頭は、最初の空行の前で終わる。値を `\` で続けた行もここに含む。
+    if doc.header_end_line > 0 {
+        let lines: Vec<&str> = doc.source.lines().collect();
+        while lines
+            .get(doc.header_end_line)
+            .is_some_and(|l| !l.trim().is_empty())
+        {
+            doc.header_end_line += 1;
+        }
+    }
+
     for w in adoc.warnings() {
         if w.severity != WarningSeverity::Warning {
             continue;
@@ -114,7 +136,9 @@ impl Walker<'_, '_> {
     fn block(&mut self, block: &Block<'_>) {
         match block {
             Block::Section(s) => {
-                if let Some(pos) = origin(self.adoc, block.span()) {
+                // 見出しの前の `[#id]` などの行を含めず、見出しの行の位置を取る。
+                if let Some(pos) = origin(self.adoc, s.section_title_source()) {
+                    let pos = Pos::new(pos.line, 1);
                     self.doc.sections.push(Section {
                         level: s.level(),
                         title: s.section_title().to_string(),
@@ -248,7 +272,21 @@ fn unescape(s: &str) -> String {
 /// include の指定は前処理で行の単位に扱われるので、行を見て拾う。
 fn scan_includes(doc: &mut Document) {
     let mut found = vec![];
+    let mut comment: Option<&str> = None;
     for (i, line) in doc.source.lines().enumerate() {
+        // コメントのブロックの中の include は処理されない。
+        let trimmed = line.trim_end();
+        if trimmed.len() >= 4 && trimmed.chars().all(|c| c == '/') {
+            match comment {
+                Some(open) if open == trimmed => comment = None,
+                None => comment = Some(trimmed),
+                _ => {}
+            }
+            continue;
+        }
+        if comment.is_some() {
+            continue;
+        }
         if let Some(rest) = line.strip_prefix("include::")
             && let Some((target, _)) = rest.split_once('[')
         {

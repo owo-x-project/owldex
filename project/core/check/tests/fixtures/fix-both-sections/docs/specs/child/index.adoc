@@ -1,0 +1,8 @@
+= 子
+:description: 説明
+:toc: left
+
+== 文書
+
+* xref:index.adoc[子]
+* xref:design.adoc[子の設計]

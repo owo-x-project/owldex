@@ -9,7 +9,7 @@ run = "cargo build --release"
 [tasks.test]
 description = "本体のテストを動かす"
 dir = "project/core"
-run = "cargo test"
+run = ["cargo test", "cargo test --release -p owldex --test output"]
 
 [tasks.lint]
 description = "書式とリントを確かめる"

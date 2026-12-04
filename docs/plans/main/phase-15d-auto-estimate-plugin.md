@@ -9,7 +9,7 @@ docs/plans/main/phase-15d-auto-estimate-plugin.md を読み、見積もりのプ
 ## 目的と前提
 
 [見積もり](../../specs/plugins/estimate/index.adoc)の要件のとおりに、公式プラグインの `estimate` を作る。
-UI の表は、前のフェーズで決めた標準の部品の表で描く。行を開いて内訳を見る表もそこで決まっている。
+UI の表は、前のフェーズで作った標準の部品の表で描く。MCP のツールと Markdown の書き出しの表は、本体の `host` が持つ、表を Markdown にする関数で作る（[プラグインホストの設計](../../specs/plugin-host/design.adoc)）。
 今のプラグインは自分の worktree のファイルしか読めないので、[差分の見積もり](../../specs/plugins/estimate/index.adoc#plugins.estimate.diff)のために、比べる側の worktree の正本と `docs/estimates/` をプラグインに渡す口を本体に足す。
 
 ## 作業

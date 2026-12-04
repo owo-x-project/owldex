@@ -11,3 +11,6 @@
 {"id": "fetch-on-load-only", "about": "plugin-host/design.adoc", "rejected": "プラグインを読み込むときだけ取得する", "reason": "取得していないとき、サンドボックスの中の owldex が通信できずに失敗することがある"}
 {"id": "fetch-native-tls", "about": "plugin-host/design.adoc", "rejected": "取得の TLS に ureq の native-tls（Linux では OpenSSL）を使う", "reason": "musl の静的なビルドで OpenSSL をリンクする手間が増える。rustls と rustls-platform-verifier で OS の証明書ストアを使える"}
 {"id": "fetch-bundled-roots", "about": "plugin-host/design.adoc", "rejected": "証明書を ureq の既定の、同梱した webpki-roots で確かめる", "reason": "社内のプロキシなどが OS に足した証明書を使えない"}
+{"id": "standard-part-json", "about": "plugin-host/design.adoc", "rejected": "標準の部品のデータを JSON の文字列で渡す", "reason": "形の誤りが実行中にしか分からない。WIT の型ならプラグインをビルドした時点で分かる"}
+{"id": "host-computed-totals", "about": "plugin-host/design.adoc", "rejected": "表の小計と合計を、列に付けた印を見て本体が計算する", "reason": "新規分と改修分を分けて合計するような分け方を、本体が一般の仕組みとして持つことになる。プラグインは MCP と書き出しのためにどのみち合計を計算する"}
+{"id": "markdown-with-detail", "about": "plugin-host/design.adoc", "rejected": "表を Markdown にするとき、行の内訳も入れる", "reason": "内訳は元の表と列が違い、Markdown の表は入れ子にも、列の数が違う行にもできない"}

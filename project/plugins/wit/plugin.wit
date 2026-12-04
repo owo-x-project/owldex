@@ -1,0 +1,353 @@
+package owldex:plugin@0.1.0;
+
+/// どのインターフェースも使う型。
+interface types {
+    /// 行と桁は 1 から数え、桁は文字の数で数える。
+    record position {
+        line: u32,
+        column: u32,
+    }
+
+    record span {
+        start: position,
+        end: position,
+    }
+}
+
+/// 本体が渡す、文書モデルとファイル。
+interface host {
+    use types.{position, span};
+
+    // パスはすべて worktree の直下からの相対パスで、区切りは `/`。
+    // （このパッケージのほかのインターフェースも同じ）
+
+    // ---- ファイル ----
+
+    enum file-error {
+        /// ない
+        not-found,
+        /// worktree の外か、git が無視している
+        out-of-scope,
+        /// UTF-8 として読めない（read-text のみ）
+        not-text,
+    }
+
+    read-file: func(path: string) -> result<list<u8>, file-error>;
+    read-text: func(path: string) -> result<string, file-error>;
+    /// dir の下の、git が無視していないファイルを再帰的に、パスの順で返す。
+    list-files: func(dir: string) -> result<list<string>, file-error>;
+
+    // ---- 規約で意味の付いたもの（本体の検査と検索が使うものと同じ） ----
+
+    record node {
+        /// ルートは docs/specs
+        path: string,
+        files: list<string>,
+        children: list<string>,
+    }
+
+    record requirement {
+        id: string,
+        heading: string,
+        /// 本文の AsciiDoc のソース
+        body: string,
+        /// 要件を書いた文書のパス
+        path: string,
+        span: span,
+    }
+
+    /// include は WIT の予約語なので % を付ける
+    enum reference-kind { xref, %include, image }
+
+    record reference {
+        kind: reference-kind,
+        /// 参照を書いた文書のパス
+        path: string,
+        span: span,
+        /// 書かれたままの対象
+        target: string,
+        /// 解決した先のファイルのパス。解決できなければ none
+        resolved-path: option<string>,
+        anchor: option<string>,
+    }
+
+    /// テストのコードの `owldex: <ID>` のコメント
+    record test-reference {
+        path: string,
+        position: position,
+        id: string,
+    }
+
+    nodes: func() -> list<node>;
+    requirements: func() -> list<requirement>;
+    references: func() -> list<reference>;
+    test-references: func() -> list<test-reference>;
+
+    // ---- 文書の木 ----
+
+    /// docs/specs/ の全文書。パスの順。
+    documents: func() -> list<document>;
+    find-document: func(path: string) -> option<document>;
+
+    record attribute {
+        name: string,
+        value: string,
+    }
+
+    resource document {
+        path: func() -> string;
+        title: func() -> option<string>;
+        /// 文書の頭の属性
+        attributes: func() -> list<attribute>;
+        source: func() -> string;
+        blocks: func() -> list<block>;
+    }
+
+    enum block-kind {
+        section,
+        paragraph,
+        unordered-list,
+        ordered-list,
+        description-list,
+        list-item,
+        /// 説明リストの 1 項目。term に見出し、children に本文
+        description-item,
+        listing,
+        literal,
+        table,
+        table-row,
+        table-cell,
+        image,
+        admonition,
+        quote,
+        example,
+        sidebar,
+        open,
+        thematic-break,
+        page-break,
+        /// プラグインが登録したブロックのマクロ
+        block-macro,
+        other,
+    }
+
+    flags inline-style {
+        strong,
+        emphasis,
+        code,
+        mark,
+        superscript,
+        subscript,
+    }
+
+    variant link {
+        url(string),
+        /// xref の対象を、解決したパスとアンカーにしたもの
+        xref(tuple<string, option<string>>),
+    }
+
+    /// 文の一続き。入れ子を平らにして、同じ書式の一続きごとに並べる
+    record inline-run {
+        text: string,
+        style: inline-style,
+        link: option<link>,
+    }
+
+    resource block {
+        kind: func() -> block-kind;
+        span: func() -> span;
+        /// [[id]] や [#id] の ID
+        id: func() -> option<string>;
+        /// セクションの見出し、ブロックの .タイトル
+        title: func() -> list<inline-run>;
+        /// 説明リストの項目の見出し
+        term: func() -> list<inline-run>;
+        /// [source,rust] や [cols="1,3"] などの属性
+        attributes: func() -> list<attribute>;
+        /// 段落、リストの項目、表のセルなどの文
+        content: func() -> list<inline-run>;
+        /// listing、literal などの、書かれたままの中身
+        source: func() -> string;
+        /// block-macro の名前
+        macro-name: func() -> option<string>;
+        /// image と block-macro の対象（書かれたまま）
+        target: func() -> option<string>;
+        children: func() -> list<block>;
+    }
+}
+
+
+/// プラグインが何をするかを静的に返す。本体は結果をキャッシュに保存し、
+/// 配置と属性の検査はプラグインを実行せずにそれだけで行う。
+interface manifest {
+    /// 付随ファイルの形（<名前>.<種類>.<拡張子> の種類と拡張子）
+    record attached-form {
+        kind: string,
+        extension: string,
+    }
+
+    /// 検査が見る範囲。変わったファイルがかかるときだけ check を呼ぶ
+    flags check-scope {
+        own-directory,
+        attached-files,
+        spec-documents,
+        test-code,
+    }
+
+    record rule {
+        /// プラグインの名前を付けない規則の名前
+        name: string,
+        description: string,
+    }
+
+    record export-format {
+        name: string,
+        description: string,
+    }
+
+    record command {
+        /// MCP のツールの名前は <プラグインの名前>_<name>
+        name: string,
+        description: string,
+        /// 引数の JSON Schema
+        input-schema: string,
+    }
+
+    record page {
+        name: string,
+        title: string,
+    }
+
+    /// UI への寄与。付随ファイルを指す image:: とブロックのマクロの位置は、
+    /// attached-forms と block-macros の登録だけで決まる
+    record ui {
+        beside-document: bool,
+        pages: list<page>,
+        attached-file-view: bool,
+        /// 独自の部品のタグの名前。<プラグインの名前>- で始める
+        custom-elements: list<string>,
+    }
+
+    record info {
+        name: string,
+        version: string,
+        /// docs/ の直下に持つディレクトリの名前
+        directory: option<string>,
+        attached-forms: list<attached-form>,
+        attributes: list<string>,
+        check-scope: check-scope,
+        rules: list<rule>,
+        block-macros: list<string>,
+        /// 先頭のものを、形式を指定しないときの形式とする
+        export-formats: list<export-format>,
+        commands: list<command>,
+        ui: ui,
+        /// AI 向けの指示文
+        instructions: option<string>,
+    }
+
+    /// 独自の部品の JS と CSS。/plugins/<プラグインの名前>/<path> で配る
+    record asset {
+        path: string,
+        data: list<u8>,
+    }
+
+    get: func() -> info;
+    assets: func() -> list<asset>;
+}
+
+interface check {
+    use types.{span};
+
+    enum severity {
+        error,
+        suggestion,
+    }
+
+    record finding {
+        /// worktree の直下からのパス
+        path: string,
+        span: span,
+        severity: severity,
+        /// プラグインの名前を付けない規則の名前。本体が <プラグインの名前>/ を付ける
+        rule: string,
+        message: string,
+    }
+
+    /// changed は見る範囲にかかる変わったファイル。初回は範囲の中のすべて。
+    /// 範囲の中の結果を全部返す。err は検査そのものが続けられないときだけ
+    check: func(changed: list<string>) -> result<list<finding>, string>;
+}
+
+/// 書き出し。export は WIT の予約語なので exporter とする
+interface exporter {
+    record output-file {
+        /// 書き出し先のディレクトリからの相対パス
+        path: string,
+        data: list<u8>,
+    }
+
+    /// format は manifest の export-formats のどれか。本体が既定を補ってから呼ぶ
+    build: func(format: string) -> result<list<output-file>, string>;
+}
+
+interface command {
+    /// input は JSON。返す文字列は MCP のツールの結果として AI に渡す
+    run: func(name: string, input: string) -> result<string, string>;
+}
+
+interface render {
+    use types.{span};
+    use host.{attribute};
+
+    /// 正本の中で付随ファイルを指す image::
+    record image-call {
+        document: string,
+        span: span,
+        /// 付随ファイルのパス
+        path: string,
+        attributes: list<attribute>,
+    }
+
+    /// 正本の中のブロックのマクロ。位置は include を展開する前の元の位置
+    record macro-call {
+        document: string,
+        span: span,
+        name: string,
+        target: string,
+        attributes: list<attribute>,
+    }
+
+    variant target {
+        attached-image(image-call),
+        block-macro(macro-call),
+        /// 正本の文書のパス
+        beside-document(string),
+        /// manifest の page の name
+        page(string),
+        /// 付随ファイルのパス
+        attached-file-view(string),
+    }
+
+    record part {
+        /// 標準の部品の名前か、独自の部品のタグの名前
+        name: string,
+        /// JSON
+        data: string,
+    }
+
+    variant fragment {
+        /// HTML か SVG の文字列
+        markup(string),
+        standard(part),
+        custom(part),
+    }
+
+    /// 表示するものがなければ none
+    render: func(target: target) -> result<option<fragment>, string>;
+}
+
+/// どのプラグインも含める土台
+world base {
+    import host;
+    export manifest;
+}

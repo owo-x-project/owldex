@@ -29,3 +29,8 @@
 {"id": "fork-html-renderer", "about": "plugin-host/design.adoc", "rejected": "asciidoc-html5 を fork して出力を差し替える口を足す", "reason": "上流の更新を取り込む手間が続く"}
 {"id": "drop-block-macros", "about": "plugin-host/requirements.adoc#plugin-host.block-macros", "rejected": "独自のブロックのマクロをやめ、プラグインの表示を image:: とほかの位置だけにする", "reason": "回避の方法で動き、付随ファイルを指さない表示の置き場がなくなる"}
 {"id": "propose-asciidoc-hooks", "about": "plugin-host/design.adoc", "rejected": "asciidoc-parser と asciidoc-html5 のリポジトリに、マクロを扱う機能を足すよう issue で頼む", "reason": "今の回避の方法で動くので、頼まずに進める"}
+{"id": "wit-full-text-in-specs", "about": "plugin-host/design.adoc", "rejected": "WIT の全文を正本の設計に載せる", "reason": "project/plugins/wit/ の本文と二重になり、食い違う"}
+{"id": "inline-as-asciidoc-source", "about": "plugin-host/design.adoc", "rejected": "ブロックの文を AsciiDoc のソースのまま渡し、プラグインに読ませる", "reason": "プラグインごとに解釈が食い違う"}
+{"id": "block-kind-as-string", "about": "plugin-host/design.adoc", "rejected": "ブロックの種類を文字列で返す", "reason": "型で守れない。0.x の間は列挙に種類を足すのも気軽にできる"}
+{"id": "assets-in-manifest-record", "about": "plugin-host/design.adoc", "rejected": "独自の部品の JS と CSS を manifest の get の結果に含める", "reason": "キャッシュに保存する申告が大きくなる"}
+{"id": "escaped-export-name", "about": "plugin-host/design.adoc", "rejected": "書き出しのインターフェースを %export と書いて export の名前を保つ", "reason": "world でもバインディングでも書きにくい"}

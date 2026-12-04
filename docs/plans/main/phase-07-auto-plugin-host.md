@@ -3,16 +3,18 @@
 ## 開始時の指示
 
 ```text
-docs/plans/main/phase-07-auto-plugin-host.md を読み、プラグインホストの設計と決めた WIT に沿って、プラグインホストと plan プラグインを作る。
+docs/plans/main/phase-07-auto-plugin-host.md を読み、プラグインホストの設計と WIT に沿って、プラグインホストと plan プラグインを作る。
 ```
 
 ## 目的と前提
 
-[プラグインホストの設計](../../specs/plugin-host/design.adoc)と前のフェーズで決めた WIT に沿って、wasmtime の上でプラグインを読み込み、検査を呼べるようにする。
+[プラグインホストの設計](../../specs/plugin-host/design.adoc)と`project/plugins/wit/plugin.wit` の WIT に沿って、wasmtime の上でプラグインを読み込み、検査を呼べるようにする。
 最初のプラグインとして [作業計画](../../specs/plugins/plan/index.adoc)の `plan` を作り、このリポジトリの作業計画を検査する。
 
 ## 作業
 
+- プラグインの Rust のバインディングは、`base` を `include` した world から wit-bindgen で作る。依存する `owldex:plugin` の分も作るよう `generate_all` を指定する（wasm-tools でコンポーネントの形を、wit-bindgen でバインディングを作れることを確かめ済み）
+- componentize-go で、`base` を `include` した world と resource のバインディングが作れることを確かめる。作れなければ、WIT の形を決め直す `review` のフェーズを挟む
 - `docs/owldex.toml` の宣言を読み、パスで指したプラグインを読み込む
 - コンパイル済みのキャッシュと `manifest` の結果を `.owldex/plugins/` に置く
 - `host` のインターフェースを実装し、文書モデルとファイルをプラグインに渡す

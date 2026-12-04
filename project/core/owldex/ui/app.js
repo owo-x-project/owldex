@@ -203,6 +203,9 @@
     }
   });
 
+  // 同じページの中のアンカー（検索の結果の節の `#L<行>` など）は、ブラウザが移したあとで位置を合わせる。
+  window.addEventListener('hashchange', () => scrollToHash(location.hash));
+
   window.addEventListener('popstate', () => navigate(location.href, { push: false }));
 
   document.addEventListener('change', (e) => {

@@ -173,3 +173,15 @@ pub fn show(root: &Path, rev: &str, path: &str) -> Option<String> {
     }
     Some(String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n"))
 }
+
+/// `rev` が指すものがあるか（`git show <rev>:` で木を読めるか）。
+pub fn has_rev(root: &Path, rev: &str) -> bool {
+    Command::new("git")
+        .arg("show")
+        .arg(format!("{rev}:"))
+        .current_dir(root)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}

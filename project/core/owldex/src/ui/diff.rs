@@ -358,7 +358,12 @@ fn mark_lines(old: &Element, new: &mut Element) {
                 code.children = vec![Node::Text(merged)];
             }
         }
-        None => pre.children = vec![Node::Text(merged)],
+        // 行の層より前に文字を出すため、`code` に包む。
+        None => {
+            let mut code = Element::new("code");
+            code.children.push(Node::Text(merged));
+            pre.children = vec![Node::Element(code)];
+        }
     }
     new.add_class("diff-mod");
 }

@@ -275,7 +275,13 @@ fn ほかの_worktree_の正本を開き_描画した文書の上とソースで
     );
     assert!(diff.contains("data-diff-worktree=\"\""), "{diff}");
     assert!(diff.contains("<option value=\"/w/"), "{diff}");
-    assert!(diff.contains(">origin/side</option>"), "{diff}");
+    // origin にないブランチは、比べる相手に出さず、指定しても受け付けない。
+    assert!(!diff.contains(">origin/side</option>"), "{diff}");
+    assert_eq!(
+        ui.get(&format!("/w/{name}/specs/a/index.adoc?diff=origin/side"))
+            .0,
+        404
+    );
     // 差分の間は、正本へのリンクにも差分を付け続ける。
     assert!(diff.contains("/specs/a/index.adoc?diff=main"), "{diff}");
 
@@ -321,6 +327,7 @@ fn push_していない変更を_git_show_で読んだ版と比べる() {
     let ui = Ui::start(&clone);
     let diff = ui.page("/specs/a/index.adoc?diff=origin/main");
     assert!(diff.contains("二つめの<ins>直した</ins>文。"), "{diff}");
+    assert!(diff.contains(">origin/main</option>"), "{diff}");
 }
 
 // owldex-test: ui.live-update

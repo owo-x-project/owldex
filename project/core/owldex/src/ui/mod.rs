@@ -221,21 +221,23 @@ impl Ctx<'_> {
             .filter(|v| !v.is_empty())
     }
 
-    /// 今のブランチの名前。
-    fn branch(&self) -> Option<String> {
-        repo::worktrees(&self.daemon.main)
+    /// 今のブランチの名前と、`origin/<ブランチ>` があるか。
+    fn branch(&self) -> Option<(String, bool)> {
+        let b = repo::worktrees(&self.daemon.main)
             .ok()?
             .into_iter()
             .find(|w| w.root == self.snap.root)
-            .and_then(|w| w.branch)
+            .and_then(|w| w.branch)?;
+        let upstream = repo::has_rev(&self.snap.root, &format!("origin/{b}"));
+        Some((b, upstream))
     }
 
     /// `?diff=` の相手。名前が合わないものは `Err`。
-    fn target(&self, branch: Option<&str>) -> Result<Option<Target>, ()> {
+    fn target(&self, branch: Option<&(String, bool)>) -> Result<Option<Target>, ()> {
         let Some(t) = self.param("diff") else {
             return Ok(None);
         };
-        if let Some(b) = branch
+        if let Some((b, true)) = branch
             && t == format!("origin/{b}")
         {
             return Ok(Some(Target::Ref(t.to_string())));
@@ -323,7 +325,7 @@ impl Ctx<'_> {
         let ws = self.snap.ws.clone();
         let doc = ws.document(spec_path).expect("あると確かめた文書");
         let branch = self.branch();
-        let Ok(target) = self.target(branch.as_deref()) else {
+        let Ok(target) = self.target(branch.as_ref()) else {
             return not_found();
         };
         let source_view = target.is_some() && self.param("view") == Some("source");
@@ -828,7 +830,7 @@ impl Ctx<'_> {
         links: Vec<Item>,
         main: Markup,
         panel: Option<Panel>,
-        branch: Option<String>,
+        branch: Option<(String, bool)>,
         target: Option<&Target>,
     ) -> Response {
         let mut f = self.base_frame(title, node, doc, toc, links, main, panel);
@@ -866,12 +868,13 @@ impl Ctx<'_> {
         }
     }
 
-    fn diff_menu(&self, branch: Option<String>) -> DiffMenu {
+    fn diff_menu(&self, branch: Option<(String, bool)>) -> DiffMenu {
         let on = self.param("diff").is_some();
         let mut targets = vec![];
-        if let Some(b) = &branch {
+        if let Some((b, true)) = &branch {
             targets.push((format!("origin/{b}"), "push していない変更"));
         }
+        let branch = branch.map(|(b, _)| b);
         for (n, _) in &self.snap.worktrees {
             if *n != self.snap.name {
                 targets.push((label_of(n).to_string(), "worktree"));

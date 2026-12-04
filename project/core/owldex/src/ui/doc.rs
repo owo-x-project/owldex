@@ -93,7 +93,10 @@ fn join_cjk_lines(nodes: &mut [Node]) {
                     if *c == '\n' {
                         let prev = i.checked_sub(1).map(|j| chars[j]);
                         let next = chars.get(i + 1).copied();
-                        if prev.is_some_and(is_cjk) || next.is_some_and(is_cjk) {
+                        // 和文どうしと、和文の約物の前後は詰める。英字と和文の間は空白にする。
+                        let both = prev.is_some_and(is_cjk) && next.is_some_and(is_cjk);
+                        if both || prev.is_some_and(is_cjk_punct) || next.is_some_and(is_cjk_punct)
+                        {
                             continue;
                         }
                     }
@@ -113,6 +116,12 @@ fn join_cjk_lines(nodes: &mut [Node]) {
 fn is_cjk(c: char) -> bool {
     matches!(c as u32,
         0x3000..=0x30FF | 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0xFF00..=0xFFEF)
+}
+
+/// 和文の約物（句読点、括弧など）。
+fn is_cjk_punct(c: char) -> bool {
+    matches!(c as u32,
+        0x3000..=0x303F | 0x30FB | 0xFF01..=0xFF0F | 0xFF1A..=0xFF20 | 0xFF3B..=0xFF40 | 0xFF5B..=0xFF65)
 }
 
 /// 文書の中の相対リンクを、UI の絶対の URL にする。

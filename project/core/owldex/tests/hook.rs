@@ -70,11 +70,12 @@ fn 起動時のフックは_docs_がなければ何もしない() {
     assert!(!dir.join(".owldex").exists());
 }
 
-/// `owldex hook post-edit` に、編集したファイルのパスを標準入力の JSON で渡す。
+/// `owldex hook post-edit` に、編集したファイルのパスと、セッションのディレクトリ `dir` を
+/// 標準入力の JSON で渡す。フックのコマンドと同じく、起動スクリプトのディレクトリで動かす。
 fn post_edit(dir: &Path, file: &Path) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_owldex"))
         .args(["hook", "post-edit"])
-        .current_dir(dir)
+        .current_dir(std::env::temp_dir())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -83,6 +84,7 @@ fn post_edit(dir: &Path, file: &Path) -> Output {
     let input = serde_json::json!({
         "hook_event_name": "PostToolUse",
         "tool_name": "Edit",
+        "cwd": dir,
         "tool_input": { "file_path": file },
     });
     child
@@ -121,7 +123,9 @@ fn 編集の直後のフックは_編集したファイルとそれを参照す�
     assert_eq!(
         additional_context(&out),
         "docs/specs/a/index.adoc:10:1: error[broken-reference]: 参照の先 `a/nothing.adoc` がない\n\
-         docs/specs/b/index.adoc:10:1: error[broken-anchor]: アンカー `a.one` が `docs/specs/a/index.adoc` にない"
+         docs/specs/b/index.adoc:10:1: error[broken-anchor]: アンカー `a.one` が `docs/specs/a/index.adoc` にない\n\
+         \n\
+         - 正本を書く・直すとき: owldex://guide/conventions を読む"
     );
     assert_eq!(std::fs::read_to_string(&a).unwrap(), text);
 }
@@ -169,7 +173,10 @@ fn 編集の直後のフックは_見る範囲にかかるプラグインの問�
     let out = post_edit(&root, &root.join("docs/plans/main/phase-01-later-a.md"));
     assert_eq!(
         additional_context(&out),
-        "docs/plans/main/phase-01-later-a.md:1:1: error[plan/file-name]: 種類 `later` は `auto`、`review`、`built` のどれかにする"
+        "docs/plans/main/phase-01-later-a.md:1:1: error[plan/file-name]: 種類 `later` は `auto`、`review`、`built` のどれかにする\n\
+         \n\
+         [plan]\n\
+         - 作業計画を書く・直す・閉じるとき: owldex://guide/plan/writing を読む"
     );
 }
 
@@ -189,10 +196,112 @@ fn 常駐プロセスが動いていれば_編集の直後の検査を常駐プ�
     assert_eq!(out.status.code(), Some(0));
     let expected = "docs/specs/b/index.adoc:10:1: error[broken-anchor]: アンカー `a.one` が `docs/specs/a/index.adoc` にない\n\
          src/main.rs:1:17: error[broken-code-reference]: `owldex-impl:` が指す要件 `a.one` がない";
-    assert_eq!(additional_context(&out), expected);
+    assert_eq!(
+        additional_context(&out),
+        format!("{expected}\n\n- 正本を書く・直すとき: owldex://guide/conventions を読む")
+    );
     // 常駐プロセスはもう読み直している。
     let check = mcp.text("check", serde_json::json!({}));
     assert_eq!(check, expected);
     assert_eq!(std::fs::read_to_string(&a).unwrap(), text);
     mcp.close();
+}
+
+/// `owldex hook session-start` を、フックと同じく起動スクリプトのディレクトリで、
+/// プラグインのデータ用の場所 `data` を渡して動かす。
+fn session_start(project: &Path, data: &Path) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_owldex"))
+        .args(["hook", "session-start"])
+        .current_dir(std::env::temp_dir())
+        .env("CLAUDE_PLUGIN_DATA", data)
+        .env("CLAUDE_PROJECT_DIR", project)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let input = serde_json::json!({ "hook_event_name": "SessionStart", "cwd": project });
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.to_string().as_bytes())
+        .unwrap();
+    child.wait_with_output().unwrap()
+}
+
+/// `path` の更新時刻を `days` 日前にする。
+fn age(path: &Path, days: u64) {
+    let file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+    file.set_modified(
+        std::time::SystemTime::now() - std::time::Duration::from_secs(days * 24 * 60 * 60),
+    )
+    .unwrap();
+}
+
+// owldex-test: claude-code.prepare-on-start
+// owldex-test: distribution.fetch-on-start
+// owldex-test: distribution.no-stale-versions
+#[test]
+fn 起動時のフックは実行ファイルを_mcp_サーバー用の置き場に置き_新しく置いたときだけつなぎ直すよう示す()
+ {
+    let project = copy_fixture("plugin-plan", "hook-place");
+    std::fs::copy(common::plan_wasm(), project.join("plan.wasm")).unwrap();
+    let data = project.join("plugin-data");
+    let version = env!("CARGO_PKG_VERSION");
+    let exe = data
+        .join(version)
+        .join(format!("owldex{}", std::env::consts::EXE_SUFFIX));
+    // 使われなくなった版、使われている版、置きかけの版。
+    for old in ["0.0.1", "0.0.2", "0.0.3"] {
+        std::fs::create_dir_all(data.join(old)).unwrap();
+        std::fs::write(data.join(old).join("owldex"), "").unwrap();
+    }
+    std::fs::write(data.join("0.0.1/last-used"), "").unwrap();
+    age(&data.join("0.0.1/last-used"), 31);
+    std::fs::write(data.join("0.0.2/last-used"), "").unwrap();
+    age(&data.join("0.0.2/last-used"), 29);
+
+    let out = session_start(&project, &data);
+    assert_eq!(out.status.code(), Some(0));
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(
+        json["systemMessage"]
+            .as_str()
+            .unwrap()
+            .contains("/mcp で owldex を選んで Reconnect"),
+        "{json}"
+    );
+    assert_eq!(json["hookSpecificOutput"]["hookEventName"], "SessionStart");
+    assert!(
+        json["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap()
+            .contains("/mcp で owldex を選んで Reconnect"),
+        "{json}"
+    );
+    assert_eq!(
+        std::fs::read(&exe).unwrap(),
+        std::fs::read(env!("CARGO_BIN_EXE_owldex")).unwrap()
+    );
+    assert!(data.join(version).join("last-used").is_file());
+    let mut left: Vec<String> = std::fs::read_dir(&data)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    left.sort();
+    assert_eq!(left, ["0.0.2", version]);
+    // 対象のリポジトリは入力の `cwd` から知り、プラグインの用意もそこで済ませる。
+    assert!(project.join(".owldex/plugins/plan.cwasm").is_file());
+
+    // 置いてあれば `last-used` を新しくするだけで、何も示さない。
+    age(&data.join(version).join("last-used"), 10);
+    let out = session_start(&project, &data);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(stdout(&out), "");
+    let modified = std::fs::metadata(data.join(version).join("last-used"))
+        .unwrap()
+        .modified()
+        .unwrap();
+    assert!(modified.elapsed().unwrap() < std::time::Duration::from_secs(60));
 }

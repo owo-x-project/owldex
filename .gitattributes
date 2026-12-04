@@ -1,1 +1,2 @@
 docs/decisions/*.jsonl merge=union
+*.cmd text eol=crlf

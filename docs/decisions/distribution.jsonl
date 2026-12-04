@@ -8,3 +8,5 @@
 {"id": "hook-exec-form", "about": "distribution/design.adoc", "rejected": "フックを引数の配列の形（シェルを通さない形）で書き、起動スクリプトを直接起動する", "reason": "Windows ではこの形で .cmd を起動できず、OS ごとにフックを出し分ける手段もない"}
 {"id": "hook-quoted-path", "about": "distribution/design.adoc", "rejected": "フックのコマンドに、起動スクリプトのパスを引用符で囲んで書く", "reason": "Git Bash のない Windows では PowerShell が解釈し、起動せずに文字列として表示する"}
 {"id": "dir-mtime-as-last-used", "about": "distribution/requirements.adoc#distribution.no-stale-versions", "rejected": "版のディレクトリ自体の更新時刻を使った印にする", "reason": "cmd からは、ディレクトリの更新時刻を手早く新しくできない"}
+{"id": "cmd-lf-newlines", "about": "distribution/design.adoc", "rejected": "owldex.cmd をほかのファイルと同じく LF の改行で置く", "reason": "cmd は、改行が LF だけのバッチファイルで goto や call のラベルを探し損ねることがある"}
+{"id": "cmd-japanese-messages", "about": "distribution/design.adoc", "rejected": "owldex.cmd のメッセージとコメントを日本語で書く", "reason": "cmd はバッチファイルをコンソールのコードページ（日本語の Windows では CP932、英語では CP437 など）で読むので、UTF-8 の日本語は文字化けし、行の読み取りも崩れることがある"}

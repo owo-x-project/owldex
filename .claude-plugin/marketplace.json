@@ -1,0 +1,13 @@
+{
+  "name": "owldex",
+  "owner": {
+    "name": "owo-x-project"
+  },
+  "plugins": [
+    {
+      "name": "owldex",
+      "source": "./project/claude-code",
+      "description": "正本を docs/ で管理し、検査、検索、UI を提供する"
+    }
+  ]
+}

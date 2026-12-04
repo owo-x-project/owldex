@@ -206,6 +206,11 @@ UI に同梱する JavaScript は次のものとし、`owldex/ui/vendor/` に版
 出力の形、`--json`、終了コードなど、CLI としての振る舞いのテストは `core/owldex/tests/` に置く。
 実行ファイルは、Cargo が渡す `CARGO_BIN_EXE_owldex` のパスを `std::process::Command` で起動する。
 
+[[code.launcher-tests]]起動スクリプトは Linux でローカルの HTTP サーバーから取得させて確かめる::
+`claude-code/bin/` の起動スクリプトのテストは `core/owldex/tests/launcher.rs` に置き、Linux でだけ動かす。
+テストは、起動スクリプトを一時ディレクトリに写し、リリースの手順と同じく版の番号とチェックサムを書き込み、取得元をテストの中で立てたローカルの HTTP サーバーに向けて起動する。
+Windows と macOS の分は、公開の前に CI で確かめる。
+
 [[code.unit-tests]]細かい関数のテストはソースの中に書く::
 個々の関数を確かめるテストは、ソースの中の `#[cfg(test)]` のモジュールに書いてよい。
 これらのテストは要件を指さなくてよい。

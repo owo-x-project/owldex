@@ -243,6 +243,13 @@ impl Mcp {
 
     /// 要求を送り、応答の `result` を返す。
     pub fn request(&mut self, method: &str, params: serde_json::Value) -> serde_json::Value {
+        let message = self.request_raw(method, params);
+        assert!(message.get("error").is_none(), "{message}");
+        message["result"].clone()
+    }
+
+    /// 要求を送り、応答をそのまま返す。
+    pub fn request_raw(&mut self, method: &str, params: serde_json::Value) -> serde_json::Value {
         self.next += 1;
         let id = self.next;
         self.write(&serde_json::json!({
@@ -254,29 +261,9 @@ impl Mcp {
                 .recv_timeout(std::time::Duration::from_secs(60))
                 .expect("応答がない");
             if message["id"] == id {
-                assert!(message.get("error").is_none(), "{message}");
-                return message["result"].clone();
+                return message;
             }
             if let Some(m) = message["method"].as_str() {
-                self.notifications.push(m.to_string());
-            }
-        }
-    }
-
-    /// 知らせを `secs` 秒まで待つ。
-    pub fn wait_notification(&mut self, method: &str, secs: u64) -> bool {
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(secs);
-        loop {
-            if self.notifications.iter().any(|m| m == method) {
-                return true;
-            }
-            let left = end.saturating_duration_since(std::time::Instant::now());
-            if left.is_zero() {
-                return false;
-            }
-            if let Ok(message) = self.lines.recv_timeout(left)
-                && let Some(m) = message["method"].as_str()
-            {
                 self.notifications.push(m.to_string());
             }
         }

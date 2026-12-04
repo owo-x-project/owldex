@@ -373,3 +373,42 @@ fn 先に用意するときは失敗したプラグインのほかも取得し�
     PluginHost::load(&root).unwrap();
     assert_eq!(server.hits("/plan.wasm"), 1);
 }
+
+// owldex-test: plugin-host.plugin-limit
+#[test]
+fn 十一個以上のプラグインを宣言したら設定の誤りにする() {
+    let root = common::temp_repo("probe");
+    let toml = |n: usize| -> String {
+        (0..n)
+            .map(|i| format!("[plugins.p{i}]\npath = \"p{i}.wasm\"\n"))
+            .collect()
+    };
+    std::fs::write(root.join("docs/owldex.toml"), toml(11)).unwrap();
+    let e = PluginHost::load(&root).err().unwrap().to_string();
+    assert!(e.contains("11 個宣言されている"), "{e}");
+    assert!(e.contains("10 個まで"), "{e}");
+    // 10 個までは宣言として読める（先の wasm がないことで誤りになる）。
+    std::fs::write(root.join("docs/owldex.toml"), toml(10)).unwrap();
+    let e = PluginHost::load(&root).err().unwrap().to_string();
+    assert!(!e.contains("個まで"), "{e}");
+}
+
+// owldex-test: plugin-host.ai-instructions
+#[test]
+fn ai_向けの案内の要約と書き方を読み_指示文の見出しとインデクスにする() {
+    let root = common::temp_repo("probe");
+    std::fs::copy(common::probe_wasm(), root.join("probe.wasm")).unwrap();
+    std::fs::write(
+        root.join("docs/owldex.toml"),
+        "[plugins.probe]\npath = \"probe.wasm\"\n",
+    )
+    .unwrap();
+    let host = PluginHost::load(&root).unwrap();
+    let probe = host.manifests().next().unwrap();
+    let guides = &probe.instructions.as_ref().unwrap().guides;
+    assert_eq!(guides[0].content, "probe の書き方");
+    assert_eq!(
+        probe.instructions_text().unwrap(),
+        "[probe] probe の要約\n- probe を試すとき: owldex://guide/probe/usage を読む"
+    );
+}

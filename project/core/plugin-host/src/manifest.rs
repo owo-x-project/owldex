@@ -49,6 +49,38 @@ pub struct Ui {
     pub custom_elements: Vec<String>,
 }
 
+/// AI 向けの書き方。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Guide {
+    /// 何をするときに読むか
+    pub when: String,
+    pub name: String,
+    pub content: String,
+}
+
+/// AI 向けの案内。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Instructions {
+    pub summary: String,
+    pub guides: Vec<Guide>,
+}
+
+/// プラグイン 1 つの見出し、要約、インデクスの長さの上限（文字の数）。
+pub const INSTRUCTIONS_LIMIT: usize = 300;
+
+/// 書き方のリソースの URI。本体の書き方は `plugin` を `None` にする。
+pub fn guide_uri(plugin: Option<&str>, name: &str) -> String {
+    match plugin {
+        Some(p) => format!("owldex://guide/{p}/{name}"),
+        None => format!("owldex://guide/{name}"),
+    }
+}
+
+/// インデクスの 1 行（`- <何をするとき>: <リソースの名前> を読む`）。
+pub fn index_line(when: &str, uri: &str) -> String {
+    format!("- {when}: {uri} を読む")
+}
+
 /// プラグインが何をするか。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Manifest {
@@ -64,7 +96,7 @@ pub struct Manifest {
     pub export_formats: Vec<Named>,
     pub commands: Vec<Command>,
     pub ui: Ui,
-    pub instructions: Option<String>,
+    pub instructions: Option<Instructions>,
     /// プラグインが実装しているインターフェース（`check` など）。`manifest` は含めない
     pub interfaces: Vec<String>,
 }
@@ -131,12 +163,130 @@ impl Manifest {
                 attached_file_view: info.ui.attached_file_view,
                 custom_elements: info.ui.custom_elements,
             },
-            instructions: info.instructions,
+            instructions: info.instructions.map(|i| Instructions {
+                summary: i.summary,
+                guides: i
+                    .guides
+                    .into_iter()
+                    .map(|g| Guide {
+                        when: g.when,
+                        name: g.name,
+                        content: g.content,
+                    })
+                    .collect(),
+            }),
             interfaces,
         }
     }
 
+    /// インデクスの行。書き方がなければ空。
+    pub fn index(&self) -> Vec<String> {
+        self.instructions
+            .iter()
+            .flat_map(|i| &i.guides)
+            .map(|g| index_line(&g.when, &guide_uri(Some(&self.name), &g.name)))
+            .collect()
+    }
+
+    /// サーバーの指示文に載せる、見出し、要約、インデクス。案内がなければ `None`。
+    pub fn instructions_text(&self) -> Option<String> {
+        let i = self.instructions.as_ref()?;
+        let mut lines = vec![format!("[{}] {}", self.name, i.summary.trim())];
+        lines.extend(self.index());
+        Some(lines.join("\n"))
+    }
+
+    /// AI 向けの案内の誤り。
+    pub(crate) fn instructions_error(&self) -> Option<String> {
+        let i = self.instructions.as_ref()?;
+        if i.summary.trim().is_empty() {
+            return Some("AI 向けの案内の要約が空".to_string());
+        }
+        for (n, g) in i.guides.iter().enumerate() {
+            if !crate::declaration::is_name(&g.name) {
+                return Some(format!(
+                    "書き方の名前 `{}` は、小文字の英字と数字をハイフンでつないだ形にする",
+                    g.name
+                ));
+            }
+            if i.guides[..n].iter().any(|o| o.name == g.name) {
+                return Some(format!("書き方の名前 `{}` が重なる", g.name));
+            }
+        }
+        let len = self.instructions_text().map_or(0, |t| t.chars().count());
+        (len > INSTRUCTIONS_LIMIT).then(|| {
+            format!(
+                "AI 向けの案内（見出し、要約、インデクス）が {len} 文字ある。{INSTRUCTIONS_LIMIT} 文字までにする"
+            )
+        })
+    }
+
     pub fn implements(&self, interface: &str) -> bool {
         self.interfaces.iter().any(|i| i == interface)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn with(summary: &str, guides: &[(&str, &str)]) -> Manifest {
+        Manifest {
+            name: "p".to_string(),
+            version: "0.1.0".to_string(),
+            directory: None,
+            attached_forms: vec![],
+            attributes: vec![],
+            check_scope: CheckScope::default(),
+            rules: vec![],
+            block_macros: vec![],
+            export_formats: vec![],
+            commands: vec![],
+            ui: Ui::default(),
+            instructions: Some(Instructions {
+                summary: summary.to_string(),
+                guides: guides
+                    .iter()
+                    .map(|(when, name)| Guide {
+                        when: when.to_string(),
+                        name: name.to_string(),
+                        content: "中身".to_string(),
+                    })
+                    .collect(),
+            }),
+            interfaces: vec![],
+        }
+    }
+
+    #[test]
+    fn 見出しと要約とインデクスが_300_文字を超えたら誤りにする() {
+        // 見出しの `[p] ` の 4 文字と合わせて 300 文字ちょうどなら受け付ける。
+        assert_eq!(with(&"あ".repeat(296), &[]).instructions_error(), None);
+        let e = with(&"あ".repeat(297), &[]).instructions_error().unwrap();
+        assert!(e.contains("301 文字"), "{e}");
+        // インデクスも数える。
+        let e = with(&"あ".repeat(260), &[("書くとき", "writing")])
+            .instructions_error()
+            .unwrap();
+        assert!(e.contains("300 文字までにする"), "{e}");
+    }
+
+    #[test]
+    fn 要約が空か_書き方の名前が形に合わないか重なれば誤りにする() {
+        assert!(with(" ", &[]).instructions_error().is_some());
+        assert!(
+            with("要約", &[("書くとき", "Writing")])
+                .instructions_error()
+                .is_some()
+        );
+        assert!(
+            with("要約", &[("書くとき", "w"), ("直すとき", "w")])
+                .instructions_error()
+                .is_some()
+        );
+        assert_eq!(
+            with("要約", &[("書くとき", "w")]).instructions_error(),
+            None
+        );
     }
 }

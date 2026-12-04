@@ -18,7 +18,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 struct Plan;
 
-const INSTRUCTIONS: &str = "\
+/// AI 向けの要約。
+const SUMMARY: &str =
+    "作業計画を `docs/plans/` に置き、ファイル名、見出し、正本へのリンクを検査する。";
+
+/// 書き方 `writing` の中身。
+const WRITING: &str = "\
 作業計画は `docs/plans/<担当>/phase-<番号>-<種類>-<内容>[--after-<担当>-<番号>[+<担当>-<番号>…]].md` に Markdown で書く。
 種類は `auto`（合意した内容を進める）、`review`（着手の前に方向を決める）、`built`（できたものを実物で確かめる）のどれか。
 本文には `## 開始時の指示`、`## 目的と前提`、`## 作業`、`## 受け持つ置き場`、`## 完了条件` を書く。話し合う前の `review` は、開始時の指示、目的と前提、完了条件だけを書く。
@@ -49,7 +54,14 @@ impl manifest::Guest for Plan {
                 attached_file_view: false,
                 custom_elements: vec![],
             },
-            instructions: Some(INSTRUCTIONS.to_string()),
+            instructions: Some(manifest::Instructions {
+                summary: SUMMARY.to_string(),
+                guides: vec![manifest::Guide {
+                    when: "作業計画を書く・直す・閉じるとき".to_string(),
+                    name: "writing".to_string(),
+                    content: WRITING.to_string(),
+                }],
+            }),
         }
     }
 

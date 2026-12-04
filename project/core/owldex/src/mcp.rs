@@ -2,6 +2,9 @@
 //!
 //! 常駐プロセスには SSE を 1 本開いたままにし、それを接続とする。常駐プロセスはこの接続が続く間を
 //! セッションとみなす。標準入力が閉じたら（Claude Code が終わったら）、接続を切って終わる。
+//!
+//! ツールの一覧、指示文、リソースの一覧と中身は、つないだときに常駐プロセスから受け取り、
+//! つないでいる間はそれを返す。途中で変えないので、一覧が変わったことは知らせない。
 
 use std::{
     io::{BufRead, Write},
@@ -22,6 +25,8 @@ struct Session {
     common: PathBuf,
     port: Mutex<u16>,
     out: Mutex<std::io::Stdout>,
+    /// つないだときに受け取った、ツールの一覧、指示文、リソース
+    offered: Mutex<Option<Value>>,
 }
 
 impl Session {
@@ -57,6 +62,18 @@ impl Session {
     fn post(&self, path: &str, body: Value) -> Result<Value> {
         http::post_json(self.port(), path, &body, None)
     }
+
+    /// つないだときに受け取ったツールの一覧、指示文、リソース。まだ受け取っていなければ受け取る。
+    fn offered(&self) -> Result<Value> {
+        let mut offered = self.offered.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(v) = &*offered {
+            return Ok(v.clone());
+        }
+        let root = self.root.to_string_lossy().into_owned();
+        let v = self.post("/api/tools", json!({ "root": root }))?;
+        *offered = Some(v.clone());
+        Ok(v)
+    }
 }
 
 pub fn run() -> Result<()> {
@@ -70,29 +87,17 @@ pub fn run() -> Result<()> {
         common: found.common,
         port: Mutex::new(0),
         out: Mutex::new(std::io::stdout()),
+        offered: Mutex::new(None),
     });
     let mut stream = session.connect()?;
 
-    // 常駐プロセスからの知らせを読む。接続が切れたら（常駐プロセスが異常終了したら）つなぎ直す。
+    // 常駐プロセスへの接続を見張る。切れたら（常駐プロセスが異常終了したら）つなぎ直す。
     let listener = session.clone();
     std::thread::spawn(move || {
         loop {
-            while let Some((event, _)) = stream.next() {
-                if event == "tools" {
-                    listener.send(&json!({
-                        "jsonrpc": "2.0",
-                        "method": "notifications/tools/list_changed",
-                    }));
-                }
-            }
+            while stream.next().is_some() {}
             match listener.connect() {
-                Ok(s) => {
-                    stream = s;
-                    listener.send(&json!({
-                        "jsonrpc": "2.0",
-                        "method": "notifications/tools/list_changed",
-                    }));
-                }
+                Ok(s) => stream = s,
                 Err(e) => {
                     eprintln!("owldex: {e:#}");
                     std::process::exit(1);
@@ -123,6 +128,30 @@ pub fn run() -> Result<()> {
     Ok(())
 }
 
+/// `initialize` の結果。
+fn initialize(version: &str, offered: &Value) -> Value {
+    let mut result = json!({
+        "protocolVersion": version,
+        "capabilities": { "tools": {}, "resources": {} },
+        "serverInfo": { "name": "owldex", "version": env!("CARGO_PKG_VERSION") },
+    });
+    if let Some(instructions) = offered.get("instructions").and_then(Value::as_str)
+        && !instructions.is_empty()
+    {
+        result["instructions"] = json!(instructions);
+    }
+    result
+}
+
+/// 受け取ったリソースの並び。
+fn resources(offered: &Value) -> Vec<Value> {
+    offered
+        .get("resources")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default()
+}
+
 /// 1 つの要求に答える。知らせ（`id` のないもの）には答えない。
 fn handle(session: &Session, message: &Value) -> Option<Value> {
     let id = message.get("id")?.clone();
@@ -140,30 +169,52 @@ fn handle(session: &Session, message: &Value) -> Option<Value> {
             } else {
                 PROTOCOL_VERSIONS[0]
             };
-            let instructions = session
-                .post("/api/tools", json!({ "root": root }))
-                .ok()
-                .and_then(|v| {
-                    v.get("instructions")
-                        .and_then(Value::as_str)
-                        .map(str::to_string)
-                })
-                .unwrap_or_default();
-            let mut result = json!({
-                "protocolVersion": version,
-                "capabilities": { "tools": { "listChanged": true } },
-                "serverInfo": { "name": "owldex", "version": env!("CARGO_PKG_VERSION") },
-            });
-            if !instructions.is_empty() {
-                result["instructions"] = json!(instructions);
+            match session.offered() {
+                Ok(offered) => Ok(initialize(version, &offered)),
+                Err(e) => Err((-32603, format!("{e:#}"))),
             }
-            Ok(result)
         }
         "ping" => Ok(json!({})),
         "tools/list" => session
-            .post("/api/tools", json!({ "root": root }))
+            .offered()
             .map(|v| json!({ "tools": v.get("tools").cloned().unwrap_or(json!([])) }))
             .map_err(|e| (-32603, format!("{e:#}"))),
+        "resources/list" => session
+            .offered()
+            .map(|v| {
+                let list: Vec<Value> = resources(&v)
+                    .iter()
+                    .map(|r| {
+                        let mut r = r.clone();
+                        if let Some(o) = r.as_object_mut() {
+                            o.remove("text");
+                        }
+                        r
+                    })
+                    .collect();
+                json!({ "resources": list })
+            })
+            .map_err(|e| (-32603, format!("{e:#}"))),
+        "resources/templates/list" => Ok(json!({ "resourceTemplates": [] })),
+        "resources/read" => {
+            let uri = params.get("uri").and_then(Value::as_str).unwrap_or("");
+            session
+                .offered()
+                .map_err(|e| (-32603, format!("{e:#}")))
+                .and_then(|v| {
+                    resources(&v)
+                        .into_iter()
+                        .find(|r| r["uri"] == uri)
+                        .map(|r| {
+                            json!({ "contents": [{
+                                "uri": uri,
+                                "mimeType": r["mimeType"],
+                                "text": r["text"],
+                            }] })
+                        })
+                        .ok_or((-32002, format!("リソース `{uri}` はない")))
+                })
+        }
         "tools/call" => {
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
             let arguments = params.get("arguments").cloned().unwrap_or(json!({}));

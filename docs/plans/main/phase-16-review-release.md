@@ -14,7 +14,7 @@ Linux 向けの musl の静的なビルドは、`ring` のために musl 向け�
 
 決めること:
 
-- 実行ファイルと公式のプラグインの wasm をビルドして GitHub Releases に載せる手順と、起動スクリプトに版の番号とチェックサムを書き込む手順
+- 実行ファイルと公式のプラグインの wasm をビルドして GitHub Releases に載せる手順と、版の番号とチェックサムを書き込む手順。書き込む先は、起動スクリプト（`project/claude-code/bin/owldex` の `version=` と `sha256_<ターゲット>=`、`owldex.cmd` の `OWLDEX_VERSION` と `OWLDEX_SHA256`）、`project/claude-code/.claude-plugin/plugin.json` の `version`、`project/claude-code/.mcp.json` の `command` の版
 - 公開の前に CI で確かめること。Windows と macOS で動くこと、公式のプラグインが実際に GitHub Releases から取得できること
 
 ## 完了条件

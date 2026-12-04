@@ -8,9 +8,6 @@ use serde_json::{Value, json};
 use super::State;
 use crate::report;
 
-/// サーバーの指示文の長さの上限（文字の数）。Claude Code はこれより後ろを打ち切る。
-const INSTRUCTIONS_LIMIT: usize = 4096;
-
 /// 検索の `worktree:` で、メインの worktree を指す名前。
 pub const MAIN_NAME: &str = "main";
 
@@ -137,19 +134,14 @@ pub fn list(state: &State) -> Vec<Value> {
     tools
 }
 
-/// 有効なプラグインの AI 向けの指示をまとめた、サーバーの指示文。
+/// サーバーの指示文。本体と、有効なプラグインの要約とインデクス。
 pub fn instructions(state: &State) -> String {
-    let Some(host) = &state.host else {
-        return String::new();
-    };
-    let text = host
-        .manifests()
-        .filter_map(|m| m.instructions.as_deref())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n\n");
-    text.chars().take(INSTRUCTIONS_LIMIT).collect()
+    crate::guide::instructions(state.host.iter().flat_map(|h| h.manifests()))
+}
+
+/// リソースの一覧と中身。
+pub fn resources(state: &State) -> Vec<Value> {
+    crate::guide::resources(state.host.iter().flat_map(|h| h.manifests()))
 }
 
 /// 変わったファイル（worktree の名前と、直下からのパス）。

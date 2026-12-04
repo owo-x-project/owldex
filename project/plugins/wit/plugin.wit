@@ -227,6 +227,23 @@ interface manifest {
         custom-elements: list<string>,
     }
 
+    /// AI 向けの書き方。MCP のリソース `owldex://guide/<プラグインの名前>/<name>` として出す
+    record guide {
+        /// 何をするときに読むか（例: 作業計画を書く・直すとき）
+        when: string,
+        /// 小文字の英字と数字をハイフンでつないだ名前
+        name: string,
+        /// 中身
+        content: string,
+    }
+
+    /// AI 向けの案内。要約と、何をするときにどの書き方を読むかを、MCP サーバーの指示文に載せる。
+    /// 見出し、要約、インデクスを合わせて 300 文字を超えたら誤りにする
+    record instructions {
+        summary: string,
+        guides: list<guide>,
+    }
+
     record info {
         name: string,
         version: string,
@@ -241,8 +258,8 @@ interface manifest {
         export-formats: list<export-format>,
         commands: list<command>,
         ui: ui,
-        /// AI 向けの指示文
-        instructions: option<string>,
+        /// AI 向けの案内
+        instructions: option<instructions>,
     }
 
     /// 独自の部品の JS と CSS。/plugins/<プラグインの名前>/<path> で配る

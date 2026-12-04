@@ -55,7 +55,14 @@ impl manifest::Guest for Probe {
                 attached_file_view: true,
                 custom_elements: vec!["probe-view".to_string()],
             },
-            instructions: Some("probe の指示文".to_string()),
+            instructions: Some(manifest::Instructions {
+                summary: "probe の要約".to_string(),
+                guides: vec![manifest::Guide {
+                    when: "probe を試すとき".to_string(),
+                    name: "usage".to_string(),
+                    content: "probe の書き方".to_string(),
+                }],
+            }),
         }
     }
 

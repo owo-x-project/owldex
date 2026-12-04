@@ -275,9 +275,6 @@ impl Watcher {
             state.reload_plugins(&main);
         }
         drop(state);
-        if reload {
-            self.daemon.notify(Notice::Tools);
-        }
         self.daemon.notify(Notice::Changed {
             worktree: name.to_string(),
             paths: changed,

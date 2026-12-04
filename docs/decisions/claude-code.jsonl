@@ -11,3 +11,4 @@
 {"id": "guide-by-tool", "about": "claude-code/design.adoc", "rejected": "詳しい書き方を返すツールを MCP サーバーに足す", "reason": "Claude Code は MCP のリソースを読む道具を AI に用意するので、読むだけのものにツールを足さなくてよい"}
 {"id": "instructions-truncate-plugins", "about": "plugin-host/requirements.adoc#plugin-host.plugin-limit", "rejected": "指示文が 4,096 文字を超えたら、宣言の順で収まる分のプラグインだけを載せて知らせる", "reason": "載らなかったプラグインの案内が AI に届かないまま動くより、宣言の段階で止めるほうがよいとユーザーが選んだ"}
 {"id": "tools-list-changed", "about": "claude-code/requirements.adoc#claude-code.restart-on-plugin-change", "rejected": "docs/owldex.toml が変わったら、ツールの一覧を作り直して Claude Code に知らせる", "reason": "MCP にはつないだ後に指示文を差し替える知らせがなく、ツールだけ追従しても指示文とずれる"}
+{"id": "restart-after-first-place", "about": "claude-code/design.adoc", "rejected": "実行ファイルを MCP サーバー用の置き場に初めて置いたとき、Claude Code を起動し直すよう示す", "reason": "Claude Code は起動に失敗したプラグインの stdio の MCP サーバーを覚え、起動し直しても 15 分は接続を試さない"}

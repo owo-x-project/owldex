@@ -71,54 +71,149 @@ fn mv_はノードを移して参照を書き換え_見張りを待たずに索�
     mcp.close();
 }
 
+/// `resources/list` の URI の並び。
+fn resource_uris(mcp: &mut Mcp) -> Vec<String> {
+    mcp.request("resources/list", json!({}))["resources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["uri"].as_str().unwrap().to_string())
+        .collect()
+}
+
+fn read_resource(mcp: &mut Mcp, uri: &str) -> String {
+    let read = mcp.request("resources/read", json!({ "uri": uri }));
+    assert_eq!(read["contents"][0]["uri"], uri);
+    read["contents"][0]["text"].as_str().unwrap().to_string()
+}
+
+fn tool_names(mcp: &mut Mcp) -> Vec<String> {
+    mcp.request("tools/list", json!({}))["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap().to_string())
+        .collect()
+}
+
 // owldex-test: claude-code.mcp-instructions
+// owldex-test: claude-code.writing-rules
+// owldex-test: claude-code.no-ids-in-conversation
+#[test]
+fn 指示文に本体の要約とインデクスを載せ_正本の規約をリソースで渡す() {
+    let main = git_repo("daemon", "guide");
+    let (mut mcp, init) = Mcp::start(&main);
+    assert!(init["capabilities"].get("resources").is_some(), "{init}");
+    let instructions = init["instructions"].as_str().unwrap();
+    // 本体の分は 1,000 文字に収める。
+    assert!(
+        instructions.chars().count() <= 1000,
+        "{} 文字",
+        instructions.chars().count()
+    );
+    assert!(
+        instructions.contains("Edit と Write で書く"),
+        "{instructions}"
+    );
+    assert!(
+        instructions.contains("人向けでない識別子を使わない"),
+        "{instructions}"
+    );
+    assert!(
+        instructions.ends_with("\n- 正本を書く・直すとき: owldex://guide/conventions を読む"),
+        "{instructions}"
+    );
+
+    assert_eq!(resource_uris(&mut mcp), ["owldex://guide/conventions"]);
+    let conventions = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../docs/specs/conventions/index.adoc"),
+    )
+    .unwrap();
+    assert_eq!(
+        read_resource(&mut mcp, "owldex://guide/conventions"),
+        conventions
+    );
+    // ないリソースは誤りとして返す。
+    let reply = mcp.request_raw("resources/read", json!({ "uri": "owldex://guide/nothing" }));
+    assert!(reply.get("error").is_some(), "{reply}");
+    mcp.close();
+}
+
+// owldex-test: claude-code.mcp-instructions
+// owldex-test: claude-code.restart-on-plugin-change
 // owldex-test: plugin-host.subcommands
 // owldex-test: plugin-host.ai-instructions
 #[test]
-fn 有効なプラグインの指示文とコマンドを出し_宣言が変わると一覧が変わったことを知らせる() {
+fn 有効なプラグインの指示文とコマンドとリソースは_つないだときの宣言で決まり_つないでいる間は変わらない()
+ {
     let main = git_repo("daemon", "plugins");
     let (mut mcp, init) = Mcp::start(&main);
-    assert_eq!(init["capabilities"]["tools"]["listChanged"], true);
-    assert!(init.get("instructions").is_none(), "{init}");
-    let names = |mcp: &mut Mcp| -> Vec<String> {
-        mcp.request("tools/list", json!({}))["tools"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|t| t["name"].as_str().unwrap().to_string())
-            .collect()
-    };
-    assert_eq!(names(&mut mcp), ["check", "search", "refs", "export", "mv"]);
+    assert!(
+        init["capabilities"]["tools"].get("listChanged").is_none(),
+        "{init}"
+    );
+    let core_instructions = init["instructions"].as_str().unwrap().to_string();
+    assert_eq!(
+        tool_names(&mut mcp),
+        ["check", "search", "refs", "export", "mv"]
+    );
 
-    // プラグインを宣言すると、ツールの一覧が変わったことを知らせる。
+    // つないでいる間にプラグインを宣言しても、一覧は変わらず、変わったことも知らせない。
     std::fs::copy(common::probe_wasm(), main.join("probe.wasm")).unwrap();
     std::fs::write(
         main.join("docs/owldex.toml"),
         "[plugins.probe]\npath = \"probe.wasm\"\n",
     )
     .unwrap();
-    assert!(mcp.wait_notification("notifications/tools/list_changed", 30));
+    // 常駐プロセスが宣言を読み直し、プラグインのコマンドを呼べるようになるのを待つ。
+    assert!(common::wait_until(60, || !mcp
+        .call("probe_echo", json!({ "say": "hi" }))
+        .1));
     assert_eq!(
-        names(&mut mcp),
+        tool_names(&mut mcp),
+        ["check", "search", "refs", "export", "mv"]
+    );
+    assert_eq!(resource_uris(&mut mcp), ["owldex://guide/conventions"]);
+    assert!(
+        !mcp.notifications.iter().any(|n| n.contains("list_changed")),
+        "{:?}",
+        mcp.notifications
+    );
+
+    // 次につなぐ MCP サーバーには、プラグインのコマンド、指示文、書き方を渡す。
+    let (mut other, init) = Mcp::start(&main);
+    assert_eq!(
+        tool_names(&mut other),
         ["check", "search", "refs", "export", "mv", "probe_echo"]
     );
-    let out = mcp.text("probe_echo", json!({ "say": "hi" }));
+    assert_eq!(
+        init["instructions"].as_str().unwrap(),
+        format!(
+            "{core_instructions}\n\n[probe] probe の要約\n- probe を試すとき: owldex://guide/probe/usage を読む"
+        )
+    );
+    assert_eq!(
+        resource_uris(&mut other),
+        ["owldex://guide/conventions", "owldex://guide/probe/usage"]
+    );
+    assert_eq!(
+        read_resource(&mut other, "owldex://guide/probe/usage"),
+        "probe の書き方"
+    );
+    let out = other.text("probe_echo", json!({ "say": "hi" }));
     assert_eq!(out, r#"echo {"say":"hi"} 3"#);
-    let (out, is_error) = mcp.call("probe_echo", json!({ "say": "fail" }));
+    let (out, is_error) = other.call("probe_echo", json!({ "say": "fail" }));
     assert!(is_error);
     assert_eq!(out, "echo failed");
 
     // 書き出しは、既定の書き出し先に書く。
-    let out = mcp.text("export", json!({ "plugin": "probe", "format": "count" }));
+    let out = other.text("export", json!({ "plugin": "probe", "format": "count" }));
     assert_eq!(out, "wrote: .owldex/out/probe/count.txt");
     assert_eq!(
         std::fs::read_to_string(main.join(".owldex/out/probe/count.txt")).unwrap(),
         "3"
     );
-
-    // 次につなぐ MCP サーバーには、プラグインの指示文を渡す。
-    let (other, init) = Mcp::start(&main);
-    assert_eq!(init["instructions"], "probe の指示文");
     other.close();
     mcp.close();
 }

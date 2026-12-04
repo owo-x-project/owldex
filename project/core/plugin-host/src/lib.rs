@@ -21,8 +21,11 @@ use wasmtime::{
     component::{Component, HasSelf, Linker},
 };
 
-pub use declaration::{Declaration, Source, read_declarations};
-pub use manifest::{AttachedForm, CheckScope, Command, Manifest, Named, Page, Ui};
+pub use declaration::{Declaration, PLUGIN_LIMIT, Source, read_declarations};
+pub use manifest::{
+    AttachedForm, CheckScope, Command, Guide, INSTRUCTIONS_LIMIT, Instructions, Manifest, Named,
+    Page, Ui, guide_uri, index_line,
+};
 
 /// プラグインの表示を置く位置。
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -245,7 +248,11 @@ impl PluginHost {
         let info = guest
             .call_get(&mut store)
             .map_err(|e| Error::plugin(name, format!("`manifest` の `get` が失敗した: {e}")))?;
-        Ok(Manifest::from_wit(info, interfaces))
+        let manifest = Manifest::from_wit(info, interfaces);
+        if let Some(message) = manifest.instructions_error() {
+            return Err(Error::plugin(name, message));
+        }
+        Ok(manifest)
     }
 
     /// `root` の worktree について、`check` を実装したプラグインの検査を呼ぶ。

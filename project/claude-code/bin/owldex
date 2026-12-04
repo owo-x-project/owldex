@@ -1,0 +1,109 @@
+#!/bin/sh
+# owldex の起動スクリプト（sh）。Linux と macOS、Windows の Git Bash で動く。
+# 自分の版の実行ファイルを OS のキャッシュ用の場所に取得し、チェックサムを確かめてから起動する。
+# 版の番号とチェックサムは、リリースのときに書き込む。
+set -u
+
+version="0.1.0"
+base_url="https://github.com/owo-x-project/owldex/releases/download"
+sha256_x86_64_unknown_linux_musl=""
+sha256_aarch64_unknown_linux_musl=""
+sha256_x86_64_apple_darwin=""
+sha256_aarch64_apple_darwin=""
+sha256_x86_64_pc_windows_msvc=""
+
+die() {
+	echo "owldex: $*" >&2
+	exit 1
+}
+
+# ターゲットと置き場を決める。
+os=$(uname -s)
+arch=$(uname -m)
+name=owldex
+suffix=
+case "$os" in
+Linux)
+	case "$arch" in
+	x86_64 | amd64) target=x86_64-unknown-linux-musl sha256=$sha256_x86_64_unknown_linux_musl ;;
+	aarch64 | arm64) target=aarch64-unknown-linux-musl sha256=$sha256_aarch64_unknown_linux_musl ;;
+	*) die "この OS と CPU（$os $arch）には対応していない" ;;
+	esac
+	cache="${XDG_CACHE_HOME:-$HOME/.cache}/owldex"
+	;;
+Darwin)
+	case "$arch" in
+	x86_64) target=x86_64-apple-darwin sha256=$sha256_x86_64_apple_darwin ;;
+	arm64 | aarch64) target=aarch64-apple-darwin sha256=$sha256_aarch64_apple_darwin ;;
+	*) die "この OS と CPU（$os $arch）には対応していない" ;;
+	esac
+	cache="$HOME/Library/Caches/owldex"
+	;;
+MINGW* | MSYS* | CYGWIN*)
+	# Arm の Windows でも x64 のエミュレーションで動かす。
+	target=x86_64-pc-windows-msvc sha256=$sha256_x86_64_pc_windows_msvc
+	suffix=.exe
+	[ -n "${LOCALAPPDATA:-}" ] || die "LOCALAPPDATA が分からない"
+	cache="$(cygpath -u "$LOCALAPPDATA")/owldex"
+	;;
+*) die "この OS と CPU（$os $arch）には対応していない" ;;
+esac
+
+dir="$cache/$version"
+exe="$dir/$name$suffix"
+
+# 置いてあれば、使ったことを記して起動する。記せなくても起動する。
+if [ -f "$exe" ]; then
+	touch "$dir/last-used" 2>/dev/null || :
+	exec "$exe" "$@"
+fi
+
+mkdir -p "$dir" || die "$dir を作れない"
+touch "$dir/last-used" || die "$dir/last-used を作れない"
+
+# 版のディレクトリの中の一時ファイルに取得する。
+url="$base_url/v$version/owldex-$target$suffix"
+temp="$dir/.$name$suffix.$$.tmp"
+if command -v curl >/dev/null 2>&1; then
+	curl -fsSL -o "$temp" "$url"
+elif command -v wget >/dev/null 2>&1; then
+	wget -q -O "$temp" "$url"
+else
+	die "実行ファイルの取得に curl か wget が要る"
+fi || {
+	rm -f "$temp"
+	die "$url を取得できない"
+}
+
+# チェックサムを確かめる。
+if command -v sha256sum >/dev/null 2>&1; then
+	actual=$(sha256sum "$temp" | awk '{ print $1 }')
+elif command -v shasum >/dev/null 2>&1; then
+	actual=$(shasum -a 256 "$temp" | awk '{ print $1 }')
+else
+	rm -f "$temp"
+	die "チェックサムの計算に sha256sum か shasum が要る"
+fi
+if [ -z "$sha256" ] || [ "$actual" != "$sha256" ]; then
+	rm -f "$temp"
+	die "$url のチェックサムが合わない。取得したものは使わない"
+fi
+
+# 確かめ終えたファイルだけを置く。同時に動いた別のプロセスが先に置いていれば、それを使う。
+chmod +x "$temp"
+if ! mv -f "$temp" "$exe"; then
+	rm -f "$temp"
+	[ -f "$exe" ] || die "$exe を置けない"
+fi
+
+# 30 日より長く使われていないか、last-used のないほかの版を片付ける。消せないものは残す。
+for old in "$cache"/*/; do
+	old=${old%/}
+	[ -d "$old" ] || continue
+	[ "${old##*/}" = "$version" ] && continue
+	if [ ! -e "$old/last-used" ] || [ -n "$(find "$old/last-used" -mmin +43200 2>/dev/null)" ]; then
+		rm -rf "$old" 2>/dev/null || :
+	fi
+done
+
+exec "$exe" "$@"

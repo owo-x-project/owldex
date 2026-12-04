@@ -15,9 +15,11 @@ use owldex_plugin_host::PluginHost;
 use serde::Serialize;
 
 mod daemon;
+mod guide;
 mod http;
 mod instance;
 mod mcp;
+mod place;
 mod repo;
 mod report;
 mod ui;
@@ -80,7 +82,7 @@ enum Command {
 
 #[derive(Subcommand)]
 enum Hook {
-    /// 起動時に、宣言されたプラグインの取得とコンパイルを済ませる
+    /// 起動時に、実行ファイルを MCP サーバー用の置き場に置き、宣言されたプラグインの取得とコンパイルを済ませる
     SessionStart,
     /// AI が編集した直後に、編集されたファイルにかかる問題を返す
     PostEdit,
@@ -227,15 +229,13 @@ fn run() -> Result<ExitCode> {
 /// 編集されたファイルが worktree の `docs/` の配下なら検査し、問題を `additionalContext` で返す。
 /// 問題がなければ何も出さない。直さない。
 fn post_edit() -> Result<()> {
-    let mut input = String::new();
-    std::io::stdin().read_to_string(&mut input)?;
-    let Ok(json) = serde_json::from_str::<serde_json::Value>(&input) else {
+    let Some(json) = hook_input() else {
         return Ok(());
     };
     let Some(file) = json["tool_input"]["file_path"].as_str() else {
         return Ok(());
     };
-    let cwd = std::env::current_dir().context("今のディレクトリが分からない")?;
+    let cwd = hook_dir(&json)?;
     let file = lexical(&cwd.join(file));
     // シンボリックリンクをたどった形にそろえる。編集されたファイルの親はある。
     let (Some(dir), Some(name)) = (file.parent(), file.file_name()) else {
@@ -253,16 +253,24 @@ fn post_edit() -> Result<()> {
         return Ok(());
     };
     let rel = format!("docs/{}", slash(rel));
-    let context = match from_daemon(&root, &rel) {
-        Some(lines) => lines,
+    let (lines, index) = match from_daemon(&root, &rel) {
+        Some(found) => found,
         None => {
             let host = PluginHost::load(&root)?;
             let findings = findings_for(&root, &host, &[rel])?;
-            findings.iter().map(line).collect()
+            let index =
+                guide::index_for(findings.iter().map(|f| f.rule.as_str()), host.manifests());
+            (findings.iter().map(line).collect(), index)
         }
     };
-    if context.is_empty() {
+    if lines.is_empty() {
         return Ok(());
+    }
+    // 問題の後ろに、問題を出した本体かプラグインのどこで書き方を読めるかを添える。
+    let mut context = lines.join("\n");
+    if !index.is_empty() {
+        context.push_str("\n\n");
+        context.push_str(&index);
     }
     let mut out = std::io::stdout().lock();
     serde_json::to_writer(
@@ -270,7 +278,7 @@ fn post_edit() -> Result<()> {
         &serde_json::json!({
             "hookSpecificOutput": {
                 "hookEventName": "PostToolUse",
-                "additionalContext": context.join("\n"),
+                "additionalContext": context,
             }
         }),
     )?;
@@ -279,8 +287,9 @@ fn post_edit() -> Result<()> {
 }
 
 /// 常駐プロセスが動いていれば、編集されたファイル `rel` の検査を頼み、問題の行を返す。
+/// 問題の行と、問題を出した本体かプラグインのインデクスを返す。
 /// 動いていないか、頼めなければ `None`。常駐プロセスを起動はしない。
-fn from_daemon(root: &Path, rel: &str) -> Option<Vec<String>> {
+fn from_daemon(root: &Path, rel: &str) -> Option<(Vec<String>, String)> {
     let found = repo::locate(root).ok()?;
     let info = instance::running(&found.common)?;
     let reply = http::post_json(
@@ -291,12 +300,14 @@ fn from_daemon(root: &Path, rel: &str) -> Option<Vec<String>> {
     )
     .ok()?;
     let lines = reply.get("findings")?.as_array()?;
-    Some(
+    let index = reply.get("index")?.as_str()?.to_string();
+    Some((
         lines
             .iter()
             .filter_map(|l| l.as_str().map(str::to_string))
             .collect(),
-    )
+        index,
+    ))
 }
 
 /// 既定のブラウザで `url` を開く。
@@ -358,21 +369,74 @@ pub fn slash(path: &Path) -> String {
         .join("/")
 }
 
-/// 宣言されたプラグインの取得とコンパイルを済ませる。失敗してもセッションは止めず、
-/// `systemMessage` でユーザーに示す。
+/// フックの標準入力の JSON。読めなければ `None`。
+fn hook_input() -> Option<serde_json::Value> {
+    let mut input = String::new();
+    std::io::stdin().read_to_string(&mut input).ok()?;
+    serde_json::from_str(&input).ok()
+}
+
+/// フックの対象のディレクトリ。フックのコマンドは起動スクリプトのディレクトリで動くので、
+/// 入力の `cwd`、`CLAUDE_PROJECT_DIR`、今のディレクトリの順に使う。
+fn hook_dir(input: &serde_json::Value) -> Result<PathBuf> {
+    if let Some(cwd) = input["cwd"].as_str().filter(|c| !c.is_empty()) {
+        return Ok(PathBuf::from(cwd));
+    }
+    if let Some(dir) = std::env::var_os("CLAUDE_PROJECT_DIR").filter(|d| !d.is_empty()) {
+        return Ok(PathBuf::from(dir));
+    }
+    std::env::current_dir().context("今のディレクトリが分からない")
+}
+
+/// 実行ファイルを MCP サーバー用の置き場に置き、宣言されたプラグインの取得とコンパイルを済ませる。
+/// 新しく置いたときは、ユーザーと AI に、MCP サーバーにつなぎ直すよう示す。
+/// 失敗してもセッションは止めず、`systemMessage` でユーザーに示す。
 fn session_start() -> Result<()> {
-    let cwd = std::env::current_dir().context("今のディレクトリが分からない")?;
-    let root = find_root(&cwd).unwrap_or(cwd);
+    let input = hook_input().unwrap_or_default();
+    let mut messages = vec![];
+    let mut context = None;
+    if let Some(data) = std::env::var_os("CLAUDE_PLUGIN_DATA").filter(|d| !d.is_empty()) {
+        match place::for_mcp(Path::new(&data)) {
+            Ok(true) => {
+                messages.push(
+                    "owldex: MCP サーバーの実行ファイルを用意した。owldex の MCP サーバーにつながっていなければ、/mcp で owldex を選んで Reconnect する。Claude Code は失敗した MCP サーバーに 15 分は接続し直さないので、起動し直すだけではつながらない。"
+                        .to_string(),
+                );
+                context = Some(
+                    "owldex の MCP サーバーの実行ファイルを、このセッションの起動と同時に用意した。owldex のツールが使えなければ、/mcp で owldex を選んで Reconnect するよう、ユーザーに伝える。起動し直すだけでは 15 分はつながらない。",
+                );
+            }
+            Ok(false) => {}
+            Err(e) => messages.push(format!(
+                "owldex: MCP サーバーの実行ファイルを用意できない: {e:#}"
+            )),
+        }
+    }
+    let dir = hook_dir(&input)?;
+    let root = find_root(&dir).unwrap_or(dir);
     let errors = PluginHost::prepare(&root);
-    if errors.is_empty() {
+    if !errors.is_empty() {
+        let mut message = "owldex: プラグインを用意できない。".to_string();
+        for e in &errors {
+            message.push_str(&format!("\n- {e}"));
+        }
+        messages.push(message);
+    }
+    if messages.is_empty() && context.is_none() {
         return Ok(());
     }
-    let mut message = "owldex: プラグインを用意できない。".to_string();
-    for e in &errors {
-        message.push_str(&format!("\n- {e}"));
+    let mut output = serde_json::json!({});
+    if !messages.is_empty() {
+        output["systemMessage"] = serde_json::json!(messages.join("\n"));
+    }
+    if let Some(context) = context {
+        output["hookSpecificOutput"] = serde_json::json!({
+            "hookEventName": "SessionStart",
+            "additionalContext": context,
+        });
     }
     let mut out = std::io::stdout().lock();
-    serde_json::to_writer(&mut out, &serde_json::json!({ "systemMessage": message }))?;
+    serde_json::to_writer(&mut out, &output)?;
     writeln!(out)?;
     Ok(())
 }

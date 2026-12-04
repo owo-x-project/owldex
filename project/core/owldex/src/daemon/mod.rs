@@ -47,8 +47,6 @@ pub enum Notice {
         worktree: String,
         paths: Vec<String>,
     },
-    /// MCP のツールの一覧が変わった。
-    Tools,
     /// worktree が加わったか、消えた。
     Worktrees,
 }
@@ -281,7 +279,6 @@ fn notices(rx: broadcast::Receiver<Notice>) -> impl Stream<Item = Result<Event, 
             Notice::Changed { worktree, paths } => Event::default()
                 .event("changed")
                 .data(serde_json::json!({ "worktree": worktree, "paths": paths }).to_string()),
-            Notice::Tools => Event::default().event("tools").data("{}"),
             Notice::Worktrees => Event::default().event("worktrees").data("{}"),
         }))
     })
@@ -348,13 +345,14 @@ fn with_worktree<T>(
     Ok(f(&mut state, &name))
 }
 
-/// MCP のツールの一覧と指示文。
+/// MCP のツールの一覧、指示文、リソースの一覧と中身。
 async fn api_tools(AxState(daemon): AxState<Arc<Daemon>>, Json(req): Json<RootReq>) -> ApiResult {
     blocking(daemon, move |d| {
         with_worktree(d, &req.root, |state, _| {
             serde_json::json!({
                 "tools": tools::list(state),
                 "instructions": tools::instructions(state),
+                "resources": tools::resources(state),
             })
         })
     })
@@ -379,7 +377,7 @@ async fn api_call(AxState(daemon): AxState<Arc<Daemon>>, Json(req): Json<CallReq
 /// そのファイルと、それを参照するファイルの問題に、見る範囲にかかったプラグインの問題を加えて返す。
 async fn api_check(AxState(daemon): AxState<Arc<Daemon>>, Json(req): Json<CheckReq>) -> ApiResult {
     blocking(daemon, move |d| {
-        let (lines, name) = with_worktree(d, &req.root, |state, name| {
+        let (lines, index, name) = with_worktree(d, &req.root, |state, name| {
             let State {
                 host,
                 registry,
@@ -395,13 +393,17 @@ async fn api_check(AxState(daemon): AxState<Arc<Daemon>>, Json(req): Json<CheckR
             findings.sort();
             findings.dedup();
             let lines: Vec<String> = findings.iter().map(report::line).collect();
-            (lines, name.to_string())
+            let index = crate::guide::index_for(
+                findings.iter().map(|f| f.rule.as_str()),
+                host.iter().flat_map(|h| h.manifests()),
+            );
+            (lines, index, name.to_string())
         })?;
         d.notify(Notice::Changed {
             worktree: name,
             paths: vec![req.path],
         });
-        Ok(serde_json::json!({ "findings": lines }))
+        Ok(serde_json::json!({ "findings": lines, "index": index }))
     })
     .await
 }

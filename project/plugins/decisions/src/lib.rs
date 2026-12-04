@@ -19,7 +19,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 struct Decisions;
 
-const INSTRUCTIONS: &str = "\
+/// AI 向けの要約。
+const SUMMARY: &str =
+    "検討して採らなかった案を `docs/decisions/` に記録し、記録が指す正本を検査する。";
+
+/// 書き方 `writing` の中身。
+const WRITING: &str = "\
 検討して採らなかった案は、次の 2 つをどちらも満たすものだけを `docs/decisions/<正本の最上位のノードの名前>.jsonl` に 1 行 1 件で書く。ルートの文書についての記録は `index.jsonl` に書く。
 - 後から人や AI が、自然にまた同じ案を出しそうである
 - 採らなかった理由が、正本とコードを読んでも分からない。OS や外部の道具の制約、ライブラリの性質、測った結果や試した結果、ユーザーの好みなどに理由がある
@@ -51,7 +56,14 @@ impl manifest::Guest for Decisions {
                 attached_file_view: false,
                 custom_elements: vec![],
             },
-            instructions: Some(INSTRUCTIONS.to_string()),
+            instructions: Some(manifest::Instructions {
+                summary: SUMMARY.to_string(),
+                guides: vec![manifest::Guide {
+                    when: "採らなかった案を記録するとき".to_string(),
+                    name: "writing".to_string(),
+                    content: WRITING.to_string(),
+                }],
+            }),
         }
     }
 

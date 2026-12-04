@@ -16,6 +16,7 @@ docs/plans/main/phase-14-auto-ui.md を読み、UI の設計に沿って、常�
 - `axum` で UI のページと SSE を配り、HTML の外側を `maud` で作る。`tokio` を直接の依存にするなら、[コードの規約](../../specs/code/index.adoc)の crate の表に足す
 - URL の形と、worktree の名前の付け方を設計どおりにする
 - 上の帯（サイドバーの印、パンくずリスト、検索欄、差分の印）、左のサイドバー、本文、右のパネルを作り、開閉と幅の変更に動きを付ける
+- 検索欄に `?` だけを入力したときに、[検索の設計](../../specs/search/design.adoc)の条件の書き方と意味の一覧を出す
 - 要件の見出しに、設計、テスト、実装の数を印と一緒に出し、テストと実装のコードを右のパネルに開く
 - `idiomorph` と `highlight.js` を `project/core/owldex/ui/vendor/` に版を固定して置き、ライセンスの文面を添える
 - リンクの横取り、先読み、SSE を受けての取り直しを素の JavaScript で書く

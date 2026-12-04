@@ -10,6 +10,7 @@ docs/plans/main/phase-16-review-release.md を読み、何を決めるかをユ�
 
 リポジトリを公開して、GitHub Releases から実行ファイルと公式のプラグインを配る前に、出し方と確かめ方を決める。
 公開するまで GitHub Actions は使わない。
+Linux 向けの musl の静的なビルドは、`ring` のために musl 向けの C コンパイラ（`x86_64-unknown-linux-musl-gcc` など）を `CC_<ターゲット>` とリンカーに渡せばできることを、手元で確かめてある。
 
 決めること:
 

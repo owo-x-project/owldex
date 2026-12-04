@@ -4,6 +4,7 @@ mod common;
 
 use std::{path::Path, sync::Arc};
 
+use common::server::{Reply, Server};
 use owldex_model::Workspace;
 use owldex_plugin_host::{PluginFinding, PluginHost};
 
@@ -209,4 +210,166 @@ fn ほかの_worktree_もメインの_worktree_の宣言と置き場を使う() 
         .unwrap();
     let ws = Arc::new(Workspace::load(&linked).unwrap());
     assert_eq!(host.check(&linked, ws).unwrap(), vec![]);
+}
+
+/// plan の wasm を `server` の `/plan.wasm` で配り、`docs/owldex.toml` で `url` に宣言した一式。
+fn url_repo(server: &Server, path: &str) -> std::path::PathBuf {
+    server.route(
+        "/plan.wasm",
+        Reply::Body(std::fs::read(common::plan_wasm()).unwrap()),
+    );
+    let root = common::temp_repo("plans");
+    declare_url(&root, &server.url(path));
+    root
+}
+
+fn declare_url(root: &Path, url: &str) {
+    std::fs::write(
+        root.join("docs/owldex.toml"),
+        format!("[plugins.plan]\nurl = \"{url}\"\n"),
+    )
+    .unwrap();
+}
+
+fn store_files(root: &Path) -> Vec<String> {
+    let mut files: Vec<_> = std::fs::read_dir(root.join(".owldex/plugins"))
+        .map(|d| {
+            d.map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    files.sort();
+    files
+}
+
+// owldex-test: plugin-host.custom
+// owldex-test: plugin-host.storage
+#[test]
+fn url_で宣言したプラグインを取得して読み込み_取得元を記録する() {
+    let server = Server::start();
+    let root = url_repo(&server, "/plan.wasm");
+    let host = PluginHost::load(&root).unwrap();
+    assert_eq!(host.manifests().next().unwrap().name, "plan");
+    assert_eq!(server.hits("/plan.wasm"), 1);
+    assert_eq!(
+        std::fs::read(cache(&root, ".wasm")).unwrap(),
+        std::fs::read(common::plan_wasm()).unwrap()
+    );
+    let saved: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(cache(&root, ".manifest.json")).unwrap()).unwrap();
+    assert_eq!(
+        saved["source"],
+        serde_json::json!({ "url": server.url("/plan.wasm") })
+    );
+}
+
+// owldex-test: plugin-host.custom
+#[test]
+fn 取得済みなら通信せず_キャッシュが読めなくても置いた_wasm_からコンパイルし直す() {
+    let server = Server::start();
+    let root = url_repo(&server, "/plan.wasm");
+    PluginHost::load(&root).unwrap();
+    PluginHost::load(&root).unwrap();
+    assert_eq!(server.hits("/plan.wasm"), 1);
+
+    std::fs::write(cache(&root, ".cwasm"), b"broken").unwrap();
+    PluginHost::load(&root).unwrap();
+    assert_eq!(server.hits("/plan.wasm"), 1);
+    assert_ne!(std::fs::read(cache(&root, ".cwasm")).unwrap(), b"broken");
+}
+
+// owldex-test: plugin-host.custom
+#[test]
+fn 宣言の_url_が変わるか置いた_wasm_がなければ取得し直す() {
+    let server = Server::start();
+    let root = url_repo(&server, "/plan.wasm");
+    PluginHost::load(&root).unwrap();
+
+    server.route(
+        "/v2/plan.wasm",
+        Reply::Body(std::fs::read(common::plan_wasm()).unwrap()),
+    );
+    declare_url(&root, &server.url("/v2/plan.wasm"));
+    std::fs::write(cache(&root, ".cwasm"), b"stale").unwrap();
+    PluginHost::load(&root).unwrap();
+    assert_eq!(server.hits("/v2/plan.wasm"), 1);
+    assert_ne!(std::fs::read(cache(&root, ".cwasm")).unwrap(), b"stale");
+    let saved: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(cache(&root, ".manifest.json")).unwrap()).unwrap();
+    assert_eq!(saved["source"]["url"], server.url("/v2/plan.wasm"));
+
+    std::fs::remove_file(cache(&root, ".wasm")).unwrap();
+    PluginHost::load(&root).unwrap();
+    assert_eq!(server.hits("/v2/plan.wasm"), 2);
+    assert!(cache(&root, ".wasm").is_file());
+}
+
+// owldex-test: plugin-host.custom
+#[test]
+fn リダイレクトをたどって取得する() {
+    let server = Server::start();
+    server.route("/latest", Reply::Redirect("/plan.wasm".to_string()));
+    let root = url_repo(&server, "/latest");
+    let host = PluginHost::load(&root).unwrap();
+    assert_eq!(host.manifests().count(), 1);
+    assert_eq!(server.hits("/latest"), 1);
+    assert_eq!(server.hits("/plan.wasm"), 1);
+}
+
+// owldex-test: plugin-host.custom
+#[test]
+fn 取得できなければ名前と_url_と原因を入れた読み込みの誤りにし_ファイルを残さない() {
+    let server = Server::start();
+    server.route("/empty.wasm", Reply::Status(204));
+    let cases = [
+        (server.url("/missing.wasm"), "状態 404 が返った"),
+        (server.url("/empty.wasm"), "状態 204 が返った"),
+        (common::server::closed_url("/plan.wasm"), "接続できない"),
+    ];
+    for (url, cause) in cases {
+        let root = common::temp_repo("plans");
+        declare_url(&root, &url);
+        let e = PluginHost::load(&root).err().unwrap().to_string();
+        assert!(e.contains("プラグイン `plan`"), "{e}");
+        assert!(e.contains(&format!("`{url}` から取得できない")), "{e}");
+        assert!(e.contains(cause), "{e}");
+        assert_eq!(store_files(&root), Vec::<String>::new());
+    }
+    // やり直さない。
+    assert_eq!(server.hits("/missing.wasm"), 1);
+}
+
+// owldex-test: plugin-host.custom
+#[test]
+fn 先に用意するときは失敗したプラグインのほかも取得して誤りを集める() {
+    let server = Server::start();
+    let root = url_repo(&server, "/plan.wasm");
+    std::fs::write(
+        root.join("docs/owldex.toml"),
+        format!(
+            "[plugins.broken]\nurl = \"{}\"\n[plugins.plan]\nurl = \"{}\"\n",
+            server.url("/broken.wasm"),
+            server.url("/plan.wasm")
+        ),
+    )
+    .unwrap();
+    let errors: Vec<String> = PluginHost::prepare(&root)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].contains("プラグイン `broken`"), "{}", errors[0]);
+    assert_eq!(
+        store_files(&root),
+        vec!["plan.cwasm", "plan.manifest.json", "plan.wasm"]
+    );
+
+    // 用意したあとの読み込みは通信しない。
+    std::fs::write(
+        root.join("docs/owldex.toml"),
+        format!("[plugins.plan]\nurl = \"{}\"\n", server.url("/plan.wasm")),
+    )
+    .unwrap();
+    PluginHost::load(&root).unwrap();
+    assert_eq!(server.hits("/plan.wasm"), 1);
 }

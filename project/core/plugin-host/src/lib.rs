@@ -2,6 +2,7 @@
 
 mod cache;
 mod declaration;
+mod fetch;
 mod host;
 mod manifest;
 
@@ -111,19 +112,42 @@ impl PluginHost {
         Self::load_declared(&main, &declarations)
     }
 
-    /// 宣言を指定して読み込む。`main` はメインの worktree の直下。
-    pub fn load_declared(main: &Path, declarations: &[Declaration]) -> Result<Self, Error> {
+    /// `root` について、メインの worktree の `docs/owldex.toml` が宣言するプラグインの取得とコンパイルを済ませる。
+    /// 1 つが失敗しても残りを続け、誤りをすべて返す。起動時のフックが使う。
+    pub fn prepare(root: &Path) -> Vec<Error> {
+        let main = main_worktree(root);
+        let result = read_declarations(&main).and_then(|declarations| {
+            let this = Self::empty()?;
+            let store = cache::Store::new(&main);
+            let mut errors: Vec<Error> = declarations
+                .iter()
+                .filter_map(|decl| store.prepare(&this, decl).err())
+                .collect();
+            if let Err(e) = store.remove_undeclared(&declarations) {
+                errors.push(e);
+            }
+            Ok(errors)
+        });
+        result.unwrap_or_else(|e| vec![e])
+    }
+
+    fn empty() -> Result<Self, Error> {
         let engine = Engine::default();
         let mut linker = Linker::new(&engine);
         host::add_wasi_to_linker(&mut linker)
             .map_err(|e| Error::plugin("(本体)", format!("WASI を結べない: {e}")))?;
         bindings::Plugin::add_to_linker::<_, HasSelf<host::State>>(&mut linker, |s| s)
             .map_err(|e| Error::plugin("(本体)", format!("host を結べない: {e}")))?;
-        let mut this = Self {
+        Ok(Self {
             engine,
             linker,
             plugins: vec![],
-        };
+        })
+    }
+
+    /// 宣言を指定して読み込む。`main` はメインの worktree の直下。
+    pub fn load_declared(main: &Path, declarations: &[Declaration]) -> Result<Self, Error> {
+        let mut this = Self::empty()?;
         let store = cache::Store::new(main);
         for decl in declarations {
             let (manifest, component) = store.prepare(&this, decl)?;

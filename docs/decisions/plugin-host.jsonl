@@ -43,3 +43,7 @@
 {"id": "official-fetch-after-release", "about": "plugin-host/requirements.adoc#plugin-host.official-fetch", "rejected": "公式のプラグインの取得をリポジトリを公開するときまで作らない", "reason": "URL を組み立てるだけで、残りは URL の取得と同じ。実際に取れるかは公開の前の CI で確かめれば足りる"}
 {"id": "fetch-base-url-env", "about": "plugin-host/design.adoc", "rejected": "テストのために公式のプラグインの取得元を環境変数で差し替えられるようにする", "reason": "テストのためだけの余計な仕組みになる"}
 {"id": "fetch-on-load-only", "about": "plugin-host/design.adoc", "rejected": "プラグインを読み込むときだけ取得する", "reason": "取得していないとき、サンドボックスの中の owldex が通信できずに失敗することがある"}
+{"id": "fetch-native-tls", "about": "plugin-host/design.adoc", "rejected": "取得の TLS に ureq の native-tls（Linux では OpenSSL）を使う", "reason": "musl の静的なビルドで OpenSSL をリンクする手間が増える。rustls と rustls-platform-verifier で OS の証明書ストアを使える"}
+{"id": "fetch-bundled-roots", "about": "plugin-host/design.adoc", "rejected": "証明書を ureq の既定の、同梱した webpki-roots で確かめる", "reason": "社内のプロキシなどが OS に足した証明書を使えない"}
+{"id": "fetch-stream-to-file", "about": "plugin-host/design.adoc", "rejected": "取得した中身を一時ファイルに少しずつ書いてから置き換える", "reason": "wasm はメモリに読み切れる大きさで、読み切ってから書けば途中のファイルを残す扱いが要らない"}
+{"id": "hook-stop-on-first-error", "about": "plugin-host/design.adoc", "rejected": "起動時のフックで、最初に失敗したプラグインで取得をやめる", "reason": "ほかのプラグインを取得しておけば、サンドボックスの中で使える"}

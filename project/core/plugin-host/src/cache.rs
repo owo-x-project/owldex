@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use wasmtime::component::Component;
 
-use crate::{Declaration, Error, Manifest, PluginHost, Source};
+use crate::{Declaration, Error, Manifest, PluginHost, Source, fetch};
 
 const OWLDEX_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -14,6 +14,9 @@ const OWLDEX_VERSION: &str = env!("CARGO_PKG_VERSION");
 struct Saved {
     /// コンパイルした owldex の版。変わったらコンパイルし直す
     owldex: String,
+    /// 取得元。宣言と違えば、取得し直してコンパイルし直す。記録のない古いものは違うものとして扱う
+    #[serde(default)]
+    source: Option<Source>,
     manifest: Manifest,
 }
 
@@ -35,35 +38,36 @@ impl Store {
     }
 
     /// 宣言されたプラグインを、キャッシュが使えればそこから、使えなければコンパイルして読み込む。
+    /// 公式と URL のプラグインは、記録した取得元が宣言と合い、置いた wasm があれば通信しない。
     pub fn prepare(
         &self,
         host: &PluginHost,
         decl: &Declaration,
     ) -> Result<(Manifest, Component), Error> {
         let name = decl.name.as_str();
+        let saved = self.saved(name);
+        let recorded = saved
+            .as_ref()
+            .is_some_and(|s| s.source.as_ref() == Some(&decl.source));
+        let stored = || std::fs::read(self.file(name, ".wasm")).ok();
         let bytes = match &decl.source {
             Source::Path(p) => {
                 let path = self.main.join(p);
                 std::fs::read(&path).map_err(|e| Error::io(&path, e))?
             }
-            Source::Official(v) => {
-                return Err(Error::plugin(
-                    name,
-                    format!(
-                        "公式のプラグインの取得（版 `{v}`）はまだできない。`path` でビルドした wasm を指す"
-                    ),
-                ));
-            }
-            Source::Url(u) => {
-                return Err(Error::plugin(
-                    name,
-                    format!(
-                        "URL からの取得（`{u}`）はまだできない。`path` でリポジトリの中の wasm を指す"
-                    ),
-                ));
-            }
+            Source::Official(v) => match stored().filter(|_| recorded) {
+                Some(bytes) => bytes,
+                None => download(name, &fetch::official_url(name, v))?,
+            },
+            Source::Url(u) => match stored().filter(|_| recorded) {
+                Some(bytes) => bytes,
+                None => download(name, u)?,
+            },
         };
-        if let Some(cached) = self.cached(host, name, &bytes) {
+        if recorded
+            && let Some(saved) = saved
+            && let Some(cached) = self.cached(host, name, saved, &bytes)
+        {
             return Ok(cached);
         }
 
@@ -81,20 +85,31 @@ impl Store {
             .map_err(|e| Error::plugin(name, format!("コンパイル済みの形にできない: {e}")))?;
         let saved = serde_json::to_vec_pretty(&Saved {
             owldex: OWLDEX_VERSION.to_string(),
+            source: Some(decl.source.clone()),
             manifest: manifest.clone(),
         })
         .map_err(|e| Error::plugin(name, e))?;
         std::fs::create_dir_all(&self.dir).map_err(|e| Error::io(&self.dir, e))?;
+        // 記録を先に消し、最後に書く。途中で止まっても、古い記録が新しい wasm と組にならない。
+        remove(&self.file(name, ".manifest.json"))?;
         write(&self.file(name, ".wasm"), &bytes)?;
         write(&self.file(name, ".cwasm"), &compiled)?;
         write(&self.file(name, ".manifest.json"), &saved)?;
         Ok((manifest, component))
     }
 
-    /// 置いてある wasm が宣言の先と同じで、同じ版の owldex がコンパイルしたものなら、それを読む。
-    fn cached(&self, host: &PluginHost, name: &str, bytes: &[u8]) -> Option<(Manifest, Component)> {
-        let saved: Saved =
-            serde_json::from_slice(&std::fs::read(self.file(name, ".manifest.json")).ok()?).ok()?;
+    fn saved(&self, name: &str) -> Option<Saved> {
+        serde_json::from_slice(&std::fs::read(self.file(name, ".manifest.json")).ok()?).ok()
+    }
+
+    /// 置いてある wasm が `bytes` と同じで、同じ版の owldex がコンパイルしたものなら、それを読む。
+    fn cached(
+        &self,
+        host: &PluginHost,
+        name: &str,
+        saved: Saved,
+        bytes: &[u8],
+    ) -> Option<(Manifest, Component)> {
         if saved.owldex != OWLDEX_VERSION || saved.manifest.name != name {
             return None;
         }
@@ -141,4 +156,17 @@ fn write(path: &Path, data: &[u8]) -> Result<(), Error> {
     let tmp = path.with_extension(format!("tmp{}", std::process::id()));
     std::fs::write(&tmp, data).map_err(|e| Error::io(&tmp, e))?;
     std::fs::rename(&tmp, path).map_err(|e| Error::io(path, e))
+}
+
+fn remove(path: &Path) -> Result<(), Error> {
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(Error::io(path, e)),
+        _ => Ok(()),
+    }
+}
+
+/// 取得し、誤りにプラグインの名前、URL、原因を入れる。取得はメモリに読み切るので、途中のファイルを残さない。
+fn download(name: &str, url: &str) -> Result<Vec<u8>, Error> {
+    fetch::fetch(url, fetch::TIMEOUT)
+        .map_err(|cause| Error::plugin(name, format!("`{url}` から取得できない: {cause}")))
 }

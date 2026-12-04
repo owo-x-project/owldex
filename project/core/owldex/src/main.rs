@@ -32,6 +32,18 @@ enum Command {
         #[arg(long)]
         fix: bool,
     },
+    /// Claude Code のフックから呼ぶ
+    #[command(hide = true)]
+    Hook {
+        #[command(subcommand)]
+        hook: Hook,
+    },
+}
+
+#[derive(Subcommand)]
+enum Hook {
+    /// 起動時に、宣言されたプラグインの取得とコンパイルを済ませる
+    SessionStart,
 }
 
 #[derive(Serialize)]
@@ -105,7 +117,35 @@ fn run() -> Result<ExitCode> {
                 ExitCode::SUCCESS
             })
         }
+        Command::Hook {
+            hook: Hook::SessionStart,
+        } => {
+            // フックはセッションを止めない。
+            if let Err(e) = session_start() {
+                eprintln!("owldex: {e:#}");
+            }
+            Ok(ExitCode::SUCCESS)
+        }
     }
+}
+
+/// 宣言されたプラグインの取得とコンパイルを済ませる。失敗してもセッションは止めず、
+/// `systemMessage` でユーザーに示す。
+fn session_start() -> Result<()> {
+    let cwd = std::env::current_dir().context("今のディレクトリが分からない")?;
+    let root = find_root(&cwd).unwrap_or(cwd);
+    let errors = PluginHost::prepare(&root);
+    if errors.is_empty() {
+        return Ok(());
+    }
+    let mut message = "owldex: プラグインを用意できない。".to_string();
+    for e in &errors {
+        message.push_str(&format!("\n- {e}"));
+    }
+    let mut out = std::io::stdout().lock();
+    serde_json::to_writer(&mut out, &serde_json::json!({ "systemMessage": message }))?;
+    writeln!(out)?;
+    Ok(())
 }
 
 /// 有効なプラグインの `manifest` から、本体の検査に渡す宣言を作る。

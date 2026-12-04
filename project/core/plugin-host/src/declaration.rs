@@ -2,12 +2,16 @@
 
 use std::path::Path;
 
+use serde::{Deserialize, Serialize};
+
 use crate::Error;
 
-/// プラグインの取得元。
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// プラグインの取得元。置き場の記録には `{"version": ...}` のように宣言と同じ欄の名前で書く。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Source {
     /// 公式のプラグインの版
+    #[serde(rename = "version")]
     Official(String),
     Url(String),
     /// リポジトリの直下からの相対パス

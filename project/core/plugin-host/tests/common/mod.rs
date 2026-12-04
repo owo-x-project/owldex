@@ -9,6 +9,8 @@ use std::{
     },
 };
 
+pub mod server;
+
 use owldex_plugin_host::{Declaration, PluginHost, Source};
 
 fn core_dir() -> PathBuf {

@@ -4,3 +4,4 @@
 {"id": "mcp-exe-launcher", "about": "claude-code/design.adoc", "rejected": "Windows 用の小さな起動用の .exe をプラグインの bin/ に入れ、MCP サーバーの宣言から起動する", "reason": "プラグインに起動スクリプトだけを入れる形が崩れ、全員の手元に Windows 用の実行ファイルが置かれる"}
 {"id": "mcp-http-daemon", "about": "claude-code/design.adoc", "rejected": "常駐プロセスが HTTP の MCP サーバーを出し、宣言の url でつなぐ", "reason": "ポートがリポジトリごとに変わり、宣言の url に入れる手段がない"}
 {"id": "session-by-hooks", "about": "claude-code/requirements.adoc#claude-code.mcp-session", "rejected": "起動時と終了時のフックでセッションを登録し、届かなかった分を期限で片付ける", "reason": "終わりのフックが届かないことがあり、期限切れの仕組みが別に要る"}
+{"id": "mcp-websocket", "about": "claude-code/design.adoc", "rejected": "MCP サーバーと常駐プロセスを WebSocket でつなぐ", "reason": "開いたままの SSE を閉じると、常駐プロセスは書き込みを待たずに 10 ms ほどで気付いた。WebSocket では MCP サーバーの側にクライアントの crate が要る"}

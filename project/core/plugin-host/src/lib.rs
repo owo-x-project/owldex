@@ -35,6 +35,8 @@ pub(crate) mod bindings {
             world plugin {
                 include owldex:plugin/base@0.1.0;
                 export owldex:plugin/check@0.1.0;
+                export owldex:plugin/exporter@0.1.0;
+                export owldex:plugin/command@0.1.0;
             }
         ",
         world: "owldex:host/plugin",
@@ -45,7 +47,9 @@ pub(crate) mod bindings {
     });
 }
 
-use bindings::exports::owldex::plugin::check as wit_check;
+use bindings::exports::owldex::plugin::{
+    check as wit_check, command as wit_command, exporter as wit_exporter,
+};
 
 /// 本体が受け付ける WIT のパッケージの版。
 pub const WIT_VERSION: &str = "0.1.0";
@@ -226,14 +230,25 @@ impl PluginHost {
         if !self.manifests().any(|m| m.implements("check")) {
             return Ok(vec![]);
         }
-        let files = code_refs::tracked_files(root).map_err(|e| match e {
-            owldex_model::Error::Io { path, source } => Error::Io { path, source },
-        })?;
-        let macros = self
-            .manifests()
-            .flat_map(|m| m.block_macros.iter().cloned())
-            .collect();
-        let ctx = host::Context::new(root.to_path_buf(), files, ws, code, macros);
+        let files = tracked(root)?;
+        Ok(self
+            .check_each(root, files, ws, code, changed)?
+            .into_iter()
+            .flat_map(|(_, f)| f)
+            .collect())
+    }
+
+    /// `check_changed` と同じだが、git が無視していないファイルの一覧 `files` を受け取り、
+    /// 呼んだプラグインごとに、その名前と問題を返す。呼ばなかったプラグインは含めない。
+    pub fn check_each(
+        &self,
+        root: &Path,
+        files: BTreeSet<String>,
+        ws: Arc<Workspace>,
+        code: Arc<CodeRefs>,
+        changed: Option<&[String]>,
+    ) -> Result<Vec<(String, Vec<PluginFinding>)>, Error> {
+        let ctx = self.context(root, files, ws, code);
         let mut out = vec![];
         for plugin in &self.plugins {
             let name = plugin.manifest.name.as_str();
@@ -247,11 +262,7 @@ impl PluginHost {
             if changed_files.is_empty() {
                 continue;
             }
-            let mut store = Store::new(&self.engine, host::State::new(ctx.clone()));
-            let pre = self
-                .linker
-                .instantiate_pre(&plugin.component)
-                .map_err(|e| Error::plugin(name, format!("読み込めない: {e}")))?;
+            let (mut store, pre) = self.instance_pre(plugin, &ctx)?;
             let indices = wit_check::GuestIndices::new(&pre)
                 .map_err(|e| Error::plugin(name, format!("`check` を実装していない: {e}")))?;
             let instance = pre
@@ -265,17 +276,164 @@ impl PluginHost {
                 .map_err(|e| Error::plugin(name, format!("検査が止まった: {e}")))?;
             let findings =
                 result.map_err(|m| Error::plugin(name, format!("検査を続けられない: {m}")))?;
-            out.extend(findings.into_iter().map(|f| PluginFinding {
-                path: f.path,
-                line: (f.span.start.line as usize).max(1),
-                column: (f.span.start.column as usize).max(1),
-                error: matches!(f.severity, wit_check::Severity::Error),
-                rule: format!("{name}/{}", f.rule),
-                message: f.message,
-            }));
+            let findings = findings
+                .into_iter()
+                .map(|f| PluginFinding {
+                    path: f.path,
+                    line: (f.span.start.line as usize).max(1),
+                    column: (f.span.start.column as usize).max(1),
+                    error: matches!(f.severity, wit_check::Severity::Error),
+                    rule: format!("{name}/{}", f.rule),
+                    message: f.message,
+                })
+                .collect();
+            out.push((name.to_string(), findings));
         }
         Ok(out)
     }
+
+    /// プラグイン `plugin` の書き出しを呼び、書き出し先からの相対パスと中身の組を返す。
+    /// `format` を指定しなければ、プラグインの先頭の形式とする。ファイルは書かない。
+    pub fn export(
+        &self,
+        root: &Path,
+        files: BTreeSet<String>,
+        ws: Arc<Workspace>,
+        code: Arc<CodeRefs>,
+        plugin: &str,
+        format: Option<&str>,
+    ) -> Result<Vec<(String, Vec<u8>)>, Error> {
+        let p = self.plugin(plugin)?;
+        if !p.manifest.implements("exporter") {
+            return Err(Error::plugin(plugin, "書き出しを持たない"));
+        }
+        let formats: Vec<&str> = p
+            .manifest
+            .export_formats
+            .iter()
+            .map(|f| f.name.as_str())
+            .collect();
+        let format = match format {
+            Some(f) if formats.contains(&f) => f,
+            Some(f) => {
+                return Err(Error::plugin(
+                    plugin,
+                    format!(
+                        "書き出しの形式 `{f}` を持たない。持つのは {}",
+                        list(&formats)
+                    ),
+                ));
+            }
+            None => formats
+                .first()
+                .copied()
+                .ok_or_else(|| Error::plugin(plugin, "書き出しの形式を申告していない"))?,
+        };
+        let ctx = self.context(root, files, ws, code);
+        let (mut store, pre) = self.instance_pre(p, &ctx)?;
+        let indices = wit_exporter::GuestIndices::new(&pre)
+            .map_err(|e| Error::plugin(plugin, format!("`exporter` を実装していない: {e}")))?;
+        let instance = pre
+            .instantiate(&mut store)
+            .map_err(|e| Error::plugin(plugin, format!("起動できない: {e}")))?;
+        let guest = indices
+            .load(&mut store, &instance)
+            .map_err(|e| Error::plugin(plugin, e))?;
+        let result = guest
+            .call_build(&mut store, format)
+            .map_err(|e| Error::plugin(plugin, format!("書き出しが止まった: {e}")))?
+            .map_err(|m| Error::plugin(plugin, format!("書き出せない: {m}")))?;
+        Ok(result.into_iter().map(|f| (f.path, f.data)).collect())
+    }
+
+    /// プラグイン `plugin` のコマンド `command` を、引数の JSON `input` で呼び、結果の文字列を返す。
+    #[allow(clippy::too_many_arguments)]
+    pub fn run_command(
+        &self,
+        root: &Path,
+        files: BTreeSet<String>,
+        ws: Arc<Workspace>,
+        code: Arc<CodeRefs>,
+        plugin: &str,
+        command: &str,
+        input: &str,
+    ) -> Result<Result<String, String>, Error> {
+        let p = self.plugin(plugin)?;
+        if !p.manifest.commands.iter().any(|c| c.name == command) {
+            return Err(Error::plugin(
+                plugin,
+                format!("コマンド `{command}` を持たない"),
+            ));
+        }
+        let ctx = self.context(root, files, ws, code);
+        let (mut store, pre) = self.instance_pre(p, &ctx)?;
+        let indices = wit_command::GuestIndices::new(&pre)
+            .map_err(|e| Error::plugin(plugin, format!("`command` を実装していない: {e}")))?;
+        let instance = pre
+            .instantiate(&mut store)
+            .map_err(|e| Error::plugin(plugin, format!("起動できない: {e}")))?;
+        let guest = indices
+            .load(&mut store, &instance)
+            .map_err(|e| Error::plugin(plugin, e))?;
+        guest
+            .call_run(&mut store, command, input)
+            .map_err(|e| Error::plugin(plugin, format!("コマンドが止まった: {e}")))
+    }
+
+    fn plugin(&self, name: &str) -> Result<&Plugin, Error> {
+        self.plugins
+            .iter()
+            .find(|p| p.manifest.name == name)
+            .ok_or_else(|| Error::plugin(name, "有効なプラグインにない"))
+    }
+
+    fn context(
+        &self,
+        root: &Path,
+        files: BTreeSet<String>,
+        ws: Arc<Workspace>,
+        code: Arc<CodeRefs>,
+    ) -> Arc<host::Context> {
+        let macros = self
+            .manifests()
+            .flat_map(|m| m.block_macros.iter().cloned())
+            .collect();
+        host::Context::new(root.to_path_buf(), files, ws, code, macros)
+    }
+
+    fn instance_pre(
+        &self,
+        plugin: &Plugin,
+        ctx: &Arc<host::Context>,
+    ) -> Result<
+        (
+            Store<host::State>,
+            wasmtime::component::InstancePre<host::State>,
+        ),
+        Error,
+    > {
+        let store = Store::new(&self.engine, host::State::new(ctx.clone()));
+        let pre = self
+            .linker
+            .instantiate_pre(&plugin.component)
+            .map_err(|e| Error::plugin(&plugin.manifest.name, format!("読み込めない: {e}")))?;
+        Ok((store, pre))
+    }
+}
+
+/// git が無視していないファイル。
+fn tracked(root: &Path) -> Result<BTreeSet<String>, Error> {
+    code_refs::tracked_files(root).map_err(|e| match e {
+        owldex_model::Error::Io { path, source } => Error::Io { path, source },
+    })
+}
+
+fn list(items: &[&str]) -> String {
+    items
+        .iter()
+        .map(|i| format!("`{i}`"))
+        .collect::<Vec<_>>()
+        .join("、")
 }
 
 /// コンポーネントが実装する任意のインターフェースを調べ、WIT の版を確かめる。

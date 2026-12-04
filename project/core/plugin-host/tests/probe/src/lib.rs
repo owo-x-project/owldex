@@ -8,7 +8,7 @@ mod bindings {
     });
 }
 
-use bindings::exports::owldex::plugin::{check, manifest};
+use bindings::exports::owldex::plugin::{check, command, exporter, manifest};
 use bindings::owldex::plugin::{host, types};
 
 struct Probe;
@@ -30,15 +30,29 @@ impl manifest::Guest for Probe {
                 | manifest::CheckScope::TEST_CODE,
             rules: vec![],
             block_macros: vec!["api-index".to_string()],
-            export_formats: vec![],
-            commands: vec![],
+            export_formats: vec![
+                manifest::ExportFormat {
+                    name: "list".to_string(),
+                    description: "文書のパスの一覧".to_string(),
+                },
+                manifest::ExportFormat {
+                    name: "count".to_string(),
+                    description: "文書の数".to_string(),
+                },
+            ],
+            commands: vec![manifest::Command {
+                name: "echo".to_string(),
+                description: "引数の JSON と文書の数を返す".to_string(),
+                input_schema: r#"{"type":"object","properties":{"say":{"type":"string"}}}"#
+                    .to_string(),
+            }],
             ui: manifest::Ui {
                 beside_document: false,
                 pages: vec![],
                 attached_file_view: false,
                 custom_elements: vec![],
             },
-            instructions: None,
+            instructions: Some("probe の指示文".to_string()),
         }
     }
 
@@ -233,4 +247,27 @@ impl check::Guest for Probe {
 mod export {
     use super::Probe;
     crate::bindings::export!(Probe with_types_in crate::bindings);
+}
+
+impl exporter::Guest for Probe {
+    fn build(format: String) -> Result<Vec<exporter::OutputFile>, String> {
+        let paths: Vec<String> = host::documents().iter().map(|d| d.path()).collect();
+        let data = match format.as_str() {
+            "list" => paths.join("\n"),
+            _ => paths.len().to_string(),
+        };
+        Ok(vec![exporter::OutputFile {
+            path: format!("{format}.txt"),
+            data: data.into_bytes(),
+        }])
+    }
+}
+
+impl command::Guest for Probe {
+    fn run(name: String, input: String) -> Result<String, String> {
+        if input.contains("fail") {
+            return Err(format!("{name} failed"));
+        }
+        Ok(format!("{name} {input} {}", host::documents().len()))
+    }
 }

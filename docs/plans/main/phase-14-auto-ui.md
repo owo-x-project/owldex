@@ -13,7 +13,7 @@ docs/plans/main/phase-14-auto-ui.md を読み、UI の設計に沿って、常�
 
 ## 作業
 
-- `axum` で UI のページと SSE を配り、HTML の外側を `maud` で作る。`tokio` を直接の依存にするなら、[コードの規約](../../specs/code/index.adoc)の crate の表に足す
+- 常駐プロセスの `axum` の待ち受けにある `/` の仮のページを UI のページに置き換え、HTML の外側を `maud` で作る。SSE の `/events` は常駐プロセスのフェーズで作ったもので、`changed`、`tools`、`worktrees` を知らせる
 - URL の形と、worktree の名前の付け方を設計どおりにする
 - 上の帯（サイドバーの印、パンくずリスト、検索欄、差分の印）、左のサイドバー、本文、右のパネルを作り、開閉と幅の変更に動きを付ける
 - 検索欄に `?` だけを入力したときに、[検索の設計](../../specs/search/design.adoc)の条件の書き方と意味の一覧を出す

@@ -146,6 +146,9 @@ Rust は `profile = "minimal"` とし、`rustfmt` と `clippy` を加え、プ�
 |UI の配信と SSE
 |`axum`
 
+|常駐プロセスの非同期の実行と、SSE の流れ
+|`tokio`、`tokio-stream`
+
 |ファイルの変更の見張り
 |`notify`、`notify-debouncer-mini`
 

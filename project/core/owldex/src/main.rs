@@ -9,10 +9,19 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
-use owldex_check::{AttachedForm, Finding, Registry, Severity};
+use owldex_check::{Finding, Severity};
 use owldex_model::{Workspace, code_refs::CodeRefs};
 use owldex_plugin_host::PluginHost;
 use serde::Serialize;
+
+mod daemon;
+mod http;
+mod instance;
+mod mcp;
+mod repo;
+mod report;
+
+use report::{findings_for, line, plugin_finding, registry};
 
 #[derive(Parser)]
 #[command(name = "owldex", version, about = "正本を管理する")]
@@ -38,6 +47,27 @@ enum Command {
         from: PathBuf,
         /// 移す先
         to: PathBuf,
+    },
+    /// プラグインの書き出しを書き出し先に書く
+    Export {
+        /// プラグインの名前
+        plugin: String,
+        /// 書き出しの形式。省略するとプラグインの既定の形式
+        format: Option<String>,
+        /// 書き出し先のディレクトリ。省略すると `.owldex/out/<プラグインの名前>/`
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+    /// 常駐プロセスが動いていなければ起動し、UI を既定のブラウザで開く
+    Webui,
+    /// Claude Code から MCP サーバーとして起動する
+    #[command(hide = true)]
+    Mcp,
+    /// 常駐プロセス。`owldex mcp` と `owldex webui` が起動する
+    #[command(hide = true)]
+    Daemon {
+        /// 受け持つリポジトリの worktree の直下
+        root: PathBuf,
     },
     /// Claude Code のフックから呼ぶ
     #[command(hide = true)]
@@ -141,6 +171,44 @@ fn run() -> Result<ExitCode> {
                 ExitCode::SUCCESS
             })
         }
+        Command::Export {
+            plugin,
+            format,
+            out,
+        } => {
+            let cwd = std::env::current_dir().context("今のディレクトリが分からない")?;
+            let root = find_root(&cwd)?;
+            let host = PluginHost::load(&root)?;
+            let files = owldex_model::code_refs::tracked_files(&root)?;
+            let code = Arc::new(CodeRefs::scan(&root)?);
+            let ws = Arc::new(Workspace::load(&root)?);
+            let produced = host.export(&root, files, ws, code, &plugin, format.as_deref())?;
+            let out = out.map(|o| lexical(&cwd.join(o)));
+            let written = report::write_export(&root, &plugin, out.as_deref(), produced)?;
+            let mut stdout = std::io::stdout().lock();
+            for path in written {
+                let shown = path.strip_prefix(&root).unwrap_or(&path);
+                writeln!(stdout, "wrote: {}", slash(shown))?;
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Webui => {
+            let cwd = std::env::current_dir().context("今のディレクトリが分からない")?;
+            let found = repo::locate(&cwd)?;
+            let info = instance::ensure_running(&found.toplevel, &found.common)?;
+            let url = format!("http://127.0.0.1:{}/", info.port);
+            open_browser(&url)?;
+            println!("{url}");
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Mcp => {
+            mcp::run()?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Daemon { root } => {
+            daemon::run(&root)?;
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Hook { hook } => {
             // フックはセッションを止めない。
             let result = match hook {
@@ -152,39 +220,6 @@ fn run() -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
-    }
-}
-
-/// `changed`（リポジトリの直下からのパス）のファイルと、それを参照するファイルの本体の問題に、
-/// 見る範囲に `changed` がかかるプラグインの問題を絞らずに加える。
-fn findings_for(root: &Path, host: &PluginHost, changed: &[String]) -> Result<Vec<Finding>> {
-    let registry = registry(host);
-    let code = Arc::new(CodeRefs::scan(root)?);
-    let ws = Workspace::load(root)?;
-    let all = owldex_check::check(&ws, &code, &registry);
-    let mut findings = owldex_check::related(&ws, &code, &all, changed);
-    findings.extend(
-        host.check_changed(root, Arc::new(ws), code, Some(changed))?
-            .into_iter()
-            .map(plugin_finding),
-    );
-    findings.sort();
-    findings.dedup();
-    Ok(findings)
-}
-
-fn plugin_finding(f: owldex_plugin_host::PluginFinding) -> Finding {
-    Finding {
-        path: f.path,
-        line: f.line,
-        column: f.column,
-        severity: if f.error {
-            Severity::Error
-        } else {
-            Severity::Suggestion
-        },
-        rule: f.rule,
-        message: f.message,
     }
 }
 
@@ -217,12 +252,17 @@ fn post_edit() -> Result<()> {
         return Ok(());
     };
     let rel = format!("docs/{}", slash(rel));
-    let host = PluginHost::load(&root)?;
-    let findings = findings_for(&root, &host, &[rel])?;
-    if findings.is_empty() {
+    let context = match from_daemon(&root, &rel) {
+        Some(lines) => lines,
+        None => {
+            let host = PluginHost::load(&root)?;
+            let findings = findings_for(&root, &host, &[rel])?;
+            findings.iter().map(line).collect()
+        }
+    };
+    if context.is_empty() {
         return Ok(());
     }
-    let context: Vec<String> = findings.iter().map(line).collect();
     let mut out = std::io::stdout().lock();
     serde_json::to_writer(
         &mut out,
@@ -234,6 +274,50 @@ fn post_edit() -> Result<()> {
         }),
     )?;
     writeln!(out)?;
+    Ok(())
+}
+
+/// 常駐プロセスが動いていれば、編集されたファイル `rel` の検査を頼み、問題の行を返す。
+/// 動いていないか、頼めなければ `None`。常駐プロセスを起動はしない。
+fn from_daemon(root: &Path, rel: &str) -> Option<Vec<String>> {
+    let found = repo::locate(root).ok()?;
+    let info = instance::running(&found.common)?;
+    let reply = http::post_json(
+        info.port,
+        "/api/check",
+        &serde_json::json!({ "root": root, "path": rel }),
+        Some(std::time::Duration::from_secs(30)),
+    )
+    .ok()?;
+    let lines = reply.get("findings")?.as_array()?;
+    Some(
+        lines
+            .iter()
+            .filter_map(|l| l.as_str().map(str::to_string))
+            .collect(),
+    )
+}
+
+/// 既定のブラウザで `url` を開く。
+fn open_browser(url: &str) -> Result<()> {
+    let mut cmd = if cfg!(target_os = "macos") {
+        let mut c = std::process::Command::new("open");
+        c.arg(url);
+        c
+    } else if cfg!(windows) {
+        let mut c = std::process::Command::new("cmd");
+        c.args(["/C", "start", "", url]);
+        c
+    } else {
+        let mut c = std::process::Command::new("xdg-open");
+        c.arg(url);
+        c
+    };
+    cmd.stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    cmd.spawn()
+        .with_context(|| format!("ブラウザを開けない。{url} を開く"))?;
     Ok(())
 }
 
@@ -266,7 +350,7 @@ fn lexical(path: &Path) -> PathBuf {
 }
 
 /// 区切りを `/` にしたパス。
-fn slash(path: &Path) -> String {
+pub fn slash(path: &Path) -> String {
     path.components()
         .map(|c| c.as_os_str().to_string_lossy())
         .collect::<Vec<_>>()
@@ -290,34 +374,6 @@ fn session_start() -> Result<()> {
     serde_json::to_writer(&mut out, &serde_json::json!({ "systemMessage": message }))?;
     writeln!(out)?;
     Ok(())
-}
-
-/// 有効なプラグインの `manifest` から、本体の検査に渡す宣言を作る。
-fn registry(host: &PluginHost) -> Registry {
-    let mut registry = Registry::default();
-    for m in host.manifests() {
-        registry
-            .attached_forms
-            .extend(m.attached_forms.iter().map(|f| AttachedForm {
-                kind: f.kind.clone(),
-                extension: f.extension.clone(),
-            }));
-        registry.attributes.extend(m.attributes.iter().cloned());
-    }
-    registry
-}
-
-/// `<パス>:<行>:<桁>: <重さ>[<規則>]: <説明>` の 1 行。
-fn line(f: &Finding) -> String {
-    format!(
-        "{}:{}:{}: {}[{}]: {}",
-        f.path,
-        f.line,
-        f.column,
-        f.severity.as_str(),
-        f.rule,
-        f.message
-    )
 }
 
 /// `docs/specs/` を持つディレクトリを、今のディレクトリから上にたどって探す。

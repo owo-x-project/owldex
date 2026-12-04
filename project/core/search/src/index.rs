@@ -351,8 +351,8 @@ impl Index {
 
 /// 複数の worktree の索引から、`worktree:` の条件で選んだものを探す。
 /// `current` は今の worktree の名前。結果は worktree の名前と組にする。
-pub fn search_worktrees<'a>(
-    indexes: &'a BTreeMap<String, Index>,
+pub fn search_worktrees<'a, I: std::borrow::Borrow<Index>>(
+    indexes: &'a BTreeMap<String, I>,
     current: &'a str,
     query: &Query,
 ) -> Vec<(&'a str, Hit)> {
@@ -364,6 +364,7 @@ pub fn search_worktrees<'a>(
         };
         hits.extend(
             index
+                .borrow()
                 .ranked(query)
                 .into_iter()
                 .map(|(partial, hit)| (partial, name, hit)),

@@ -227,6 +227,63 @@ pub struct Workspace {
 impl Workspace {
     /// `root` の下の `docs/` を読む。
     pub fn load(root: &Path) -> Result<Self, Error> {
+        let mut ws = Self::scan(root)?;
+        let paths = ws.document_paths();
+        ws.documents = parse_all(&ws.specs_dir(), &paths)?;
+        Ok(ws)
+    }
+
+    /// `changed`（`root` の直下からのパス）のファイルだけを読み直す。ディレクトリのパスなら、
+    /// その中の文書をすべて読み直す。ノードと `docs/` の直下の一覧は、文書を読まずに作り直す。
+    /// 読み直したか消した文書の、`docs/specs/` からのパスを返す。
+    pub fn refresh(&mut self, changed: &[String]) -> Result<Vec<String>, Error> {
+        let specs_changed: Vec<&str> = changed
+            .iter()
+            .filter_map(|p| {
+                if p == "docs" || p == "docs/specs" {
+                    Some("")
+                } else {
+                    p.strip_prefix("docs/specs/")
+                }
+            })
+            .collect();
+        let touched = |path: &str| {
+            specs_changed.iter().any(|c| {
+                c.is_empty()
+                    || path == *c
+                    || path
+                        .strip_prefix(*c)
+                        .is_some_and(|rest| rest.starts_with('/'))
+            })
+        };
+        let mut next = Self::scan(&self.root)?;
+        let paths = next.document_paths();
+        let mut old: std::collections::BTreeMap<String, Document> =
+            std::mem::take(&mut self.documents)
+                .into_iter()
+                .map(|d| (d.path.clone(), d))
+                .collect();
+        let mut reread = vec![];
+        let mut kept = vec![];
+        for p in &paths {
+            match old.remove(p) {
+                Some(doc) if !touched(p) => kept.push(doc),
+                _ => reread.push(p.clone()),
+            }
+        }
+        let mut out: Vec<String> = old.into_keys().collect();
+        let parsed = parse_all(&next.specs_dir(), &reread)?;
+        out.extend(reread);
+        kept.extend(parsed);
+        kept.sort_by(|a, b| a.path.cmp(&b.path));
+        next.documents = kept;
+        *self = next;
+        out.sort();
+        Ok(out)
+    }
+
+    /// `docs/` の直下とノードの一覧を、文書を読まずに作る。
+    fn scan(root: &Path) -> Result<Self, Error> {
         let docs = root.join("docs");
         let mut ws = Workspace {
             root: root.to_path_buf(),
@@ -263,9 +320,12 @@ impl Workspace {
             ws.nodes.push(node);
         }
         ws.nodes.sort_by(|a, b| a.path.cmp(&b.path));
+        Ok(ws)
+    }
 
-        let paths: Vec<String> = ws
-            .nodes
+    /// ノードの中の `.adoc` の文書の、`docs/specs/` からのパス。
+    fn document_paths(&self) -> Vec<String> {
+        self.nodes
             .iter()
             .flat_map(|n| {
                 n.files
@@ -273,9 +333,7 @@ impl Workspace {
                     .filter(|f| f.ends_with(".adoc"))
                     .map(|f| n.file_path(f))
             })
-            .collect();
-        ws.documents = parse_all(&specs, &paths)?;
-        Ok(ws)
+            .collect()
     }
 
     pub fn specs_dir(&self) -> PathBuf {

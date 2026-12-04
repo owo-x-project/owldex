@@ -172,3 +172,27 @@ fn 編集の直後のフックは_見る範囲にかかるプラグインの問�
         "docs/plans/main/phase-01-later-a.md:1:1: error[plan/file-name]: 種類 `later` は `auto`、`review`、`built` のどれかにする"
     );
 }
+
+// owldex-test: check.after-edit
+// owldex-test: claude-code.check-after-edit
+#[test]
+fn 常駐プロセスが動いていれば_編集の直後の検査を常駐プロセスに頼み_見張りを待たずに読み直させる() {
+    let root = common::git_repo("daemon", "post-edit-daemon");
+    let (mut mcp, _) = common::Mcp::start(&root);
+    let a = root.join("docs/specs/a/index.adoc");
+    let text = std::fs::read_to_string(&a)
+        .unwrap()
+        .replace("[[a.one]]", "[[a.uno]]");
+    std::fs::write(&a, &text).unwrap();
+
+    let out = post_edit(&root, &a);
+    assert_eq!(out.status.code(), Some(0));
+    let expected = "docs/specs/b/index.adoc:10:1: error[broken-anchor]: アンカー `a.one` が `docs/specs/a/index.adoc` にない\n\
+         src/main.rs:1:17: error[broken-code-reference]: `owldex-impl:` が指す要件 `a.one` がない";
+    assert_eq!(additional_context(&out), expected);
+    // 常駐プロセスはもう読み直している。
+    let check = mcp.text("check", serde_json::json!({}));
+    assert_eq!(check, expected);
+    assert_eq!(std::fs::read_to_string(&a).unwrap(), text);
+    mcp.close();
+}

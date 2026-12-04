@@ -72,7 +72,7 @@ OR と括弧は使わない。
 
 |worktree
 |`worktree:<worktree の名前>`
-|探す worktree。省略すると、今の worktree。除く条件（`-worktree:<名前>`）は、その worktree を探す先から除く。ない名前を指定すると、何も返さない
+|探す worktree。省略すると、今の worktree。除く条件（`-worktree:<名前>`）は、その worktree を探す先から除く。ない名前を指定すると、何も返さない。メインの worktree は `main` と書き、`main` という名前の worktree があってもメインの worktree を指す
 |===
 
 節は、見出しの前の `[#id]` などの行から、同じか上の段の次の見出しの前までとする。

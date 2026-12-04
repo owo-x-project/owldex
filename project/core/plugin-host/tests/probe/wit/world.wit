@@ -3,4 +3,6 @@ package owldex:probe;
 world probe {
     include owldex:plugin/base@0.1.0;
     export owldex:plugin/check@0.1.0;
+    export owldex:plugin/exporter@0.1.0;
+    export owldex:plugin/command@0.1.0;
 }

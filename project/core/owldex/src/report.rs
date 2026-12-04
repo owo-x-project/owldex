@@ -1,0 +1,105 @@
+//! 検査の結果の形をそろえる。CLI、フック、常駐プロセスが共有する。
+
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+use anyhow::{Result, bail};
+use owldex_check::{AttachedForm, Finding, Registry, Severity};
+use owldex_model::{Workspace, code_refs::CodeRefs};
+use owldex_plugin_host::PluginHost;
+
+/// プラグインの問題を、本体の問題と同じ形にする。
+pub fn plugin_finding(f: owldex_plugin_host::PluginFinding) -> Finding {
+    Finding {
+        path: f.path,
+        line: f.line,
+        column: f.column,
+        severity: if f.error {
+            Severity::Error
+        } else {
+            Severity::Suggestion
+        },
+        rule: f.rule,
+        message: f.message,
+    }
+}
+
+/// 有効なプラグインの `manifest` から、本体の検査に渡す宣言を作る。
+pub fn registry(host: &PluginHost) -> Registry {
+    let mut registry = Registry::default();
+    for m in host.manifests() {
+        registry
+            .attached_forms
+            .extend(m.attached_forms.iter().map(|f| AttachedForm {
+                kind: f.kind.clone(),
+                extension: f.extension.clone(),
+            }));
+        registry.attributes.extend(m.attributes.iter().cloned());
+    }
+    registry
+}
+
+/// `<パス>:<行>:<桁>: <重さ>[<規則>]: <説明>` の 1 行。
+pub fn line(f: &Finding) -> String {
+    format!(
+        "{}:{}:{}: {}[{}]: {}",
+        f.path,
+        f.line,
+        f.column,
+        f.severity.as_str(),
+        f.rule,
+        f.message
+    )
+}
+
+/// `changed`（リポジトリの直下からのパス）のファイルと、それを参照するファイルの本体の問題に、
+/// 見る範囲に `changed` がかかるプラグインの問題を絞らずに加える。ファイルを読み直して検査する。
+pub fn findings_for(root: &Path, host: &PluginHost, changed: &[String]) -> Result<Vec<Finding>> {
+    let registry = registry(host);
+    let code = Arc::new(CodeRefs::scan(root)?);
+    let ws = Workspace::load(root)?;
+    let all = owldex_check::check(&ws, &code, &registry);
+    let mut findings = owldex_check::related(&ws, &code, &all, changed);
+    findings.extend(
+        host.check_changed(root, Arc::new(ws), code, Some(changed))?
+            .into_iter()
+            .map(plugin_finding),
+    );
+    findings.sort();
+    findings.dedup();
+    Ok(findings)
+}
+
+/// 書き出しの結果を `out` に書き、書いたファイルのパスを返す。
+/// `out` を指定しなければ、`<root>/.owldex/out/<プラグインの名前>/` に書く。
+pub fn write_export(
+    root: &Path,
+    plugin: &str,
+    out: Option<&Path>,
+    files: Vec<(String, Vec<u8>)>,
+) -> Result<Vec<PathBuf>> {
+    let dir = match out {
+        Some(o) => root.join(o),
+        None => root.join(".owldex").join("out").join(plugin),
+    };
+    let mut written = vec![];
+    for (rel, data) in files {
+        let rel_path = Path::new(&rel);
+        if rel_path.is_absolute()
+            || rel_path
+                .components()
+                .any(|c| !matches!(c, std::path::Component::Normal(_)))
+        {
+            bail!("プラグイン `{plugin}` が書き出し先の外を指した: {rel}");
+        }
+        let path = dir.join(rel_path);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(&path, data)?;
+        written.push(path);
+    }
+    Ok(written)
+}

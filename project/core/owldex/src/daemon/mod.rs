@@ -1,0 +1,408 @@
+//! 常駐プロセス。リポジトリごとに 1 つ動き、すべての worktree を受け持つ。
+//!
+//! localhost の HTTP を 1 つ待ち受け、UI のページ、SSE、MCP サーバーとフックからの頼みを受ける。
+//! SSE の接続（MCP サーバーと UI）がすべてなくなって `IDLE` たったら止まる。
+
+mod tools;
+mod watch;
+mod worktree;
+
+use std::{
+    collections::BTreeMap,
+    convert::Infallible,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, MutexGuard},
+    time::{Duration, Instant},
+};
+
+use anyhow::{Context, Result};
+use axum::{
+    Json, Router,
+    extract::State as AxState,
+    http::StatusCode,
+    response::{
+        Html, IntoResponse, Response,
+        sse::{Event, KeepAlive, Sse},
+    },
+    routing::{get, post},
+};
+use owldex_check::Registry;
+use owldex_plugin_host::PluginHost;
+use serde::Deserialize;
+use tokio::sync::{broadcast, watch as tokio_watch};
+use tokio_stream::{Stream, StreamExt, wrappers::BroadcastStream};
+
+use crate::{instance, repo, report};
+pub use worktree::Worktree;
+
+/// 接続がなくなってから止まるまでの待ち。
+const IDLE: Duration = Duration::from_secs(10);
+
+/// SSE で知らせること。
+#[derive(Clone, Debug)]
+pub enum Notice {
+    /// worktree のファイルが変わった。
+    Changed {
+        worktree: String,
+        paths: Vec<String>,
+    },
+    /// MCP のツールの一覧が変わった。
+    Tools,
+    /// worktree が加わったか、消えた。
+    Worktrees,
+}
+
+/// 常駐プロセスが持つもの。
+pub struct State {
+    pub host: Option<PluginHost>,
+    pub host_error: Option<String>,
+    pub registry: Registry,
+    /// worktree の名前（メインの worktree は空）ごと。
+    pub worktrees: BTreeMap<String, Worktree>,
+}
+
+impl State {
+    /// `root` を直下とする worktree。
+    pub fn worktree_at(&mut self, root: &Path) -> Option<&mut Worktree> {
+        let root = repo::canonical(root);
+        self.worktrees.values_mut().find(|w| w.root == root)
+    }
+
+    /// プラグインを読み直し、すべての worktree を検査し直す。
+    pub fn reload_plugins(&mut self, main: &Path) {
+        match PluginHost::load(main) {
+            Ok(host) => {
+                self.registry = report::registry(&host);
+                self.host = Some(host);
+                self.host_error = None;
+            }
+            Err(e) => {
+                self.registry = Registry::default();
+                self.host = None;
+                self.host_error = Some(e.to_string());
+            }
+        }
+        for wt in self.worktrees.values_mut() {
+            wt.recheck(self.host.as_ref(), &self.registry, None);
+        }
+    }
+}
+
+struct Conns {
+    count: usize,
+    /// 接続がなくなった時刻。接続があれば `None`。
+    idle_since: Option<Instant>,
+    stopping: bool,
+}
+
+pub struct Daemon {
+    pub common: PathBuf,
+    /// メインの worktree の直下。
+    pub main: PathBuf,
+    state: Mutex<State>,
+    notices: broadcast::Sender<Notice>,
+    conns: Mutex<Conns>,
+    worker: Mutex<Option<std::sync::mpsc::Sender<watch::Msg>>>,
+}
+
+impl Daemon {
+    pub fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn notify(&self, notice: Notice) {
+        let _ = self.notices.send(notice);
+    }
+
+    /// worktree の一覧を取り直すよう、見張りに頼む。
+    pub fn resync(&self) {
+        if let Some(tx) = self
+            .worker
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+        {
+            let _ = tx.send(watch::Msg::Resync);
+        }
+    }
+
+    fn conns(&self) -> MutexGuard<'_, Conns> {
+        self.conns.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// 接続が切れたら数を減らす。
+struct ConnGuard(Arc<Daemon>);
+
+impl Drop for ConnGuard {
+    fn drop(&mut self) {
+        let mut c = self.0.conns();
+        c.count -= 1;
+        if c.count == 0 {
+            c.idle_since = Some(Instant::now());
+        }
+    }
+}
+
+/// `owldex daemon <root>`。錠を取れなければ、ほかの常駐プロセスが動いているので何もせずに終わる。
+pub fn run(root: &Path) -> Result<()> {
+    let found = repo::locate(root)?;
+    let dir = instance::state_dir(&found.common);
+    // 錠の様子を見るプロセスが一瞬だけ持つことがあるので、少しのあいだ取り直す。
+    let mut lock = None;
+    for _ in 0..20 {
+        lock = instance::take_lock(&dir)?;
+        if lock.is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let Some(_lock) = lock else {
+        return Ok(());
+    };
+    // 異常終了した常駐プロセスが残した `daemon.json` を、つなぐ側が読まないよう先に消す。
+    instance::remove_stale_info(&dir);
+
+    let worktrees = repo::worktrees(&found.toplevel)?;
+    let main = worktrees
+        .iter()
+        .find(|w| w.name.is_empty())
+        .map(|w| w.root.clone())
+        .unwrap_or_else(|| found.toplevel.clone());
+
+    let (notices, _) = broadcast::channel(256);
+    let daemon = Arc::new(Daemon {
+        common: found.common.clone(),
+        main: main.clone(),
+        state: Mutex::new(State {
+            host: None,
+            host_error: None,
+            registry: Registry::default(),
+            worktrees: BTreeMap::new(),
+        }),
+        notices,
+        conns: Mutex::new(Conns {
+            count: 0,
+            idle_since: Some(Instant::now()),
+            stopping: false,
+        }),
+        worker: Mutex::new(None),
+    });
+
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .context("非同期の実行環境を作れない")?;
+    let listener = runtime
+        .block_on(tokio::net::TcpListener::bind(("127.0.0.1", 0)))
+        .context("待ち受けられない")?;
+    let port = listener.local_addr()?.port();
+    let pid = std::process::id();
+
+    // 読み終えるまで、頼みを待たせる。
+    let mut state = daemon.lock();
+    let (stop_tx, mut stop_rx) = tokio_watch::channel(false);
+    let app = router(daemon.clone());
+    let server = runtime.spawn(async move {
+        axum::serve(listener, app)
+            .with_graceful_shutdown(async move {
+                let _ = stop_rx.wait_for(|s| *s).await;
+            })
+            .await
+    });
+    instance::write_info(&dir, &instance::DaemonInfo { port, pid })?;
+
+    state.reload_plugins(&main);
+    for w in worktrees {
+        let wt = Worktree::load(w.name.clone(), w.root, state.host.as_ref(), &state.registry);
+        state.worktrees.insert(w.name, wt);
+    }
+    drop(state);
+    watch::spawn(daemon.clone());
+
+    // 接続がなくなって `IDLE` たったら止まる。止まると決めたら、新しい接続を受けない。
+    runtime.block_on(async {
+        loop {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            let mut c = daemon.conns();
+            if c.idle_since.is_some_and(|t| t.elapsed() >= IDLE) {
+                c.stopping = true;
+                break;
+            }
+        }
+    });
+    instance::remove_info(&dir, pid);
+    let _ = stop_tx.send(true);
+    let _ = runtime.block_on(async { tokio::time::timeout(Duration::from_secs(5), server).await });
+    runtime.shutdown_timeout(Duration::from_secs(1));
+    Ok(())
+}
+
+fn router(daemon: Arc<Daemon>) -> Router {
+    Router::new()
+        .route("/", get(index))
+        .route("/events", get(events))
+        .route("/api/tools", post(api_tools))
+        .route("/api/call", post(api_call))
+        .route("/api/check", post(api_check))
+        .with_state(daemon)
+}
+
+/// UI の入り口。ページの中身は UI が作る。開いている間は SSE でつなぎ、常駐プロセスを止めない。
+async fn index() -> Html<&'static str> {
+    Html(
+        "<!DOCTYPE html>\n<html lang=\"ja\"><head><meta charset=\"utf-8\"><title>owldex</title></head>\n<body><p>owldex</p><script>new EventSource('/events');</script></body></html>\n",
+    )
+}
+
+/// SSE。開いている間を、MCP サーバーか UI の接続とする。
+async fn events(AxState(daemon): AxState<Arc<Daemon>>) -> Response {
+    {
+        let mut c = daemon.conns();
+        if c.stopping {
+            return (StatusCode::SERVICE_UNAVAILABLE, "止まるところ").into_response();
+        }
+        c.count += 1;
+        c.idle_since = None;
+    }
+    let guard = ConnGuard(daemon.clone());
+    let stream = notices(daemon.notices.subscribe()).map(move |e| {
+        let _ = &guard;
+        e
+    });
+    Sse::new(stream)
+        .keep_alive(KeepAlive::default())
+        .into_response()
+}
+
+fn notices(rx: broadcast::Receiver<Notice>) -> impl Stream<Item = Result<Event, Infallible>> {
+    BroadcastStream::new(rx).filter_map(|n| {
+        let n = n.ok()?;
+        Some(Ok(match n {
+            Notice::Changed { worktree, paths } => Event::default()
+                .event("changed")
+                .data(serde_json::json!({ "worktree": worktree, "paths": paths }).to_string()),
+            Notice::Tools => Event::default().event("tools").data("{}"),
+            Notice::Worktrees => Event::default().event("worktrees").data("{}"),
+        }))
+    })
+}
+
+#[derive(Deserialize)]
+struct RootReq {
+    root: PathBuf,
+}
+
+#[derive(Deserialize)]
+struct CallReq {
+    root: PathBuf,
+    name: String,
+    #[serde(default)]
+    arguments: serde_json::Value,
+}
+
+#[derive(Deserialize)]
+struct CheckReq {
+    root: PathBuf,
+    path: String,
+}
+
+type ApiResult = Result<Json<serde_json::Value>, (StatusCode, String)>;
+
+/// 重い処理を、非同期の実行環境の外で動かす。
+async fn blocking<F>(daemon: Arc<Daemon>, f: F) -> ApiResult
+where
+    F: FnOnce(&Daemon) -> Result<serde_json::Value, (StatusCode, String)> + Send + 'static,
+{
+    tokio::task::spawn_blocking(move || f(&daemon))
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map(Json)
+}
+
+fn unknown_root(root: &Path) -> (StatusCode, String) {
+    (
+        StatusCode::NOT_FOUND,
+        format!(
+            "この常駐プロセスが受け持つ worktree ではない: {}",
+            root.display()
+        ),
+    )
+}
+
+/// `root` の worktree が見つからなければ、worktree の一覧を取り直してもう一度探す。
+fn with_worktree<T>(
+    daemon: &Daemon,
+    root: &Path,
+    f: impl FnOnce(&mut State, &str) -> T,
+) -> Result<T, (StatusCode, String)> {
+    let mut state = daemon.lock();
+    if state.worktree_at(root).is_none() {
+        drop(state);
+        watch::resync_now(daemon);
+        state = daemon.lock();
+    }
+    let name = state
+        .worktree_at(root)
+        .map(|w| w.name.clone())
+        .ok_or_else(|| unknown_root(root))?;
+    Ok(f(&mut state, &name))
+}
+
+/// MCP のツールの一覧と指示文。
+async fn api_tools(AxState(daemon): AxState<Arc<Daemon>>, Json(req): Json<RootReq>) -> ApiResult {
+    blocking(daemon, move |d| {
+        with_worktree(d, &req.root, |state, _| {
+            serde_json::json!({
+                "tools": tools::list(state),
+                "instructions": tools::instructions(state),
+            })
+        })
+    })
+    .await
+}
+
+/// MCP のツールの呼び出し。
+async fn api_call(AxState(daemon): AxState<Arc<Daemon>>, Json(req): Json<CallReq>) -> ApiResult {
+    blocking(daemon, move |d| {
+        let (text, is_error, changed) = with_worktree(d, &req.root, |state, name| {
+            tools::call(state, name, &req.name, req.arguments)
+        })?;
+        if let Some((worktree, paths)) = changed {
+            d.notify(Notice::Changed { worktree, paths });
+        }
+        Ok(serde_json::json!({ "text": text, "isError": is_error }))
+    })
+    .await
+}
+
+/// 編集の直後のフックからの頼み。見張りを待たずにファイルを読み直し、検査し直して、
+/// そのファイルと、それを参照するファイルの問題に、見る範囲にかかったプラグインの問題を加えて返す。
+async fn api_check(AxState(daemon): AxState<Arc<Daemon>>, Json(req): Json<CheckReq>) -> ApiResult {
+    blocking(daemon, move |d| {
+        let (lines, name) = with_worktree(d, &req.root, |state, name| {
+            let State {
+                host,
+                registry,
+                worktrees,
+                ..
+            } = state;
+            let wt = worktrees.get_mut(name).expect("見つけた worktree");
+            let changed = vec![req.path.clone()];
+            let ran = wt.apply(&changed, host.as_ref(), registry);
+            let mut findings =
+                owldex_check::related(&wt.ws, &wt.code, wt.core_findings(), &changed);
+            findings.extend(ran.into_iter().flat_map(|(_, f)| f));
+            findings.sort();
+            findings.dedup();
+            let lines: Vec<String> = findings.iter().map(report::line).collect();
+            (lines, name.to_string())
+        })?;
+        d.notify(Notice::Changed {
+            worktree: name,
+            paths: vec![req.path],
+        });
+        Ok(serde_json::json!({ "findings": lines }))
+    })
+    .await
+}

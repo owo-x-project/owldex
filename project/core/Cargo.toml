@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["owldex", "model", "check", "plugin-host"]
+members = ["owldex", "model", "check", "search", "plugin-host"]
 
 [workspace.package]
 version = "0.1.0"
@@ -10,6 +10,7 @@ publish = false
 [workspace.dependencies]
 owldex-model = { path = "model" }
 owldex-check = { path = "check" }
+owldex-search = { path = "search" }
 owldex-plugin-host = { path = "plugin-host" }
 asciidoc-parser = "0.31.2"
 clap = { version = "4", features = ["derive"] }
@@ -18,6 +19,7 @@ thiserror = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "1"
+icu_normalizer = "2.4.0"
 wasmtime = { version = "51", default-features = false, features = ["component-model", "cranelift", "runtime", "std", "parallel-compilation"] }
 ureq = { version = "3.5.2", default-features = false, features = ["rustls", "platform-verifier"] }
 wasmtime-wasi = { version = "51", default-features = false, features = ["p2"] }

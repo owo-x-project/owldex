@@ -1,0 +1,10 @@
+= 例の正本
+:description: 検索のテストに使う正本
+:toc: left
+
+検索のテストに使う。
+
+== ノード
+
+* xref:plugins/index.adoc[プラグイン]
+* xref:ui/index.adoc[UI]

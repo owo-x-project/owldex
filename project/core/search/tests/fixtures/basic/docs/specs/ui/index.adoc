@@ -1,0 +1,18 @@
+= UI
+:description: 画面
+:toc: left
+
+== 要件
+
+[[ui.diff]]差分を見せる::
+正本の差分を、描画した文書の上で見せる。
+関連する要件: xref:../plugins/index.adoc#plugins.worktree[worktree を切り替える]。
+
+[[ui.search-box]]検索欄を置く::
+画面の上に検索欄を置く。
+
+== 設計
+
+=== 差分の出し方
+
+ｶﾞｲﾄﾞを半角で書いた段落。Ｗｏｒｋｔｒｅｅ も全角で書く。

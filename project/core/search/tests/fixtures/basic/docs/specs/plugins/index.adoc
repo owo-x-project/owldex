@@ -1,0 +1,16 @@
+= Plugins
+:description: Plugins
+:toc: left
+
+== 要件
+
+[[plugins.worktree]]Switch worktree::
+The plugin can switch the Worktree of a document.
+See xref:plugins.cache[the cache].
+
+[[plugins.cache]]Cache results::
+The results are cached per worktrees and per workspace.
+
+== Notes
+
+A café is not a cafe.

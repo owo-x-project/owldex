@@ -25,3 +25,4 @@
 {"id": "plugin-wasm-in-git", "about": "code/index.adoc#code.requirement-tests", "rejected": "テストに使うプラグインの wasm を git で管理する", "reason": "ビルドの結果を git に入れることになり、ソースと食い違う"}
 {"id": "fetch-with-reqwest", "about": "code/index.adoc#code.crates", "rejected": "プラグインの取得に `reqwest` を使う", "reason": "依存が重い。取得は起動時に 1 回するだけで、非同期にする利点がない"}
 {"id": "fetch-with-os-curl", "about": "code/index.adoc#code.crates", "rejected": "プラグインの取得に OS の curl や PowerShell を呼ぶ", "reason": "OS ごとにコードが分かれ、誤りの文面を整えにくい"}
+{"id": "nfkc-with-unicode-normalization", "about": "code/index.adoc#code.crates", "rejected": "検索の NFKC の正規化に `unicode-normalization` を使う", "reason": "`icu_normalizer` は `wasmtime-wasi` の依存としてすでに実行ファイルに入っており、同じ働きの crate を 2 つ持つことになる"}

@@ -154,6 +154,9 @@ Rust は `profile = "minimal"` とし、`rustfmt` と `clippy` を加え、プ�
 |描画した文書の上の差分の、段落の中の文字の比べ
 |`similar`
 
+|検索で比べる前の NFKC の正規化（`owldex-search` だけが使う）
+|`icu_normalizer`
+
 |プラグインの実行（`owldex-plugin-host` だけが使う）
 |`wasmtime`、`wasmtime-wasi`
 

@@ -16,8 +16,12 @@ Linux 向けの musl の静的なビルドは、`ring` のために musl 向け�
 
 - 実行ファイルと公式のプラグインの wasm をビルドして GitHub Releases に載せる手順と、版の番号とチェックサムを書き込む手順。書き込む先は、起動スクリプト（`project/claude-code/bin/owldex` の `version=` と `sha256_<ターゲット>=`、`owldex.cmd` の `OWLDEX_VERSION` と `OWLDEX_SHA256`）、`project/claude-code/.claude-plugin/plugin.json` の `version`、`project/claude-code/.mcp.json` の `command` の版
 - 公開の前に CI で確かめること。Windows と macOS で動くこと、公式のプラグインが実際に GitHub Releases から取得できること
+- Claude Code のプラグインとして入れる手順（marketplace の置き方）と、それを公開の前に通して確かめる方法
+- 公開するときにリポジトリに置くもの。README、owldex 自身のライセンス、同梱しているもの（highlight.js、idiomorph、依存の crate、公式のプラグインのフォント）のライセンスの表示
+- `docs/owldex.toml` の公式のプラグインの宣言を、手元でビルドした wasm を指す形から、公開した版を取得する形に切り替える時機
+- 作るフェーズと確かめるフェーズをどう切るか
 
 ## 完了条件
 
-リリースの手順と公開の前の確認にユーザーが合意し、その結論が正本に書かれている。
+リリースの手順と公開の前の確認にユーザーが合意し、その結論が正本に、採らなかった案が取捨選択の記録に書かれ、作るフェーズと確かめるフェーズが作業計画に足されている。
 最後に AskUserQuestion でユーザーに問題がないかを確かめ、合意を得ている。

@@ -156,6 +156,9 @@ Rust は `profile = "minimal"` とし、`rustfmt` と `clippy` を加え、プ�
 
 |プラグインの実行（`owldex-plugin-host` だけが使う）
 |`wasmtime`、`wasmtime-wasi`
+
+|プラグインの取得（`owldex-plugin-host` だけが使う）
+|`ureq`
 |===
 +
 Rust で作るプラグインでは、バインディングに `wit-bindgen` を使う。

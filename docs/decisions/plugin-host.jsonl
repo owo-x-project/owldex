@@ -39,3 +39,7 @@
 {"id": "own-gitignore-parser", "about": "plugin-host/design.adoc", "rejected": "git を呼ばずに .gitignore を自前で読み、プラグインが読めるファイルを決める", "reason": "グローバルの設定、info/exclude、入れ子の .gitignore など、git の無視の規則を写すことになる"}
 {"id": "auto-section-ids", "about": "plugin-host/design.adoc", "rejected": "自動で付いたセクションの ID も block の id で渡す", "reason": "WIT の説明と食い違い、見出しを変えるだけで ID が変わる"}
 {"id": "tree-own-resolution", "about": "plugin-host/design.adoc", "rejected": "文書の木の xref の先と要件を、本体の検査とは別に解釈する", "reason": "本体とプラグインで解釈が食い違う"}
+{"id": "skip-failed-fetch", "about": "plugin-host/design.adoc", "rejected": "取得に失敗したプラグインだけ飛ばし、警告を出してほかを続ける", "reason": "人によって検査の結果が変わる"}
+{"id": "official-fetch-after-release", "about": "plugin-host/requirements.adoc#plugin-host.official-fetch", "rejected": "公式のプラグインの取得をリポジトリを公開するときまで作らない", "reason": "URL を組み立てるだけで、残りは URL の取得と同じ。実際に取れるかは公開の前の CI で確かめれば足りる"}
+{"id": "fetch-base-url-env", "about": "plugin-host/design.adoc", "rejected": "テストのために公式のプラグインの取得元を環境変数で差し替えられるようにする", "reason": "テストのためだけの余計な仕組みになる"}
+{"id": "fetch-on-load-only", "about": "plugin-host/design.adoc", "rejected": "プラグインを読み込むときだけ取得する", "reason": "取得していないとき、サンドボックスの中の owldex が通信できずに失敗することがある"}

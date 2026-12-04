@@ -82,7 +82,7 @@ Claude Code はサーバーの指示文を 4,096 文字で打ち切るので、�
 
 |`SessionStart`
 |`session-start`
-|実行ファイルの取得は起動スクリプトが済ませる。実行ファイルを MCP サーバー用の置き場に置き、新しく置いたときは、`systemMessage` でユーザーに、`additionalContext` で AI に、つなぎ直すよう示す
+|実行ファイルの取得は起動スクリプトが済ませる。実行ファイルを MCP サーバー用の置き場に置き、新しく置いたときは、`systemMessage` でユーザーに、`additionalContext` で AI に、つなぎ直すよう示す。宣言されたプラグインの取得とコンパイルを済ませ（xref:../plugin-host/design.adoc[プラグインホストの設計] の「取得」）、失敗したら `systemMessage` でユーザーに示す
 
 |`PostToolUse`（`Edit\|Write`）
 |`post-edit`

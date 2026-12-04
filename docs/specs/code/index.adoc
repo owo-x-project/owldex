@@ -145,6 +145,9 @@ Rust は `profile = "minimal"` とし、`rustfmt` と `clippy` を加え、プ�
 |UI の配信と SSE
 |`axum`
 
+|ファイルの変更の見張り
+|`notify`、`notify-debouncer-mini`
+
 |UI の HTML の外側（画面の枠、目次、要件の見出しなど）
 |`maud`
 

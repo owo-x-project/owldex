@@ -10,7 +10,7 @@ Claude Code が起動したら、実行ファイルを取得し、MCP サーバ�
 関連する要件: xref:../distribution/requirements.adoc#distribution.fetch-on-start[使う前に取得を済ませる]。
 
 [[claude-code.check-after-edit]]編集の直後に検査を返す::
-AI が `docs/` の配下を編集したら、その直後に検査して機械的に直せる問題を直し、直した内容と残った問題を AI に返す。
+AI が `docs/` の配下を編集したら、その直後に検査し、見つけた問題を AI に返す。直すのは AI が行う。
 関連する要件: xref:../check/index.adoc#check.after-edit[AI が編集した直後に検査する]。
 
 == MCP サーバー
@@ -26,7 +26,7 @@ AI はメモリ上の文書モデルを使って問い合わせられる。
 関連する要件: xref:../workspace/requirements.adoc#workspace.lifecycle[使われている間だけ動く]。
 
 [[claude-code.mcp-read-only]]MCP のツールが書くものを限る::
-MCP のツールが書くのは、書き出しのツールが書き出し先に書くときと、移すツールがノードや文書を参照ごと移すときだけとする。
+MCP のツールが書くのは、書き出しのツールが書き出し先に書くときと、移すツールがノードや文書を移し、正本とコードの中の参照を書き換えるときだけとする。
 正本と `docs/` の配下のファイルの中身は、AI が Edit と Write で書く。
 
 [[claude-code.mcp-instructions]]有効なプラグインに応じた指示を渡す::

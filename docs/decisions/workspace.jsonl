@@ -1,2 +1,4 @@
 {"id": "gix", "about": "workspace/requirements.adoc#workspace.git-read-only", "rejected": "git の読み取りを gix で実装する", "reason": "3 種類の読み取りのために実行ファイルとビルドが重くなる。worktree のある環境には git がある"}
 {"id": "worktree-hooks", "about": "workspace/design.adoc", "rejected": "Claude Code の worktree の作成と削除のフックで常駐プロセスに知らせる", "reason": "作成のフックを登録すると git の worktree の作成を置き換え、作成を owldex が行うことになる。共通ディレクトリを見張れば足りる"}
+{"id": "watch-recursive", "about": "workspace/design.adoc", "rejected": "worktree の直下からまるごと見張り、git が無視するパスの変更は捨てる", "reason": "Linux ではビルドの出力や依存のパッケージのディレクトリまで 1 つずつ見張り、worktree の数だけ増えて上限に届きうる。上限に届くと変更に気付かなくなる。ビルドの間は捨てる変更が大量に届く"}
+{"id": "debouncer-full", "about": "workspace/design.adoc", "rejected": "変更をまとめるのに notify-debouncer-full を使う", "reason": "名前の変更を前後の組にする必要がなく、変わったパスごとに読み直すか消すだけで足りる"}

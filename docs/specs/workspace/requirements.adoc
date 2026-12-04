@@ -6,7 +6,7 @@
 同じリポジトリであれば、いくつの worktree で Claude Code を起動しても、常駐プロセスは 1 つだけ動く。
 
 [[workspace.all-worktrees]]すべての worktree を受け持つ::
-常駐プロセスはリポジトリのすべての worktree の正本を見張り、worktree の追加と削除に自動で追従する。
+常駐プロセスはリポジトリのすべての worktree の正本と、コードからの参照を拾うファイルを見張り、worktree の追加と削除に自動で追従する。
 
 [[workspace.lifecycle]]使われている間だけ動く::
 Claude Code の MCP サーバーがつないだときか、人が UI を開いたときに動き始め、そのリポジトリの Claude Code がすべて終わったら止まる。

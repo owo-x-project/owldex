@@ -35,5 +35,18 @@
 [[plugins.decisions.no-conflict]]並列に書き足してもぶつからない::
 `.gitattributes` で `docs/decisions/*.jsonl` に `merge=union` を指定し、別々のブランチで書き足した行が取り込みでぶつからないようにする。
 
+[[plugins.decisions.check]]`about` の先を検査する::
+`docs/decisions/` の下のファイルについて、次の規則を確かめる。
++
+[cols="1,3"]
+|===
+|規則 |確かめること
+
+|`about-target`
+|`about` の指す文書が `docs/specs/` にあり、`#` の後ろに書いた ID がその文書にあること
+|===
++
+見る範囲は、自分のディレクトリと正本の文書とする。正本の文書が変わったときも、`about` の先を確かめ直す。
+
 [[plugins.decisions.show-beside-specs]]正本の横に示す::
 UI では、記録を `about` の指す正本の横に示す。

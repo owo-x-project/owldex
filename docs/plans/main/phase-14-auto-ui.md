@@ -21,10 +21,12 @@ docs/plans/main/phase-14-auto-ui.md を読み、UI の設計に沿って、常�
 - リンクの横取り、先読み、SSE を受けての取り直しを素の JavaScript で書く
 - 描画した文書の上の差分を、`source_locations` と `similar` で作る。`git show <ref>:<パス>` で比べる相手の版を読む
 - プラグインの表示を、本文の中、右のパネル、プラグインのページ、付随ファイルのページに置く
+- 取捨選択の記録のプラグインに、記録を `about` の指す正本の横に示す表示を足す
 
 ## 受け持つ置き場
 
 - `project/core/owldex/` の UI の配信のコードと `ui/`
+- `project/plugins/decisions/` の表示
 - 常駐プロセスの起動と止まり方は、常駐プロセスのフェーズで作ったものを使う
 
 ## 完了条件

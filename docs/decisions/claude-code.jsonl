@@ -10,3 +10,4 @@
 {"id": "search-cli", "about": "claude-code/design.adoc", "rejected": "search と refs を人が打つコマンドにも出す", "reason": "AI は MCP のツールで使い、人が直接使う機能ではない"}
 {"id": "path-setup", "about": "claude-code/requirements.adoc#claude-code.human-cli", "rejected": "人の PATH に owldex を足す仕組みを設けるか、足し方を案内する", "reason": "Claude Code の中で ! を付けて打てば足りる"}
 {"id": "worktree-tools", "about": "claude-code/design.adoc", "rejected": "worktree の一覧と差分を MCP のツールにする", "reason": "AI は Bash の git で足り、表示は UI が受け持つ"}
+{"id": "hook-wait-watcher", "about": "claude-code/design.adoc", "rejected": "編集の直後のフックは、常駐プロセスのファイルの見張りが変更に気付くのを待ってから結果を受け取る", "reason": "変更をまとめる待ち時間の分だけ遅くなり、待ち合わせの仕組みも要る"}

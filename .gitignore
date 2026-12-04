@@ -1,2 +1,3 @@
 /.owldex/
 /project/core/target/
+/project/plugins/*/target/

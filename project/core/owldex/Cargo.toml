@@ -7,6 +7,7 @@ publish.workspace = true
 [dependencies]
 owldex-model.workspace = true
 owldex-check.workspace = true
+owldex-plugin-host.workspace = true
 clap.workspace = true
 anyhow.workspace = true
 serde.workspace = true

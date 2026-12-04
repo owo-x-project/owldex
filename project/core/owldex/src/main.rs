@@ -4,11 +4,14 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
     process::ExitCode,
+    sync::Arc,
 };
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
-use owldex_check::{Finding, Registry, Severity};
+use owldex_check::{AttachedForm, Finding, Registry, Severity};
+use owldex_model::Workspace;
+use owldex_plugin_host::PluginHost;
 use serde::Serialize;
 
 #[derive(Parser)]
@@ -53,14 +56,33 @@ fn run() -> Result<ExitCode> {
         Command::Check { json, fix } => {
             let cwd = std::env::current_dir().context("今のディレクトリが分からない")?;
             let root = find_root(&cwd)?;
-            // プラグインホストができるまでは、有効なプラグインの宣言はない。
-            let registry = Registry::default();
-            let (findings, fixed) = if fix {
+            let host = PluginHost::load(&root)?;
+            let registry = registry(&host);
+            let (mut findings, fixed, ws) = if fix {
                 let outcome = owldex_check::fix(&root, &registry)?;
-                (outcome.remaining, outcome.fixed)
+                (outcome.remaining, outcome.fixed, Workspace::load(&root)?)
             } else {
-                (owldex_check::check_dir(&root, &registry)?, vec![])
+                let ws = Workspace::load(&root)?;
+                (owldex_check::check(&ws, &registry), vec![], ws)
             };
+            findings.extend(
+                host.check(&root, Arc::new(ws))?
+                    .into_iter()
+                    .map(|f| Finding {
+                        path: f.path,
+                        line: f.line,
+                        column: f.column,
+                        severity: if f.error {
+                            Severity::Error
+                        } else {
+                            Severity::Suggestion
+                        },
+                        rule: f.rule,
+                        message: f.message,
+                    }),
+            );
+            findings.sort();
+            findings.dedup();
             let mut out = std::io::stdout().lock();
             if json {
                 serde_json::to_writer_pretty(
@@ -84,6 +106,21 @@ fn run() -> Result<ExitCode> {
             })
         }
     }
+}
+
+/// 有効なプラグインの `manifest` から、本体の検査に渡す宣言を作る。
+fn registry(host: &PluginHost) -> Registry {
+    let mut registry = Registry::default();
+    for m in host.manifests() {
+        registry
+            .attached_forms
+            .extend(m.attached_forms.iter().map(|f| AttachedForm {
+                kind: f.kind.clone(),
+                extension: f.extension.clone(),
+            }));
+        registry.attributes.extend(m.attributes.iter().cloned());
+    }
+    registry
 }
 
 /// `<パス>:<行>:<桁>: <重さ>[<規則>]: <説明>` の 1 行。

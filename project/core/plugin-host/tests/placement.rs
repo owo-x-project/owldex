@@ -1,0 +1,212 @@
+//! プラグインの要件の「置き方」の節を確かめる。
+
+mod common;
+
+use std::{path::Path, sync::Arc};
+
+use owldex_model::Workspace;
+use owldex_plugin_host::{PluginFinding, PluginHost};
+
+/// `plugins/plan.wasm` に plan を置いた一式。`docs/owldex.toml` はそれをパスで宣言している。
+fn plans_repo() -> std::path::PathBuf {
+    let root = common::temp_repo("plans");
+    std::fs::create_dir_all(root.join("plugins")).unwrap();
+    std::fs::copy(common::plan_wasm(), root.join("plugins/plan.wasm")).unwrap();
+    root
+}
+
+fn cache(root: &Path, suffix: &str) -> std::path::PathBuf {
+    root.join(".owldex/plugins").join(format!("plan{suffix}"))
+}
+
+// owldex: plugin-host.declaration
+// owldex: plugin-host.custom
+#[test]
+fn docs_owldex_toml_がパスで宣言したプラグインを読み込む() {
+    let root = plans_repo();
+    let host = PluginHost::load(&root).unwrap();
+    let names: Vec<_> = host.manifests().map(|m| m.name.as_str()).collect();
+    assert_eq!(names, vec!["plan"]);
+    let plan = host.manifests().next().unwrap();
+    assert_eq!(plan.directory.as_deref(), Some("plans"));
+    assert!(plan.check_scope.own_directory);
+    assert_eq!(plan.interfaces, vec!["check".to_string()]);
+}
+
+// owldex: plugin-host.declaration
+#[test]
+fn 宣言がなければプラグインを読み込まず置き場も作らない() {
+    let root = common::temp_repo("probe");
+    let host = PluginHost::load(&root).unwrap();
+    assert_eq!(host.manifests().count(), 0);
+    assert!(!root.join(".owldex").exists());
+}
+
+// owldex: plugin-host.storage
+#[test]
+fn wasm_とコンパイル済みのキャッシュと_manifest_の結果を_owldex_plugins_に置く() {
+    let root = plans_repo();
+    PluginHost::load(&root).unwrap();
+    assert_eq!(
+        std::fs::read(cache(&root, ".wasm")).unwrap(),
+        std::fs::read(root.join("plugins/plan.wasm")).unwrap()
+    );
+    assert!(cache(&root, ".cwasm").is_file());
+    let saved: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(cache(&root, ".manifest.json")).unwrap()).unwrap();
+    assert_eq!(saved["owldex"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(saved["manifest"]["name"], "plan");
+}
+
+// owldex: plugin-host.storage
+#[test]
+fn キャッシュが使えればコンパイルし直さず_owldex_の版が変わればコンパイルし直す() {
+    let root = plans_repo();
+    let modified = |root: &Path| {
+        std::fs::metadata(cache(root, ".cwasm"))
+            .unwrap()
+            .modified()
+            .unwrap()
+    };
+    PluginHost::load(&root).unwrap();
+    let first = modified(&root);
+    PluginHost::load(&root).unwrap();
+    assert_eq!(modified(&root), first);
+
+    let saved = std::fs::read_to_string(cache(&root, ".manifest.json")).unwrap();
+    let old = saved.replace(
+        &format!("\"owldex\": \"{}\"", env!("CARGO_PKG_VERSION")),
+        "\"owldex\": \"0.0.0\"",
+    );
+    assert_ne!(saved, old);
+    std::fs::write(cache(&root, ".manifest.json"), old).unwrap();
+    PluginHost::load(&root).unwrap();
+    assert_ne!(modified(&root), first);
+    assert_eq!(
+        std::fs::read_to_string(cache(&root, ".manifest.json")).unwrap(),
+        saved
+    );
+}
+
+// owldex: plugin-host.storage
+#[test]
+fn 宣言の先の_wasm_が変わればコンパイルし直す() {
+    let root = plans_repo();
+    PluginHost::load(&root).unwrap();
+    // コンパイル済みのキャッシュを壊し、宣言の先の wasm を変える（末尾に独自のセクションを足す）。
+    std::fs::write(cache(&root, ".cwasm"), b"broken").unwrap();
+    let mut wasm = std::fs::read(root.join("plugins/plan.wasm")).unwrap();
+    wasm.extend_from_slice(&[0x00, 0x04, 0x01, b'x', b'y', b'z']);
+    std::fs::write(root.join("plugins/plan.wasm"), &wasm).unwrap();
+    PluginHost::load(&root).unwrap();
+    assert_eq!(std::fs::read(cache(&root, ".wasm")).unwrap(), wasm);
+    assert_ne!(std::fs::read(cache(&root, ".cwasm")).unwrap(), b"broken");
+}
+
+// owldex: plugin-host.storage
+#[test]
+fn 宣言から外れたプラグインのファイルを消す() {
+    let root = plans_repo();
+    let dir = root.join(".owldex/plugins");
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in ["old.wasm", "old.cwasm", "old.manifest.json"] {
+        std::fs::write(dir.join(f), b"x").unwrap();
+    }
+    PluginHost::load(&root).unwrap();
+    let mut left: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    left.sort();
+    assert_eq!(left, vec!["plan.cwasm", "plan.manifest.json", "plan.wasm"]);
+}
+
+// owldex: plugin-host.declaration
+#[test]
+fn 宣言の名前と_manifest_の名前が違えば誤りにする() {
+    let root = plans_repo();
+    std::fs::write(
+        root.join("docs/owldex.toml"),
+        "[plugins.other]\npath = \"plugins/plan.wasm\"\n",
+    )
+    .unwrap();
+    let e = PluginHost::load(&root).err().unwrap().to_string();
+    assert!(e.contains("宣言の名前と違う"), "{e}");
+}
+
+// owldex: plugin-host.custom
+#[test]
+fn リポジトリの外を指すパスを誤りにする() {
+    let root = plans_repo();
+    std::fs::write(
+        root.join("docs/owldex.toml"),
+        "[plugins.plan]\npath = \"../plan.wasm\"\n",
+    )
+    .unwrap();
+    let e = PluginHost::load(&root).err().unwrap().to_string();
+    assert!(e.contains("リポジトリの中を指す"), "{e}");
+}
+
+#[test]
+fn plan_の検査の結果に_plan_の規則の名前を付けて返す() {
+    let root = plans_repo();
+    let host = PluginHost::load(&root).unwrap();
+    let ws = Arc::new(Workspace::load(&root).unwrap());
+    assert_eq!(
+        host.check(&root, ws).unwrap(),
+        vec![PluginFinding {
+            path: "docs/plans/main/phase-02-review-b--after-side-01.md".to_string(),
+            line: 1,
+            column: 1,
+            error: true,
+            rule: "plan/after-target".to_string(),
+            message: "`--after-side-01` の指すフェーズがない".to_string(),
+        }]
+    );
+}
+
+// owldex: plugin-host.storage
+#[test]
+fn ほかの_worktree_もメインの_worktree_の宣言と置き場を使う() {
+    let main = plans_repo();
+    let linked = main.with_file_name(format!(
+        "{}-linked",
+        main.file_name().unwrap().to_string_lossy()
+    ));
+    let _ = std::fs::remove_dir_all(&linked);
+    let git = |dir: &Path, args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .args([
+                "-c",
+                "user.name=owldex",
+                "-c",
+                "user.email=owldex@example.com",
+            ])
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    git(&main, &["init", "-q"]);
+    git(&main, &["add", "."]);
+    git(&main, &["commit", "-q", "-m", "x"]);
+    git(&main, &["worktree", "add", "-q", linked.to_str().unwrap()]);
+    // ほかの worktree の宣言は使わない。
+    std::fs::write(linked.join("docs/owldex.toml"), "").unwrap();
+
+    let host = PluginHost::load(&linked).unwrap();
+    assert_eq!(host.manifests().count(), 1);
+    assert!(cache(&main, ".cwasm").is_file());
+    assert!(!linked.join(".owldex").exists());
+
+    // 検査は、ほかの worktree のファイルを見る。
+    std::fs::remove_file(linked.join("docs/plans/main/phase-02-review-b--after-side-01.md"))
+        .unwrap();
+    let ws = Arc::new(Workspace::load(&linked).unwrap());
+    assert_eq!(host.check(&linked, ws).unwrap(), vec![]);
+}

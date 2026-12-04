@@ -82,7 +82,9 @@ git で管理するもののうち、リポジトリの直下に置くのは次�
 
 [[code.plugin-projects]]公式プラグインは本体と別にビルドする::
 公式プラグインは、本体の Cargo のワークスペースに入れず、`plugins/<名前>/` ごとに独立してビルドする。
-Rust で作るプラグインは、それぞれが独立した Cargo のプロジェクトとする。
+Rust で作るプラグインは、それぞれが独立した Cargo のプロジェクトとし、`wasm32-wasip2` 向けにビルドしてコンポーネントにする。
+バインディングは、`base` を `include` した自分の world から wit-bindgen の `generate!` で作り、依存する `owldex:plugin` の分も作るよう `generate_all` を指定する。
+Go で作るプラグインは、componentize-go でバインディングとコンポーネントを作る。
 
 [[code.build-output]]ビルドの結果は git で管理しない::
 `target/` などのビルドの結果は、それを作るプロジェクトの中に出し、`.gitignore` に入れる。
@@ -91,9 +93,10 @@ Rust で作るプラグインは、それぞれが独立した Cargo のプロ�
 
 [[code.mise]]ツールの版とタスクを直下の `.mise.toml` で固定する::
 Rust などのツールは mise で用意し、版を番号で固定する。
-Rust は `profile = "minimal"` とし、`rustfmt` と `clippy` を加える。
+Rust は `profile = "minimal"` とし、`rustfmt` と `clippy` を加え、プラグインのために `wasm32-wasip2` のターゲットを入れる。
 `rust-toolchain.toml` は置かない。
 ビルド、テスト、リント、書式の整形はタスクにし、リポジトリの直下から `mise run <タスク>` で動かす。
+タスクは本体と公式プラグインの両方を受け持つ。公式プラグインの wasm のビルドは `build-plugins` とし、このリポジトリの検査（`check`）はその後に動かす。
 
 [[code.edition]]edition は 2024 とする::
 本体の crate は Rust の edition 2024 で書く。
@@ -138,7 +141,12 @@ Rust は `profile = "minimal"` とし、`rustfmt` と `clippy` を加える。
 
 |AsciiDoc の読み込み
 |`asciidoc-parser`
+
+|プラグインの実行（`owldex-plugin-host` だけが使う）
+|`wasmtime`、`wasmtime-wasi`
 |===
++
+Rust で作るプラグインでは、バインディングに `wit-bindgen` を使う。
 
 [[code.std-first]]標準ライブラリで足りることに crate を足さない::
 ディレクトリをたどる、テストから実行ファイルを起動するなど、標準ライブラリで足りることには crate を足さない。
@@ -153,6 +161,8 @@ Rust は `profile = "minimal"` とし、`rustfmt` と `clippy` を加える。
 要件を確かめるテストは、crate の公開の API を通して確かめ、その crate の `tests/` に置く。
 ファイルは正本の節ごとに 1 つとする。
 テストに使う小さな `docs/` の一式は、`tests/fixtures/<場面>/` に置く。
+プラグインホストのテストは、`host` が渡すものをすべて書き出すテスト専用のプラグインを `plugin-host/tests/probe/` に置き、テストの中でビルドして使う。wasm は git で管理しない。
+プラグインを動かすテストは、一式を git の管理の外の一時ディレクトリに写して動かす。git が無視する `target/` の下では、プラグインがファイルを読めない。
 
 [[code.cli-tests]]CLI としての振る舞いは実行ファイルを起動して確かめる::
 出力の形、`--json`、終了コードなど、CLI としての振る舞いのテストは `core/owldex/tests/` に置く。

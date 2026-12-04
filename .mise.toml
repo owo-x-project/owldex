@@ -1,27 +1,45 @@
 [tools]
-rust = { version = "1.98.1", profile = "minimal", components = "rustfmt,clippy" }
+rust = { version = "1.98.1", profile = "minimal", components = "rustfmt,clippy", targets = "wasm32-wasip2" }
 
 [tasks.build]
 description = "本体をビルドする"
 dir = "project/core"
 run = "cargo build --release"
 
+[tasks.build-plugins]
+description = "公式プラグインを wasm にビルドする"
+dir = "project/plugins/plan"
+run = "cargo build --release --target wasm32-wasip2"
+
 [tasks.test]
-description = "本体のテストを動かす"
-dir = "project/core"
-run = ["cargo test", "cargo test --release -p owldex --test output"]
+description = "本体と公式プラグインのテストを動かす"
+run = [
+    "cd project/core && cargo test",
+    "cd project/core && cargo test --release -p owldex --test output",
+    "cd project/plugins/plan && cargo test",
+]
 
 [tasks.lint]
 description = "書式とリントを確かめる"
-dir = "project/core"
-run = ["cargo fmt --check", "cargo clippy --all-targets -- -D warnings"]
+run = [
+    "cd project/core && cargo fmt --check",
+    "cd project/core && cargo clippy --all-targets -- -D warnings",
+    "cd project/plugins/plan && cargo fmt --check",
+    "cd project/plugins/plan && cargo clippy --all-targets -- -D warnings",
+    "cd project/plugins/plan && cargo clippy --target wasm32-wasip2 -- -D warnings",
+    "cd project/core/plugin-host/tests/probe && cargo fmt --check",
+]
 
 [tasks.fmt]
 description = "書式を整える"
-dir = "project/core"
-run = "cargo fmt"
+run = [
+    "cd project/core && cargo fmt",
+    "cd project/plugins/plan && cargo fmt",
+    "cd project/core/plugin-host/tests/probe && cargo fmt",
+]
 
 [tasks.check]
 description = "このリポジトリの docs/ を検査する"
+depends = ["build-plugins"]
 dir = "project/core"
 run = "cargo run --release --quiet -- check"

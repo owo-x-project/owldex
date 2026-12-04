@@ -1,0 +1,559 @@
+//! プラグインに渡す `host` のインターフェースと、WASI の口。
+
+use std::{
+    collections::{BTreeSet, HashMap},
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+};
+
+use owldex_model::{
+    Pos, ReferenceKind as ModelReferenceKind, Workspace, paths, tree,
+    tree::{BlockKind as K, Link as ModelLink},
+};
+use wasmtime::component::{Linker, Resource, ResourceTable};
+use wasmtime_wasi::{
+    WasiCtx, WasiCtxView, WasiView,
+    cli::{WasiCli, WasiCliView},
+    clocks::{WasiClocks, WasiClocksView},
+    filesystem::{WasiFilesystem, WasiFilesystemView},
+    p2::bindings::sync,
+    random::WasiRandom,
+};
+
+use crate::{
+    Error, Manifest,
+    bindings::owldex::plugin::{host, types},
+};
+
+/// `document` の resource の中身。
+pub struct DocumentRep {
+    index: usize,
+}
+
+/// `block` の resource の中身。
+pub struct BlockRep {
+    block: Arc<tree::Block>,
+}
+
+/// 1 回の呼び出しで、すべてのプラグインが共有する worktree の情報。
+pub(crate) struct Context {
+    root: PathBuf,
+    /// git が無視していないファイル。worktree の直下からのパス
+    files: BTreeSet<String>,
+    ws: Arc<Workspace>,
+    macros: Vec<String>,
+    trees: Mutex<HashMap<usize, Arc<tree::Tree>>>,
+}
+
+impl Context {
+    pub fn new(
+        root: PathBuf,
+        files: BTreeSet<String>,
+        ws: Arc<Workspace>,
+        macros: Vec<String>,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            root,
+            files,
+            ws,
+            macros,
+            trees: Mutex::new(HashMap::new()),
+        })
+    }
+
+    fn tree(&self, index: usize) -> Arc<tree::Tree> {
+        let mut trees = self.trees.lock().unwrap_or_else(|e| e.into_inner());
+        trees
+            .entry(index)
+            .or_insert_with(|| Arc::new(tree::build(&self.ws.documents[index], &self.macros)))
+            .clone()
+    }
+
+    /// プラグインの検査が見る範囲にかかるファイル。
+    pub fn in_scope(&self, manifest: &Manifest) -> Vec<String> {
+        let scope = manifest.check_scope;
+        let own = manifest.directory.as_ref().map(|d| format!("docs/{d}/"));
+        self.files
+            .iter()
+            .filter(|f| {
+                let spec = f.strip_prefix("docs/specs/");
+                (scope.own_directory && own.as_ref().is_some_and(|d| f.starts_with(d.as_str())))
+                    || (scope.spec_documents && spec.is_some_and(|s| s.ends_with(".adoc")))
+                    || (scope.attached_files
+                        && spec.is_some_and(|s| {
+                            let name = s.rsplit('/').next().unwrap_or(s);
+                            manifest.attached_forms.iter().any(|form| {
+                                name.strip_suffix(&format!(".{}.{}", form.kind, form.extension))
+                                    .is_some_and(|n| !n.is_empty())
+                            })
+                        }))
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// worktree の直下からのパスを正規の形にする。外に出るなら `None`。
+    fn normalize(&self, path: &str) -> Option<String> {
+        if path.starts_with('/') || path.contains('\\') || path.contains(':') {
+            return None;
+        }
+        paths::normalize("", path).ok()
+    }
+
+    fn lookup(&self, path: &str) -> Result<String, host::FileError> {
+        let path = self.normalize(path).ok_or(host::FileError::OutOfScope)?;
+        if self.files.contains(&path) {
+            Ok(path)
+        } else if !path.is_empty() && self.root.join(&path).exists() {
+            Err(host::FileError::OutOfScope)
+        } else {
+            Err(host::FileError::NotFound)
+        }
+    }
+}
+
+/// プラグインの 1 つの実体が持つ状態。
+pub(crate) struct State {
+    ctx: Arc<Context>,
+    table: ResourceTable,
+    wasi: WasiCtx,
+}
+
+impl State {
+    pub fn new(ctx: Arc<Context>) -> Self {
+        // 読めるディレクトリも、環境変数も渡さない。標準エラー出力だけ、本体のものにつなぐ。
+        let wasi = WasiCtx::builder().inherit_stderr().build();
+        Self {
+            ctx,
+            table: ResourceTable::new(),
+            wasi,
+        }
+    }
+}
+
+impl WasiView for State {
+    fn ctx(&mut self) -> WasiCtxView<'_> {
+        WasiCtxView {
+            ctx: &mut self.wasi,
+            table: &mut self.table,
+        }
+    }
+}
+
+struct HasIo;
+
+impl wasmtime::component::HasData for HasIo {
+    type Data<'a> = &'a mut ResourceTable;
+}
+
+/// WASI のうち、ネットワークを除いた口を結ぶ。ファイルシステムの口は結ぶが、
+/// 読めるディレクトリを渡さないので、プラグインは本体を通さずにファイルに触れられない。
+pub(crate) fn add_wasi_to_linker(l: &mut Linker<State>) -> wasmtime::Result<()> {
+    use wasmtime_wasi::p2::bindings::{cli, clocks, filesystem, random};
+    clocks::wall_clock::add_to_linker::<State, WasiClocks>(l, State::clocks)?;
+    clocks::monotonic_clock::add_to_linker::<State, WasiClocks>(l, State::clocks)?;
+    filesystem::preopens::add_to_linker::<State, WasiFilesystem>(l, State::filesystem)?;
+    sync::filesystem::types::add_to_linker::<State, WasiFilesystem>(l, State::filesystem)?;
+    random::random::add_to_linker::<State, WasiRandom>(l, |t| t.wasi.random())?;
+    random::insecure::add_to_linker::<State, WasiRandom>(l, |t| t.wasi.random())?;
+    random::insecure_seed::add_to_linker::<State, WasiRandom>(l, |t| t.wasi.random())?;
+    cli::exit::add_to_linker::<State, WasiCli>(l, State::cli)?;
+    cli::environment::add_to_linker::<State, WasiCli>(l, State::cli)?;
+    cli::stdin::add_to_linker::<State, WasiCli>(l, State::cli)?;
+    cli::stdout::add_to_linker::<State, WasiCli>(l, State::cli)?;
+    cli::stderr::add_to_linker::<State, WasiCli>(l, State::cli)?;
+    cli::terminal_input::add_to_linker::<State, WasiCli>(l, State::cli)?;
+    cli::terminal_output::add_to_linker::<State, WasiCli>(l, State::cli)?;
+    cli::terminal_stdin::add_to_linker::<State, WasiCli>(l, State::cli)?;
+    cli::terminal_stdout::add_to_linker::<State, WasiCli>(l, State::cli)?;
+    cli::terminal_stderr::add_to_linker::<State, WasiCli>(l, State::cli)?;
+    wasmtime_wasi::p2::bindings::io::error::add_to_linker::<State, HasIo>(l, |t| &mut t.table)?;
+    sync::io::poll::add_to_linker::<State, HasIo>(l, |t| &mut t.table)?;
+    sync::io::streams::add_to_linker::<State, HasIo>(l, |t| &mut t.table)?;
+    Ok(())
+}
+
+/// `root` の worktree で git が無視していないファイル。git の管理の外なら、`.git` を除くすべて。
+pub(crate) fn tracked_files(root: &Path) -> Result<BTreeSet<String>, Error> {
+    let output = std::process::Command::new("git")
+        .args([
+            "ls-files",
+            "-z",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+        ])
+        .current_dir(root)
+        .output();
+    if let Ok(out) = output
+        && out.status.success()
+    {
+        return Ok(out
+            .stdout
+            .split(|b| *b == 0)
+            .filter(|p| !p.is_empty())
+            .filter_map(|p| std::str::from_utf8(p).ok())
+            .filter(|p| root.join(p).is_file())
+            .map(str::to_string)
+            .collect());
+    }
+    let mut files = BTreeSet::new();
+    let mut pending = vec![String::new()];
+    while let Some(dir) = pending.pop() {
+        let full = root.join(&dir);
+        let entries = std::fs::read_dir(&full).map_err(|e| Error::io(&full, e))?;
+        for entry in entries {
+            let entry = entry.map_err(|e| Error::io(&full, e))?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name == ".git" {
+                continue;
+            }
+            let path = if dir.is_empty() {
+                name
+            } else {
+                format!("{dir}/{name}")
+            };
+            let ty = entry.file_type().map_err(|e| Error::io(&full, e))?;
+            if ty.is_dir() {
+                pending.push(path);
+            } else if ty.is_file() {
+                files.insert(path);
+            }
+        }
+    }
+    Ok(files)
+}
+
+fn position(p: Pos) -> types::Position {
+    types::Position {
+        line: p.line as u32,
+        column: p.col as u32,
+    }
+}
+
+fn span(start: Pos, end: Pos) -> types::Span {
+    types::Span {
+        start: position(start),
+        end: position(end),
+    }
+}
+
+/// `docs/specs/` からの相対パスを、worktree の直下からのパスにする。
+fn spec_path(path: &str) -> String {
+    if path.is_empty() {
+        "docs/specs".to_string()
+    } else {
+        format!("docs/specs/{path}")
+    }
+}
+
+fn runs(runs: &[tree::InlineRun]) -> Vec<host::InlineRun> {
+    runs.iter()
+        .map(|r| {
+            let mut style = host::InlineStyle::empty();
+            for (on, flag) in [
+                (r.style.strong, host::InlineStyle::STRONG),
+                (r.style.emphasis, host::InlineStyle::EMPHASIS),
+                (r.style.code, host::InlineStyle::CODE),
+                (r.style.mark, host::InlineStyle::MARK),
+                (r.style.superscript, host::InlineStyle::SUPERSCRIPT),
+                (r.style.subscript, host::InlineStyle::SUBSCRIPT),
+            ] {
+                if on {
+                    style |= flag;
+                }
+            }
+            host::InlineRun {
+                text: r.text.clone(),
+                style,
+                link: r.link.as_ref().map(|l| match l {
+                    ModelLink::Url(u) => host::Link::Url(u.clone()),
+                    ModelLink::Xref(p, a) => host::Link::Xref((p.clone(), a.clone())),
+                }),
+            }
+        })
+        .collect()
+}
+
+fn attributes(attrs: &[(String, String)]) -> Vec<host::Attribute> {
+    attrs
+        .iter()
+        .map(|(name, value)| host::Attribute {
+            name: name.clone(),
+            value: value.clone(),
+        })
+        .collect()
+}
+
+impl State {
+    fn new_document(&mut self, index: usize) -> Resource<DocumentRep> {
+        self.table
+            .push(DocumentRep { index })
+            .expect("resource の表があふれた")
+    }
+
+    fn new_block(&mut self, block: Arc<tree::Block>) -> Resource<BlockRep> {
+        self.table
+            .push(BlockRep { block })
+            .expect("resource の表があふれた")
+    }
+
+    fn document(&self, r: &Resource<DocumentRep>) -> &owldex_model::Document {
+        let rep = self.table.get(r).expect("渡した document の取っ手");
+        &self.ctx.ws.documents[rep.index]
+    }
+
+    fn block(&self, r: &Resource<BlockRep>) -> Arc<tree::Block> {
+        self.table
+            .get(r)
+            .expect("渡した block の取っ手")
+            .block
+            .clone()
+    }
+}
+
+impl types::Host for State {}
+
+impl host::Host for State {
+    fn read_file(&mut self, path: String) -> Result<Vec<u8>, host::FileError> {
+        let path = self.ctx.lookup(&path)?;
+        std::fs::read(self.ctx.root.join(path)).map_err(|_| host::FileError::NotFound)
+    }
+
+    fn read_text(&mut self, path: String) -> Result<String, host::FileError> {
+        let bytes = self.read_file(path)?;
+        String::from_utf8(bytes).map_err(|_| host::FileError::NotText)
+    }
+
+    fn list_files(&mut self, dir: String) -> Result<Vec<String>, host::FileError> {
+        let dir = self
+            .ctx
+            .normalize(&dir)
+            .ok_or(host::FileError::OutOfScope)?;
+        if dir.is_empty() {
+            return Ok(self.ctx.files.iter().cloned().collect());
+        }
+        let prefix = format!("{dir}/");
+        let found: Vec<String> = self
+            .ctx
+            .files
+            .range(prefix.clone()..)
+            .take_while(|f| f.starts_with(&prefix))
+            .cloned()
+            .collect();
+        if found.is_empty() && !self.ctx.root.join(&dir).is_dir() {
+            return Err(host::FileError::NotFound);
+        }
+        Ok(found)
+    }
+
+    fn nodes(&mut self) -> Vec<host::Node> {
+        self.ctx
+            .ws
+            .nodes
+            .iter()
+            .map(|n| host::Node {
+                path: spec_path(&n.path),
+                files: n.files.iter().map(|f| spec_path(&n.file_path(f))).collect(),
+                children: n
+                    .children
+                    .iter()
+                    .map(|c| spec_path(&owldex_model::join(&n.path, c)))
+                    .collect(),
+            })
+            .collect()
+    }
+
+    fn requirements(&mut self) -> Vec<host::Requirement> {
+        let mut out = vec![];
+        for i in 0..self.ctx.ws.documents.len() {
+            for r in &self.ctx.tree(i).requirements {
+                out.push(host::Requirement {
+                    id: r.id.clone(),
+                    heading: r.heading.clone(),
+                    body: r.body.clone(),
+                    path: r.path.clone(),
+                    span: span(r.start, r.end),
+                });
+            }
+        }
+        out
+    }
+
+    fn references(&mut self) -> Vec<host::Reference> {
+        let mut out = vec![];
+        for doc in &self.ctx.ws.documents {
+            for r in &doc.references {
+                let target = paths::target_of(doc, r);
+                let (resolved, anchor) = match &target {
+                    paths::Target::SameDocument(a) => (Some(spec_path(&doc.path)), Some(a.clone())),
+                    paths::Target::Spec { path, anchor } => (
+                        paths::exists(&self.ctx.ws, &target).then(|| spec_path(path)),
+                        anchor.clone(),
+                    ),
+                    paths::Target::Outside(p) => {
+                        let rel = paths::normalize("docs/specs", p).ok();
+                        (rel.filter(|p| self.ctx.files.contains(p)), None)
+                    }
+                    paths::Target::External => (None, None),
+                };
+                let len = r.target.chars().count().max(1);
+                out.push(host::Reference {
+                    kind: match r.kind {
+                        ModelReferenceKind::Xref => host::ReferenceKind::Xref,
+                        ModelReferenceKind::Include => host::ReferenceKind::Include,
+                        ModelReferenceKind::Image => host::ReferenceKind::Image,
+                    },
+                    path: spec_path(&doc.path),
+                    span: span(r.pos, Pos::new(r.pos.line, r.pos.col + len - 1)),
+                    target: r.target.clone(),
+                    resolved_path: resolved,
+                    anchor,
+                });
+            }
+        }
+        out
+    }
+
+    fn test_references(&mut self) -> Vec<host::TestReference> {
+        // テストのコードとして読むファイルと、コメントの見分け方はまだ決めていない。
+        vec![]
+    }
+
+    fn documents(&mut self) -> Vec<Resource<DocumentRep>> {
+        (0..self.ctx.ws.documents.len())
+            .map(|i| self.new_document(i))
+            .collect()
+    }
+
+    fn find_document(&mut self, path: String) -> Option<Resource<DocumentRep>> {
+        let rel = self.ctx.normalize(&path)?;
+        let rel = rel.strip_prefix("docs/specs/")?;
+        let index = self
+            .ctx
+            .ws
+            .documents
+            .binary_search_by(|d| d.path.as_str().cmp(rel))
+            .ok()?;
+        Some(self.new_document(index))
+    }
+}
+
+impl host::HostDocument for State {
+    fn path(&mut self, r: Resource<DocumentRep>) -> String {
+        spec_path(&self.document(&r).path)
+    }
+
+    fn title(&mut self, r: Resource<DocumentRep>) -> Option<String> {
+        self.document(&r).title.as_ref().map(|(t, _)| t.clone())
+    }
+
+    fn attributes(&mut self, r: Resource<DocumentRep>) -> Vec<host::Attribute> {
+        self.document(&r)
+            .attributes
+            .iter()
+            .filter(|a| !a.in_body)
+            .map(|a| host::Attribute {
+                name: a.name.clone(),
+                value: a.value.clone(),
+            })
+            .collect()
+    }
+
+    fn source(&mut self, r: Resource<DocumentRep>) -> String {
+        self.document(&r).source.clone()
+    }
+
+    fn blocks(&mut self, r: Resource<DocumentRep>) -> Vec<Resource<BlockRep>> {
+        let index = self.table.get(&r).expect("渡した document の取っ手").index;
+        let tree = self.ctx.tree(index);
+        tree.blocks
+            .iter()
+            .map(|b| self.new_block(Arc::new(b.clone())))
+            .collect()
+    }
+
+    fn drop(&mut self, r: Resource<DocumentRep>) -> wasmtime::Result<()> {
+        self.table.delete(r)?;
+        Ok(())
+    }
+}
+
+impl host::HostBlock for State {
+    fn kind(&mut self, r: Resource<BlockRep>) -> host::BlockKind {
+        match self.block(&r).kind {
+            K::Section => host::BlockKind::Section,
+            K::Paragraph => host::BlockKind::Paragraph,
+            K::UnorderedList => host::BlockKind::UnorderedList,
+            K::OrderedList => host::BlockKind::OrderedList,
+            K::DescriptionList => host::BlockKind::DescriptionList,
+            K::ListItem => host::BlockKind::ListItem,
+            K::DescriptionItem => host::BlockKind::DescriptionItem,
+            K::Listing => host::BlockKind::Listing,
+            K::Literal => host::BlockKind::Literal,
+            K::Table => host::BlockKind::Table,
+            K::TableRow => host::BlockKind::TableRow,
+            K::TableCell => host::BlockKind::TableCell,
+            K::Image => host::BlockKind::Image,
+            K::Admonition => host::BlockKind::Admonition,
+            K::Quote => host::BlockKind::Quote,
+            K::Example => host::BlockKind::Example,
+            K::Sidebar => host::BlockKind::Sidebar,
+            K::Open => host::BlockKind::Open,
+            K::ThematicBreak => host::BlockKind::ThematicBreak,
+            K::PageBreak => host::BlockKind::PageBreak,
+            K::BlockMacro => host::BlockKind::BlockMacro,
+            K::Other => host::BlockKind::Other,
+        }
+    }
+
+    fn span(&mut self, r: Resource<BlockRep>) -> types::Span {
+        let b = self.block(&r);
+        span(b.start, b.end)
+    }
+
+    fn id(&mut self, r: Resource<BlockRep>) -> Option<String> {
+        self.block(&r).id.clone()
+    }
+
+    fn title(&mut self, r: Resource<BlockRep>) -> Vec<host::InlineRun> {
+        runs(&self.block(&r).title)
+    }
+
+    fn term(&mut self, r: Resource<BlockRep>) -> Vec<host::InlineRun> {
+        runs(&self.block(&r).term)
+    }
+
+    fn attributes(&mut self, r: Resource<BlockRep>) -> Vec<host::Attribute> {
+        attributes(&self.block(&r).attributes)
+    }
+
+    fn content(&mut self, r: Resource<BlockRep>) -> Vec<host::InlineRun> {
+        runs(&self.block(&r).content)
+    }
+
+    fn source(&mut self, r: Resource<BlockRep>) -> String {
+        self.block(&r).source.clone()
+    }
+
+    fn macro_name(&mut self, r: Resource<BlockRep>) -> Option<String> {
+        self.block(&r).macro_name.clone()
+    }
+
+    fn target(&mut self, r: Resource<BlockRep>) -> Option<String> {
+        self.block(&r).target.clone()
+    }
+
+    fn children(&mut self, r: Resource<BlockRep>) -> Vec<Resource<BlockRep>> {
+        let b = self.block(&r);
+        b.children
+            .iter()
+            .map(|c| self.new_block(Arc::new(c.clone())))
+            .collect()
+    }
+
+    fn drop(&mut self, r: Resource<BlockRep>) -> wasmtime::Result<()> {
+        self.table.delete(r)?;
+        Ok(())
+    }
+}

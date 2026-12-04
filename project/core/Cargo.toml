@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["owldex", "model", "check"]
+members = ["owldex", "model", "check", "plugin-host"]
 
 [workspace.package]
 version = "0.1.0"
@@ -10,12 +10,16 @@ publish = false
 [workspace.dependencies]
 owldex-model = { path = "model" }
 owldex-check = { path = "check" }
+owldex-plugin-host = { path = "plugin-host" }
 asciidoc-parser = "0.31.2"
 clap = { version = "4", features = ["derive"] }
 anyhow = "1"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+toml = "1"
+wasmtime = { version = "51", default-features = false, features = ["component-model", "cranelift", "runtime", "std", "parallel-compilation"] }
+wasmtime-wasi = { version = "51", default-features = false, features = ["p2"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

@@ -1,6 +1,8 @@
 //! 文書モデル。`docs/` を読み、検査や検索が共有する形にする。
 
 mod parse;
+pub mod paths;
+pub mod tree;
 
 use std::path::{Path, PathBuf};
 

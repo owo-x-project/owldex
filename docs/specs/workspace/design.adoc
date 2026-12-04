@@ -40,6 +40,12 @@
 |git の共通ディレクトリの場所
 |`git rev-parse --git-common-dir`
 
+|worktree の直下とメインの worktree の場所
+|`git rev-parse --path-format=absolute --show-toplevel --git-common-dir`
+
+|プラグインが読めるファイル（git が無視していないファイル）
+|`git ls-files --cached --others --exclude-standard`
+
 |worktree の一覧
 |`git worktree list --porcelain`
 

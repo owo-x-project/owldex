@@ -22,3 +22,4 @@
 {"id": "requirement-tests-in-src", "about": "code/index.adoc#code.requirement-tests", "rejected": "要件を確かめるテストもソースの中の `#[cfg(test)]` に書く", "reason": "中の作りに依存したテストになりやすく、要件のテストの置き場が散らばる"}
 {"id": "english-test-names", "about": "code/index.adoc#code.test-names", "rejected": "テストの関数名を英語にする", "reason": "正本の言葉と対応させるのに一手間かかる"}
 {"id": "test-ids-on-one-line", "about": "code/index.adoc#code.test-reference", "rejected": "1 行の `owldex:` のコメントに複数の ID を並べる", "reason": "grep や差分で 1 件ずつ見えなくなる"}
+{"id": "plugin-wasm-in-git", "about": "code/index.adoc#code.requirement-tests", "rejected": "テストに使うプラグインの wasm を git で管理する", "reason": "ビルドの結果を git に入れることになり、ソースと食い違う"}

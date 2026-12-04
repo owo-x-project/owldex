@@ -2,7 +2,7 @@
 
 mod fix;
 mod ids;
-mod paths;
+use owldex_model::paths;
 mod placement;
 mod refs;
 mod syntax;

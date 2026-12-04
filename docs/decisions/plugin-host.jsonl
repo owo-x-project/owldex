@@ -34,3 +34,8 @@
 {"id": "block-kind-as-string", "about": "plugin-host/design.adoc", "rejected": "ブロックの種類を文字列で返す", "reason": "型で守れない。0.x の間は列挙に種類を足すのも気軽にできる"}
 {"id": "assets-in-manifest-record", "about": "plugin-host/design.adoc", "rejected": "独自の部品の JS と CSS を manifest の get の結果に含める", "reason": "キャッシュに保存する申告が大きくなる"}
 {"id": "escaped-export-name", "about": "plugin-host/design.adoc", "rejected": "書き出しのインターフェースを %export と書いて export の名前を保つ", "reason": "world でもバインディングでも書きにくい"}
+{"id": "host-world-in-package", "about": "plugin-host/design.adoc", "rejected": "本体が読み込みに使う、base と任意のインターフェースをまとめた world を owldex:plugin に足す", "reason": "パッケージが base だけを用意する形が崩れ、プラグインの作者に使わない world が見える"}
+{"id": "cache-by-mtime", "about": "plugin-host/design.adoc", "rejected": "パスで宣言した wasm を写さず、更新日時でキャッシュが古いかを決める", "reason": "checkout などで更新日時が当てにならない。写した wasm と中身を比べれば確実に分かる"}
+{"id": "own-gitignore-parser", "about": "plugin-host/design.adoc", "rejected": "git を呼ばずに .gitignore を自前で読み、プラグインが読めるファイルを決める", "reason": "グローバルの設定、info/exclude、入れ子の .gitignore など、git の無視の規則を写すことになる"}
+{"id": "auto-section-ids", "about": "plugin-host/design.adoc", "rejected": "自動で付いたセクションの ID も block の id で渡す", "reason": "WIT の説明と食い違い、見出しを変えるだけで ID が変わる"}
+{"id": "tree-own-resolution", "about": "plugin-host/design.adoc", "rejected": "文書の木の xref の先と要件を、本体の検査とは別に解釈する", "reason": "本体とプラグインで解釈が食い違う"}

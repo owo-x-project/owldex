@@ -1,0 +1,14 @@
+# host の全体を wasmtime の上で確かめるための、テスト専用のプラグイン。
+[package]
+name = "owldex-plugin-probe"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wit-bindgen = "0.64.0"
+
+[workspace]

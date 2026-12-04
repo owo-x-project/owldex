@@ -1,0 +1,36 @@
+= 見本
+:description: 説明
+:toc: left
+
+前書きの *太字* と _強調_ と `コード`。
+
+== 要件
+
+[[probe.first]]最初の要件::
+本文の 1 行目。
++
+本文の 2 行目は xref:design.adoc#probe.anchor[設計] を指す。
+
+== 表示
+
+image::refund.flow.d2[]
+
+api-index::[tag=a, "b c"]
+
+unknown::[]
+
+.表の題
+[cols="1,2"]
+|===
+|名前 |説明
+
+|a
+|*b*
+|===
+
+[source,rust]
+----
+fn main() {}
+----
+
+* 項目 https://example.com[リンク]

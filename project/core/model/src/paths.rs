@@ -1,6 +1,6 @@
 //! `docs/specs/` を基準にした相対パスの計算。
 
-use owldex_model::{Document, Reference, ReferenceKind, Workspace, parent};
+use crate::{Document, Reference, ReferenceKind, Workspace, parent};
 
 /// 参照の先。
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -16,3 +16,5 @@
 {"id": "pdf-os-fonts", "about": "plugins/pdf/index.adoc#plugins.pdf.same-output", "rejected": "host が OS の日本語のフォントをプラグインに渡す", "reason": "OS ごとに PDF が変わり、worktree の外を読む仕組みを host に足すことになる"}
 {"id": "pdf-repo-fonts", "about": "plugins/pdf/index.adoc#plugins.pdf.same-output", "rejected": "同梱のフォントに加え、リポジトリに置いたフォントも使えるようにする", "reason": "利用者がフォントを置いてパスを指定する手間が要り、同梱で足りる"}
 {"id": "pdf-cjk-full-font", "about": "architecture.adoc", "rejected": "Noto Sans CJK の全体を PDF のプラグインに同梱する", "reason": "ウェイトが 1 つしかなく、日本語の見出しが太字にならない"}
+{"id": "plan-unknown-headings", "about": "plugins/plan/index.adoc#plugins.plan.check", "rejected": "決まった 5 つの見出しのほかの ## の節を、すべて持ち越しを溜める節とする", "reason": "フェーズに要る補足の節まで誤りになる"}
+{"id": "plan-ls-with-check", "about": "plugins/plan/index.adoc#plugins.plan.derived-status", "rejected": "plan プラグインを作るときに plan_ls のコマンドもあわせて作る", "reason": "呼び出す MCP サーバーがまだなく、確かめられない"}

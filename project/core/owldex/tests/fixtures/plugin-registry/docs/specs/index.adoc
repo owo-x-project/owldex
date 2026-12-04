@@ -1,0 +1,6 @@
+= 見本
+:description: 見本
+:toc: left
+:probe-attr: x
+
+image::refund.flow.d2[]

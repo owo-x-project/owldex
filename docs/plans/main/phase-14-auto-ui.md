@@ -33,3 +33,4 @@ docs/plans/main/phase-14-auto-ui.md を読み、UI の設計に沿って、常�
 ## 完了条件
 
 このリポジトリの正本を UI で読め、worktree の切り替え、検索、コードの表示、差分の強調、ファイルの変更の反映が動くことを確かめ、`mise run check`、`mise run test`、`mise run lint` が通っている。
+最後に AskUserQuestion でユーザーに問題がないかを確かめ、合意を得ている。

@@ -31,3 +31,4 @@ UI はこの常駐プロセスが配るので、UI より先に作る。
 ## 完了条件
 
 複数の worktree から `owldex mcp` を起動しても常駐プロセスが 1 つだけ動き、MCP の `search` と `refs` と `mv` が結果を返し、ファイルの変更と編集の直後のフックの頼みで検査の結果が変わり、接続がなくなると止まることをテストで確かめ、`mise run check`、`mise run test`、`mise run lint` が通っている。
+最後に AskUserQuestion でユーザーに問題がないかを確かめ、合意を得ている。

@@ -29,3 +29,4 @@ docs/plans/main/phase-12b-auto-plugin-reference-checks.md を読み、作業計�
 ## 完了条件
 
 このリポジトリで `owldex check` が両方のプラグインの規則を走らせて誤りを出さず、壊した参照を指摘することをテストで確かめ、`mise run check`、`mise run test`、`mise run lint` が通っている。
+最後に AskUserQuestion でユーザーに問題がないかを確かめ、合意を得ている。

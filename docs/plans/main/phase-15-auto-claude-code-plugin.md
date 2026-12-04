@@ -31,3 +31,4 @@ docs/plans/main/phase-15-auto-claude-code-plugin.md を読み、配布の設計�
 ## 完了条件
 
 このリポジトリを marketplace として Claude Code に入れ、手元でビルドした実行ファイルで MCP サーバーとフックが動くことを確かめ、起動スクリプトのテストと、`mise run check`、`mise run test`、`mise run lint` が通っている。
+最後に AskUserQuestion でユーザーに問題がないかを確かめ、合意を得ている。

@@ -21,3 +21,4 @@ docs/plans/main/phase-15b-review-estimate-plugin.md を読み、何を決める�
 ## 完了条件
 
 決めたことにユーザーが合意し、その結論が `estimate` のノードとして正本に、採らなかった案が取捨選択の記録に書かれ、作るフェーズが作業計画に足されている。
+最後に AskUserQuestion でユーザーに問題がないかを確かめ、合意を得ている。

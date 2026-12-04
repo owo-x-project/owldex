@@ -47,6 +47,8 @@ pub struct WorktreeInfo {
     /// git が `<共通ディレクトリ>/worktrees/<名前>` に付けた名前。メインの worktree は空。
     pub name: String,
     pub root: PathBuf,
+    /// 切り出しているブランチの名前。HEAD がブランチを指していなければ `None`。
+    pub branch: Option<String>,
 }
 
 /// リポジトリの worktree の一覧。ディレクトリのない worktree と bare のものは除く。
@@ -67,9 +69,12 @@ pub fn worktrees(any_root: &Path) -> Result<Vec<WorktreeInfo>> {
     for record in text.split("\0\0") {
         let mut path = None;
         let mut bare = false;
+        let mut branch = None;
         for field in record.split('\0') {
             if let Some(p) = field.strip_prefix("worktree ") {
                 path = Some(PathBuf::from(p));
+            } else if let Some(b) = field.strip_prefix("branch ") {
+                branch = Some(b.strip_prefix("refs/heads/").unwrap_or(b).to_string());
             } else if field == "bare" {
                 bare = true;
             }
@@ -90,6 +95,7 @@ pub fn worktrees(any_root: &Path) -> Result<Vec<WorktreeInfo>> {
         list.push(WorktreeInfo {
             name,
             root: canonical(&path),
+            branch,
         });
     }
     Ok(list)
@@ -150,4 +156,20 @@ fn strip_verbatim(p: PathBuf) -> PathBuf {
         Some(rest) if !rest.starts_with("UNC") => PathBuf::from(rest.to_string()),
         _ => p,
     }
+}
+
+/// `git show <rev>:<path>` で読んだ、`rev` の版の `path`（worktree の直下から）の中身。
+/// `rev` にそのファイルがない、または `rev` がなければ `None`。改行は LF にそろえる。
+pub fn show(root: &Path, rev: &str, path: &str) -> Option<String> {
+    let out = Command::new("git")
+        .arg("show")
+        .arg(format!("{rev}:{path}"))
+        .current_dir(root)
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n"))
 }

@@ -331,7 +331,7 @@ fn mv(state: &mut State, worktree: &str, args: &Value) -> Result<(String, Change
     reread.push(outcome.from.clone());
     reread.sort();
     reread.dedup();
-    let ran = wt.apply(&reread, host.as_ref(), registry);
+    let ran = wt.apply(&reread, host.as_deref(), registry);
     let mut findings = owldex_check::related(&wt.ws, &wt.code, wt.core_findings(), &changed);
     findings.extend(ran.into_iter().flat_map(|(_, f)| f));
     findings.sort();

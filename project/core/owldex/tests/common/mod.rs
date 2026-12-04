@@ -86,6 +86,12 @@ pub fn plan_wasm() -> PathBuf {
     build_plugin(&dir, &dir.join("target"), "owldex_plugin_plan.wasm")
 }
 
+/// 公式プラグイン `decisions` の wasm。
+pub fn decisions_wasm() -> PathBuf {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/decisions");
+    build_plugin(&dir, &dir.join("target"), "owldex_plugin_decisions.wasm")
+}
+
 /// host が渡すものを書き出す、テスト用のプラグインの wasm。
 pub fn probe_wasm() -> PathBuf {
     let core = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");

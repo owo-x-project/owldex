@@ -1,0 +1,447 @@
+//! 常駐プロセスが配る UI を、常駐プロセスを起動して HTTP で確かめる。
+
+mod common;
+
+use std::{
+    io::{BufRead, BufReader, Read, Write},
+    net::TcpStream,
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    time::Duration,
+};
+
+use common::{decisions_wasm, git, git_repo, probe_wasm, state_dir, wait_until};
+
+/// テストのために起動した常駐プロセスと、止めないための SSE の接続。
+struct Ui {
+    child: Child,
+    port: u16,
+    events: BufReader<TcpStream>,
+}
+
+impl Ui {
+    fn start(main: &Path) -> Self {
+        let child = Command::new(env!("CARGO_BIN_EXE_owldex"))
+            .arg("daemon")
+            .arg(main)
+            .stdout(Stdio::null())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .unwrap();
+        let info = state_dir(main).join("daemon.json");
+        assert!(wait_until(30, || info.exists()), "常駐プロセスが起動しない");
+        let json: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&info).unwrap()).unwrap();
+        let port = json["port"].as_u64().unwrap() as u16;
+        // 読み込みを終えるまでは、頼みを待たされる。
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        write!(stream, "GET /events HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_millis(500)))
+            .unwrap();
+        let mut events = BufReader::new(stream);
+        let mut status = String::new();
+        events.read_line(&mut status).unwrap();
+        assert!(status.starts_with("HTTP/1.1 200"), "{status}");
+        Self {
+            child,
+            port,
+            events,
+        }
+    }
+
+    /// GET して、状態の番号と本文を返す。
+    fn get(&self, path: &str) -> (u16, String) {
+        let mut s = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        write!(
+            s,
+            "GET {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
+        )
+        .unwrap();
+        let mut raw = vec![];
+        s.read_to_end(&mut raw).unwrap();
+        let text = String::from_utf8_lossy(&raw).into_owned();
+        let (head, body) = text.split_once("\r\n\r\n").unwrap();
+        let status = head.split_whitespace().nth(1).unwrap().parse().unwrap();
+        (status, body.to_string())
+    }
+
+    fn page(&self, path: &str) -> String {
+        let (status, body) = self.get(path);
+        assert_eq!(status, 200, "{path}: {body}");
+        body
+    }
+
+    /// `name` の知らせを、`secs` 秒まで待つ。来たら中身を返す。
+    fn wait_event(&mut self, name: &str, secs: u64) -> Option<String> {
+        let end = std::time::Instant::now() + Duration::from_secs(secs);
+        let mut event = String::new();
+        loop {
+            if std::time::Instant::now() > end {
+                return None;
+            }
+            let mut line = String::new();
+            match self.events.read_line(&mut line) {
+                Ok(0) => panic!("SSE が切れた"),
+                Ok(_) => {}
+                Err(_) => continue,
+            }
+            let line = line.trim_end();
+            if let Some(e) = line.strip_prefix("event:") {
+                event = e.trim().to_string();
+            } else if let Some(d) = line.strip_prefix("data:")
+                && event == name
+            {
+                return Some(d.trim().to_string());
+            }
+        }
+    }
+}
+
+impl Drop for Ui {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// UI の fixture を git のリポジトリにし、要件を指すコードとプラグインを置く。
+fn repo(name: &str) -> PathBuf {
+    let root = git_repo("ui", name);
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::create_dir_all(root.join("tests")).unwrap();
+    // 要件を指すコードのコメントは、このリポジトリの検査が拾わないよう、ここで書く。
+    std::fs::write(
+        root.join("src/lib.rs"),
+        "pub fn one() {}\n\n// owldex-impl: a.one\npub fn two() {}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("tests/a.rs"),
+        "#[test]\nfn x() {}\n\n// owldex-test: a.one\n#[test]\nfn y() {}\n",
+    )
+    .unwrap();
+    std::fs::copy(probe_wasm(), root.join("probe.wasm")).unwrap();
+    std::fs::copy(decisions_wasm(), root.join("decisions.wasm")).unwrap();
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "code"]);
+    root
+}
+
+fn enc(s: &str) -> String {
+    s.bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-_.~/:".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
+}
+
+// owldex-test: ui.server-rendered
+// owldex-test: ui.readable
+// owldex-test: ui.minimal
+#[test]
+fn 正本の_html_をサーバーで作り_目次とパンくずリストと一緒に返す() {
+    let main = repo("render");
+    let ui = Ui::start(&main);
+    let page = ui.page("/specs/a/index.adoc");
+    assert!(page.starts_with("<!DOCTYPE html>"), "{page}");
+    assert!(page.contains("<title>A</title>"), "{page}");
+    assert!(page.contains("<h1>A</h1>"), "{page}");
+    // 日本語の文の途中の改行は、空白として組まない。
+    assert!(page.contains("最初の文。次の文。"), "{page}");
+    // 目次とパンくずリスト。
+    assert!(page.contains("href=\"#_要件\">要件</a>"), "{page}");
+    assert!(
+        page.contains("popovertarget=\"crumb-1\">a</button>"),
+        "{page}"
+    );
+    // 見出しの印に説明を付け、補足の文は置かない。
+    assert!(page.contains("title=\"差分\""), "{page}");
+    // ルートとノードは index.adoc を出す。
+    assert!(ui.page("/").contains("<h1>例</h1>"));
+    assert!(ui.page("/specs/a/").contains("<h1>A</h1>"));
+    assert_eq!(ui.get("/specs/nothing.adoc").0, 404);
+}
+
+// owldex-test: ui.requirement-cards
+#[test]
+fn 要件の見出しに_id_と設計とテストと実装の数を添える() {
+    let main = repo("cards");
+    let ui = Ui::start(&main);
+    let page = ui.page("/specs/a/index.adoc");
+    assert!(
+        page.contains("<dt class=\"hdlist1 req\" id=\"a.one\">"),
+        "{page}"
+    );
+    assert!(page.contains("data-copy=\"a.one\""), "{page}");
+    let one = &page[page.find("id=\"a.one\"").unwrap()..page.find("id=\"a.two\"").unwrap()];
+    assert!(
+        one.contains("title=\"設計からの参照\"")
+            && one.contains(&format!("href=\"/search?q={}\"", enc("refs:a.one"))),
+        "{one}"
+    );
+    assert!(one.contains("href=\"?code=test:a.one\""), "{one}");
+    assert!(one.contains("href=\"?code=impl:a.one\""), "{one}");
+    // 参照のない数は押せない。
+    let two = &page[page.find("id=\"a.two\"").unwrap()..];
+    assert!(
+        !two[..two.find("</dt>").unwrap()].contains("code="),
+        "{two}"
+    );
+}
+
+// owldex-test: ui.code-preview
+#[test]
+fn テストと実装のコードを右のパネルに開き_コメントの行を目立たせる() {
+    let main = repo("code");
+    let ui = Ui::start(&main);
+    let page = ui.page("/specs/a/index.adoc?code=test:a.one");
+    let panel = &page[page.find("<aside").unwrap()..];
+    assert!(
+        panel.starts_with("<aside class=\"open\" id=\"panel\""),
+        "{panel}"
+    );
+    assert!(panel.contains(">tests/a.rs</a>"), "{panel}");
+    assert!(panel.contains("data-focus=\"3\""), "{panel}");
+    assert!(panel.contains("class=\"language-rust\""), "{panel}");
+    assert!(panel.contains("fn y() {}"), "{panel}");
+    assert!(
+        panel.contains("href=\"/specs/a/index.adoc\""),
+        "閉じる: {panel}"
+    );
+    // 開いている数は差し色にする。
+    assert!(page.contains("class=\"cnt on\""), "{page}");
+    // 既定は閉じている。
+    let closed = ui.page("/specs/a/index.adoc");
+    assert!(
+        closed.contains("<aside class=\"\" id=\"panel\""),
+        "{closed}"
+    );
+}
+
+// owldex-test: ui.worktrees
+// owldex-test: ui.diff
+#[test]
+fn ほかの_worktree_の正本を開き_描画した文書の上とソースで差分を示す() {
+    let main = repo("worktrees");
+    let wt = main.with_file_name(format!(
+        "{}-wt",
+        main.file_name().unwrap().to_string_lossy()
+    ));
+    let _ = std::fs::remove_dir_all(&wt);
+    git(
+        &main,
+        &["worktree", "add", "-q", "-b", "side", wt.to_str().unwrap()],
+    );
+    let doc = wt.join("docs/specs/a/index.adoc");
+    let text = std::fs::read_to_string(&doc).unwrap();
+    std::fs::write(
+        &doc,
+        text.replace("最初の文。", "最初の新しい文。")
+            .replace("[[a.two]]二つめ::\n二つめの文。\n", "")
+            .replace("== 表示", "[[a.three]]三つめ::\n足した文。\n\n== 表示"),
+    )
+    .unwrap();
+    let name = wt.file_name().unwrap().to_string_lossy().into_owned();
+    let ui = Ui::start(&main);
+
+    // worktree の名前は git が付けた名前で、URL に含める。
+    let page = ui.page(&format!("/w/{name}/specs/a/index.adoc"));
+    assert!(page.contains("最初の新しい文。"), "{page}");
+    assert!(
+        page.contains(&format!("data-worktree=\"{name}\"")),
+        "{page}"
+    );
+    assert!(
+        page.contains("href=\"/specs/a/index.adoc\">main</a>"),
+        "{page}"
+    );
+    assert!(!ui.page("/specs/a/index.adoc").contains("最初の新しい文。"));
+
+    // 描画した文書の上の強調。比べる相手は、ほかの worktree と、今のブランチの origin。
+    let diff = ui.page(&format!("/w/{name}/specs/a/index.adoc?diff=main"));
+    assert!(diff.contains("最初の<ins>新しい</ins>文。"), "{diff}");
+    assert!(
+        diff.contains("class=\"hdlist1 diff-ins req\" id=\"a.three\""),
+        "{diff}"
+    );
+    assert!(
+        diff.contains("class=\"hdlist1 diff-del req\" id=\"a.two\""),
+        "{diff}"
+    );
+    assert!(diff.contains("data-diff-worktree=\"\""), "{diff}");
+    assert!(diff.contains("<option value=\"/w/"), "{diff}");
+    assert!(diff.contains(">origin/side</option>"), "{diff}");
+    // 差分の間は、正本へのリンクにも差分を付け続ける。
+    assert!(diff.contains("/specs/a/index.adoc?diff=main"), "{diff}");
+
+    // ソースの差分。
+    let source = ui.page(&format!(
+        "/w/{name}/specs/a/index.adoc?diff=main&view=source"
+    ));
+    assert!(source.contains("data-lines=\""), "{source}");
+    assert!(source.contains("最初の新しい文。"), "{source}");
+
+    // 知らない相手は受け付けない。
+    assert_eq!(
+        ui.get(&format!("/w/{name}/specs/a/index.adoc?diff=..%2Fx"))
+            .0,
+        404
+    );
+}
+
+// owldex-test: ui.diff
+#[test]
+fn push_していない変更を_git_show_で読んだ版と比べる() {
+    let origin = repo("upstream-origin");
+    let clone = origin.with_file_name(format!(
+        "{}-clone",
+        origin.file_name().unwrap().to_string_lossy()
+    ));
+    let _ = std::fs::remove_dir_all(&clone);
+    git(
+        origin.parent().unwrap(),
+        &[
+            "clone",
+            "-q",
+            origin.to_str().unwrap(),
+            clone.to_str().unwrap(),
+        ],
+    );
+    for f in ["probe.wasm", "decisions.wasm"] {
+        std::fs::copy(origin.join(f), clone.join(f)).unwrap();
+    }
+    let doc = clone.join("docs/specs/a/index.adoc");
+    let text = std::fs::read_to_string(&doc).unwrap();
+    std::fs::write(&doc, text.replace("二つめの文。", "二つめの直した文。")).unwrap();
+    let ui = Ui::start(&clone);
+    let diff = ui.page("/specs/a/index.adoc?diff=origin/main");
+    assert!(diff.contains("二つめの<ins>直した</ins>文。"), "{diff}");
+}
+
+// owldex-test: ui.live-update
+#[test]
+fn ファイルが変わると_sse_でパスを知らせ_取り直すと新しい中身になる() {
+    let main = repo("live");
+    let mut ui = Ui::start(&main);
+    ui.page("/specs/a/index.adoc");
+    let doc = main.join("docs/specs/a/index.adoc");
+    let text = std::fs::read_to_string(&doc).unwrap();
+    // 見張りが動き出す前に書いた変更は知らされないので、知らせが来るまで書き直す。
+    let mut data = None;
+    for i in 0..10 {
+        std::fs::write(&doc, text.replace("最初の文。", &format!("変えた文{i}。"))).unwrap();
+        data = ui.wait_event("changed", 3);
+        if data.is_some() {
+            break;
+        }
+    }
+    let data = data.expect("changed が来ない");
+    assert!(data.contains("\"worktree\":\"\""), "{data}");
+    assert!(data.contains("docs/specs/a/index.adoc"), "{data}");
+    assert!(ui.page("/specs/a/index.adoc").contains("変えた文"));
+}
+
+// owldex-test: ui.no-build-step
+// owldex-test: ui.partial-navigation
+#[test]
+fn 素の_javascript_と同梱した部品を配る() {
+    let main = repo("assets");
+    let ui = Ui::start(&main);
+    let page = ui.page("/specs/a/index.adoc");
+    for src in [
+        "/assets/idiomorph.js",
+        "/assets/highlight.js",
+        "/assets/app.js",
+    ] {
+        assert!(page.contains(&format!("src=\"{src}\"")), "{page}");
+        assert_eq!(ui.get(src).0, 200, "{src}");
+    }
+    let app = ui.get("/assets/app.js").1;
+    assert!(app.contains("Idiomorph.morph"), "差し替え");
+    assert!(app.contains("pointerover"), "先読み");
+    assert!(app.contains("new EventSource('/events')"), "SSE");
+    assert!(ui.get("/assets/highlight.js").1.contains("hljs"));
+    assert_eq!(ui.get("/assets/none.js").0, 404);
+}
+
+#[test]
+fn 検索欄の_q_に結果を返し_問いだけなら条件の一覧を返す() {
+    let main = repo("search");
+    let ui = Ui::start(&main);
+    let page = ui.page(&format!("/search?q={}", enc("二つめ")));
+    assert!(
+        page.contains("<a class=\"hit\" href=\"/specs/a/index.adoc#a.two\""),
+        "{page}"
+    );
+    let help = ui.page("/search?q=%3F");
+    for syntax in [
+        "kind:requirement",
+        "under:",
+        "refs:",
+        "has:test",
+        "worktree:",
+    ] {
+        assert!(help.contains(syntax), "{syntax}: {help}");
+    }
+    let bad = ui.page(&format!("/search?q={}", enc("kind:x")));
+    assert!(bad.contains("search-error"), "{bad}");
+}
+
+// owldex-test: ui.plugin-placement
+// owldex-test: ui.plugin-tiers
+// owldex-test: plugins.decisions.show-beside-specs
+#[test]
+fn プラグインの表示を本文の中と横のパネルとページと付随ファイルのページに置く() {
+    let main = repo("plugins");
+    let ui = Ui::start(&main);
+
+    // 本文の中: 付随ファイルを指す image:: とブロックのマクロ。
+    let page = ui.page("/specs/a/index.adoc");
+    assert!(
+        page.contains("<svg data-probe=\"image docs/specs/a/refund.flow.d2"),
+        "{page}"
+    );
+    assert!(page.contains("<owldex-part data-name=\"table\""), "{page}");
+    // 横の表示への入り口。probe は index.adoc の横には何も出さない。
+    assert!(
+        page.contains("?side=decisions\">取捨選択の記録</a>"),
+        "{page}"
+    );
+    assert!(!page.contains("side=probe"), "{page}");
+    // プラグインのページへの入り口。
+    assert!(
+        page.contains("href=\"/pages/probe/overview\">概要</a>"),
+        "{page}"
+    );
+
+    // 横のパネル: 取捨選択の記録を about の指す正本の横に。
+    let side = ui.page("/specs/a/index.adoc?side=decisions");
+    let panel = &side[side.find("<aside").unwrap()..];
+    assert!(panel.contains("<h3>別の案</h3>"), "{panel}");
+    assert!(panel.contains("外の理由"), "{panel}");
+
+    // 横のパネル: 独自の部品は、プラグインの JS を読んでタグで描く。
+    let design = ui.page("/specs/a/design.adoc?side=probe");
+    assert!(
+        design.contains("src=\"/plugins/probe/view.js\""),
+        "{design}"
+    );
+    assert!(design.contains("<probe-view data-json="), "{design}");
+    assert_eq!(ui.get("/plugins/probe/view.js").0, 200);
+
+    // プラグインのページと、付随ファイルそのものの表示。
+    assert!(
+        ui.page("/pages/probe/overview")
+            .contains("<p>page overview</p>")
+    );
+    assert!(
+        ui.page("/files/a/refund.flow.d2")
+            .contains("<p>file docs/specs/a/refund.flow.d2</p>")
+    );
+    assert_eq!(ui.get("/files/a/refund.flow.d2?raw=1").1, "a -> b\n");
+}

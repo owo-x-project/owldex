@@ -1,5 +1,6 @@
 //! 公式プラグイン `decisions`。`docs/decisions/` の取捨選択の記録の `about` の先を検査する。
 
+pub mod beside;
 pub mod rules;
 
 #[allow(unsafe_code)]
@@ -11,7 +12,7 @@ mod bindings {
     });
 }
 
-use bindings::exports::owldex::plugin::{check, manifest};
+use bindings::exports::owldex::plugin::{check, manifest, render};
 use bindings::owldex::plugin::{host, types};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -45,7 +46,7 @@ impl manifest::Guest for Decisions {
             export_formats: vec![],
             commands: vec![],
             ui: manifest::Ui {
-                beside_document: false,
+                beside_document: true,
                 pages: vec![],
                 attached_file_view: false,
                 custom_elements: vec![],
@@ -59,25 +60,41 @@ impl manifest::Guest for Decisions {
     }
 }
 
+/// `docs/decisions/` の下の `.jsonl` のパスと中身。
+fn decision_files() -> Result<Vec<(String, String)>, String> {
+    let paths = match host::list_files(rules::DECISIONS_DIR) {
+        Ok(paths) => paths,
+        Err(host::FileError::NotFound) => return Ok(vec![]),
+        Err(e) => return Err(format!("{} を読めない: {e:?}", rules::DECISIONS_DIR)),
+    };
+    let mut files = vec![];
+    for path in paths {
+        if !path.ends_with(".jsonl") {
+            continue;
+        }
+        match host::read_text(&path) {
+            Ok(text) => files.push((path, text)),
+            Err(host::FileError::NotText) => {}
+            Err(e) => return Err(format!("{path} を読めない: {e:?}")),
+        }
+    }
+    Ok(files)
+}
+
+impl render::Guest for Decisions {
+    fn render(target: render::Target) -> Result<Option<render::Fragment>, String> {
+        let render::Target::BesideDocument(document) = target else {
+            return Ok(None);
+        };
+        let entries = beside::entries(&decision_files()?, &document);
+        Ok(beside::markup(&entries).map(render::Fragment::Markup))
+    }
+}
+
 impl check::Guest for Decisions {
     fn check(_changed: Vec<String>) -> Result<Vec<check::Finding>, String> {
         // 状態を持たず、毎回 docs/decisions/ の全体を見る。
-        let paths = match host::list_files(rules::DECISIONS_DIR) {
-            Ok(paths) => paths,
-            Err(host::FileError::NotFound) => return Ok(vec![]),
-            Err(e) => return Err(format!("{} を読めない: {e:?}", rules::DECISIONS_DIR)),
-        };
-        let mut files = vec![];
-        for path in paths {
-            if !path.ends_with(".jsonl") {
-                continue;
-            }
-            match host::read_text(&path) {
-                Ok(text) => files.push((path, text)),
-                Err(host::FileError::NotText) => {}
-                Err(e) => return Err(format!("{path} を読めない: {e:?}")),
-            }
-        }
+        let files = decision_files()?;
         Ok(rules::check(&files, &HostSpecs::load()?)
             .into_iter()
             .map(|f| {

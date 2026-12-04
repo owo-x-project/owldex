@@ -1,0 +1,25 @@
+= A
+:description: A
+:toc: left
+
+A のノード。
+
+== 要件
+
+[[a.one]]一つめ::
+最初の文。
+次の文。
+
+[[a.two]]二つめ::
+二つめの文。
+
+== 表示
+
+image::refund.flow.d2[]
+
+api-index::[tag=a]
+
+[source,rust]
+----
+fn main() {}
+----

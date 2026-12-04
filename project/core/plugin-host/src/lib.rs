@@ -24,6 +24,47 @@ use wasmtime::{
 pub use declaration::{Declaration, Source, read_declarations};
 pub use manifest::{AttachedForm, CheckScope, Command, Manifest, Named, Page, Ui};
 
+/// プラグインの表示を置く位置。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RenderTarget {
+    /// 正本の中で付随ファイルを指す `image::`。
+    AttachedImage(PlacedCall),
+    /// 正本の中のブロックのマクロ。
+    BlockMacro(PlacedCall),
+    /// 文書の横。正本の文書のパス。
+    BesideDocument(String),
+    /// プラグインのページ。`manifest` の `page` の名前。
+    Page(String),
+    /// 付随ファイルそのものの表示。付随ファイルのパス。
+    AttachedFileView(String),
+}
+
+/// 正本の中の `image::` とブロックのマクロの呼び出し。パスは worktree の直下から。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlacedCall {
+    /// 呼び出しを書いた文書のパス。
+    pub document: String,
+    /// 呼び出しの最初と最後の位置（行と桁は 1 から）。
+    pub start: (u32, u32),
+    pub end: (u32, u32),
+    /// ブロックのマクロの名前。`image::` では空。
+    pub name: String,
+    /// `image::` では付随ファイルのパス、ブロックのマクロでは書かれたままの対象。
+    pub target: String,
+    pub attributes: Vec<(String, String)>,
+}
+
+/// プラグインが返した表示。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Fragment {
+    /// HTML か SVG の文字列。
+    Markup(String),
+    /// 標準の部品の名前と JSON のデータ。
+    Standard { name: String, data: String },
+    /// 独自の部品のタグの名前と JSON のデータ。
+    Custom { name: String, data: String },
+}
+
 pub(crate) mod bindings {
     wasmtime::component::bindgen!({
         path: "../../plugins/wit",
@@ -37,6 +78,7 @@ pub(crate) mod bindings {
                 export owldex:plugin/check@0.1.0;
                 export owldex:plugin/exporter@0.1.0;
                 export owldex:plugin/command@0.1.0;
+                export owldex:plugin/render@0.1.0;
             }
         ",
         world: "owldex:host/plugin",
@@ -48,7 +90,7 @@ pub(crate) mod bindings {
 }
 
 use bindings::exports::owldex::plugin::{
-    check as wit_check, command as wit_command, exporter as wit_exporter,
+    check as wit_check, command as wit_command, exporter as wit_exporter, render as wit_render,
 };
 
 /// 本体が受け付ける WIT のパッケージの版。
@@ -380,6 +422,71 @@ impl PluginHost {
             .map_err(|e| Error::plugin(plugin, format!("コマンドが止まった: {e}")))
     }
 
+    /// プラグイン `plugin` の `render` を、表示を置く位置 `target` で呼ぶ。表示するものがなければ `None`。
+    pub fn render(
+        &self,
+        root: &Path,
+        files: BTreeSet<String>,
+        ws: Arc<Workspace>,
+        code: Arc<CodeRefs>,
+        plugin: &str,
+        target: &RenderTarget,
+    ) -> Result<Option<Fragment>, Error> {
+        let p = self.plugin(plugin)?;
+        if !p.manifest.implements("render") {
+            return Err(Error::plugin(plugin, "表示を持たない"));
+        }
+        let ctx = self.context(root, files, ws, code);
+        let (mut store, pre) = self.instance_pre(p, &ctx)?;
+        let indices = wit_render::GuestIndices::new(&pre)
+            .map_err(|e| Error::plugin(plugin, format!("`render` を実装していない: {e}")))?;
+        let instance = pre
+            .instantiate(&mut store)
+            .map_err(|e| Error::plugin(plugin, format!("起動できない: {e}")))?;
+        let guest = indices
+            .load(&mut store, &instance)
+            .map_err(|e| Error::plugin(plugin, e))?;
+        let fragment = guest
+            .call_render(&mut store, &wit_target(target))
+            .map_err(|e| Error::plugin(plugin, format!("表示が止まった: {e}")))?
+            .map_err(|m| Error::plugin(plugin, format!("表示できない: {m}")))?;
+        Ok(fragment.map(|f| match f {
+            wit_render::Fragment::Markup(m) => Fragment::Markup(m),
+            wit_render::Fragment::Standard(p) => Fragment::Standard {
+                name: p.name,
+                data: p.data,
+            },
+            wit_render::Fragment::Custom(p) => Fragment::Custom {
+                name: p.name,
+                data: p.data,
+            },
+        }))
+    }
+
+    /// プラグイン `plugin` の独自の部品の JS と CSS（パスと中身の組）。
+    pub fn assets(&self, plugin: &str) -> Result<Vec<(String, Vec<u8>)>, Error> {
+        let p = self.plugin(plugin)?;
+        let ctx = self.context(
+            Path::new(""),
+            BTreeSet::new(),
+            Arc::new(Workspace::default()),
+            Arc::new(CodeRefs::default()),
+        );
+        let (mut store, pre) = self.instance_pre(p, &ctx)?;
+        let indices = bindings::exports::owldex::plugin::manifest::GuestIndices::new(&pre)
+            .map_err(|e| Error::plugin(plugin, format!("`manifest` を実装していない: {e}")))?;
+        let instance = pre
+            .instantiate(&mut store)
+            .map_err(|e| Error::plugin(plugin, format!("起動できない: {e}")))?;
+        let guest = indices
+            .load(&mut store, &instance)
+            .map_err(|e| Error::plugin(plugin, e))?;
+        let assets = guest
+            .call_assets(&mut store)
+            .map_err(|e| Error::plugin(plugin, format!("`assets` が失敗した: {e}")))?;
+        Ok(assets.into_iter().map(|a| (a.path, a.data)).collect())
+    }
+
     fn plugin(&self, name: &str) -> Result<&Plugin, Error> {
         self.plugins
             .iter()
@@ -418,6 +525,52 @@ impl PluginHost {
             .instantiate_pre(&plugin.component)
             .map_err(|e| Error::plugin(&plugin.manifest.name, format!("読み込めない: {e}")))?;
         Ok((store, pre))
+    }
+}
+
+fn wit_target(target: &RenderTarget) -> wit_render::Target {
+    use bindings::owldex::plugin::{
+        host::Attribute,
+        types::{Position, Span},
+    };
+    let span = |c: &PlacedCall| Span {
+        start: Position {
+            line: c.start.0,
+            column: c.start.1,
+        },
+        end: Position {
+            line: c.end.0,
+            column: c.end.1,
+        },
+    };
+    let attributes = |c: &PlacedCall| {
+        c.attributes
+            .iter()
+            .map(|(name, value)| Attribute {
+                name: name.clone(),
+                value: value.clone(),
+            })
+            .collect()
+    };
+    match target {
+        RenderTarget::AttachedImage(c) => {
+            wit_render::Target::AttachedImage(wit_render::ImageCall {
+                document: c.document.clone(),
+                span: span(c),
+                path: c.target.clone(),
+                attributes: attributes(c),
+            })
+        }
+        RenderTarget::BlockMacro(c) => wit_render::Target::BlockMacro(wit_render::MacroCall {
+            document: c.document.clone(),
+            span: span(c),
+            name: c.name.clone(),
+            target: c.target.clone(),
+            attributes: attributes(c),
+        }),
+        RenderTarget::BesideDocument(p) => wit_render::Target::BesideDocument(p.clone()),
+        RenderTarget::Page(p) => wit_render::Target::Page(p.clone()),
+        RenderTarget::AttachedFileView(p) => wit_render::Target::AttachedFileView(p.clone()),
     }
 }
 

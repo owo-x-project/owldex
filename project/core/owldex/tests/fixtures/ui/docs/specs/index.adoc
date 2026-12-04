@@ -1,0 +1,8 @@
+= 例
+:description: 例
+
+例の正本。
+
+== ノード
+
+* xref:a/index.adoc[A]

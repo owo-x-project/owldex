@@ -1,0 +1,4 @@
+= A の設計
+:description: A の設計
+
+これで xref:index.adoc#a.one[一つめ] を満たす。

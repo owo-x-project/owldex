@@ -143,6 +143,9 @@ Rust は `profile = "minimal"` とし、`rustfmt` と `clippy` を加え、プ�
 |AsciiDoc の読み込み
 |`asciidoc-parser`
 
+|AsciiDoc の HTML への描画（UI の正本の本文）
+|`asciidoc-html5`
+
 |UI の配信と SSE
 |`axum`
 

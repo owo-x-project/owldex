@@ -45,7 +45,7 @@ fn about_column(line: &str) -> u32 {
 }
 
 /// `about` のパスを、worktree の直下からのパスにする。`docs/specs/` の外に出るものは `None`。
-fn resolve(about_path: &str) -> Option<String> {
+pub fn resolve(about_path: &str) -> Option<String> {
     if about_path.is_empty() || about_path.starts_with('/') {
         return None;
     }

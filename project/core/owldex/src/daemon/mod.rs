@@ -21,7 +21,7 @@ use axum::{
     extract::State as AxState,
     http::StatusCode,
     response::{
-        Html, IntoResponse, Response,
+        IntoResponse, Response,
         sse::{Event, KeepAlive, Sse},
     },
     routing::{get, post},
@@ -33,6 +33,7 @@ use tokio::sync::{broadcast, watch as tokio_watch};
 use tokio_stream::{Stream, StreamExt, wrappers::BroadcastStream};
 
 use crate::{instance, repo, report};
+pub use tools::MAIN_NAME;
 pub use worktree::Worktree;
 
 /// 接続がなくなってから止まるまでの待ち。
@@ -54,7 +55,7 @@ pub enum Notice {
 
 /// 常駐プロセスが持つもの。
 pub struct State {
-    pub host: Option<PluginHost>,
+    pub host: Option<Arc<PluginHost>>,
     pub host_error: Option<String>,
     pub registry: Registry,
     /// worktree の名前（メインの worktree は空）ごと。
@@ -73,7 +74,7 @@ impl State {
         match PluginHost::load(main) {
             Ok(host) => {
                 self.registry = report::registry(&host);
-                self.host = Some(host);
+                self.host = Some(Arc::new(host));
                 self.host_error = None;
             }
             Err(e) => {
@@ -83,7 +84,7 @@ impl State {
             }
         }
         for wt in self.worktrees.values_mut() {
-            wt.recheck(self.host.as_ref(), &self.registry, None);
+            wt.recheck(self.host.as_deref(), &self.registry, None);
         }
     }
 }
@@ -214,7 +215,12 @@ pub fn run(root: &Path) -> Result<()> {
 
     state.reload_plugins(&main);
     for w in worktrees {
-        let wt = Worktree::load(w.name.clone(), w.root, state.host.as_ref(), &state.registry);
+        let wt = Worktree::load(
+            w.name.clone(),
+            w.root,
+            state.host.as_deref(),
+            &state.registry,
+        );
         state.worktrees.insert(w.name, wt);
     }
     drop(state);
@@ -240,19 +246,12 @@ pub fn run(root: &Path) -> Result<()> {
 
 fn router(daemon: Arc<Daemon>) -> Router {
     Router::new()
-        .route("/", get(index))
         .route("/events", get(events))
         .route("/api/tools", post(api_tools))
         .route("/api/call", post(api_call))
         .route("/api/check", post(api_check))
+        .fallback(get(crate::ui::handle))
         .with_state(daemon)
-}
-
-/// UI の入り口。ページの中身は UI が作る。開いている間は SSE でつなぎ、常駐プロセスを止めない。
-async fn index() -> Html<&'static str> {
-    Html(
-        "<!DOCTYPE html>\n<html lang=\"ja\"><head><meta charset=\"utf-8\"><title>owldex</title></head>\n<body><p>owldex</p><script>new EventSource('/events');</script></body></html>\n",
-    )
 }
 
 /// SSE。開いている間を、MCP サーバーか UI の接続とする。
@@ -389,7 +388,7 @@ async fn api_check(AxState(daemon): AxState<Arc<Daemon>>, Json(req): Json<CheckR
             } = state;
             let wt = worktrees.get_mut(name).expect("見つけた worktree");
             let changed = vec![req.path.clone()];
-            let ran = wt.apply(&changed, host.as_ref(), registry);
+            let ran = wt.apply(&changed, host.as_deref(), registry);
             let mut findings =
                 owldex_check::related(&wt.ws, &wt.code, wt.core_findings(), &changed);
             findings.extend(ran.into_iter().flat_map(|(_, f)| f));

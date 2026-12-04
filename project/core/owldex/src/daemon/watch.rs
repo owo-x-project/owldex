@@ -60,7 +60,7 @@ pub fn resync_now(daemon: &Daemon) {
             let wt = Worktree::load(
                 info.name.clone(),
                 info.root,
-                state.host.as_ref(),
+                state.host.as_deref(),
                 &state.registry,
             );
             state.worktrees.insert(info.name, wt);
@@ -268,7 +268,7 @@ impl Watcher {
         let Some(wt) = worktrees.get_mut(name) else {
             return;
         };
-        wt.apply(&changed, host.as_ref(), registry);
+        wt.apply(&changed, host.as_deref(), registry);
         let reload = name.is_empty() && changed.iter().any(|p| p == "docs/owldex.toml");
         if reload {
             let main = self.daemon.main.clone();
@@ -325,7 +325,7 @@ impl Watcher {
         let names: Vec<String> = state.worktrees.keys().cloned().collect();
         for name in names {
             let root = state.worktrees[&name].root.clone();
-            let wt = Worktree::load(name.clone(), root, state.host.as_ref(), &state.registry);
+            let wt = Worktree::load(name.clone(), root, state.host.as_deref(), &state.registry);
             state.worktrees.insert(name, wt);
         }
         let all: Vec<(String, PathBuf, BTreeSet<String>)> = state
@@ -377,7 +377,7 @@ impl Watcher {
                 let wt = Worktree::load(
                     info.name.clone(),
                     info.root.clone(),
-                    state.host.as_ref(),
+                    state.host.as_deref(),
                     &state.registry,
                 );
                 added.push((info.name.clone(), info.root.clone(), wt.files.clone()));
@@ -413,7 +413,7 @@ impl Watcher {
                     files.symmetric_difference(&wt.files).cloned().collect();
                 changed.sort();
                 if !changed.is_empty() {
-                    wt.apply(&changed, host.as_ref(), registry);
+                    wt.apply(&changed, host.as_deref(), registry);
                     let extra = wt.files.clone();
                     drop(state);
                     self.watch_worktree(name, root, &extra);

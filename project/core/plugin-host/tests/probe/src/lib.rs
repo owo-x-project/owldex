@@ -8,7 +8,7 @@ mod bindings {
     });
 }
 
-use bindings::exports::owldex::plugin::{check, command, exporter, manifest};
+use bindings::exports::owldex::plugin::{check, command, exporter, manifest, render};
 use bindings::owldex::plugin::{host, types};
 
 struct Probe;
@@ -47,17 +47,23 @@ impl manifest::Guest for Probe {
                     .to_string(),
             }],
             ui: manifest::Ui {
-                beside_document: false,
-                pages: vec![],
-                attached_file_view: false,
-                custom_elements: vec![],
+                beside_document: true,
+                pages: vec![manifest::Page {
+                    name: "overview".to_string(),
+                    title: "概要".to_string(),
+                }],
+                attached_file_view: true,
+                custom_elements: vec!["probe-view".to_string()],
             },
             instructions: Some("probe の指示文".to_string()),
         }
     }
 
     fn assets() -> Vec<manifest::Asset> {
-        vec![]
+        vec![manifest::Asset {
+            path: "view.js".to_string(),
+            data: b"customElements.define('probe-view', class extends HTMLElement {});".to_vec(),
+        }]
     }
 }
 
@@ -269,5 +275,47 @@ impl command::Guest for Probe {
             return Err(format!("{name} failed"));
         }
         Ok(format!("{name} {input} {}", host::documents().len()))
+    }
+}
+
+/// 置く位置ごとに、段階の違う表示を返す。
+impl render::Guest for Probe {
+    fn render(target: render::Target) -> Result<Option<render::Fragment>, String> {
+        let attrs = |a: &[host::Attribute]| -> String {
+            a.iter()
+                .map(|a| format!("{}={}", a.name, a.value))
+                .collect::<Vec<_>>()
+                .join(",")
+        };
+        Ok(Some(match target {
+            render::Target::AttachedImage(c) => render::Fragment::Markup(format!(
+                "<svg data-probe=\"image {} {} {}\"></svg>",
+                c.path,
+                span(c.span),
+                attrs(&c.attributes)
+            )),
+            render::Target::BlockMacro(c) => render::Fragment::Standard(render::Part {
+                name: "table".to_string(),
+                data: format!(
+                    "{{\"macro\":\"{}\",\"target\":\"{}\",\"at\":\"{}\"}}",
+                    c.name,
+                    c.target,
+                    span(c.span)
+                ),
+            }),
+            render::Target::BesideDocument(path) => {
+                if path.ends_with("index.adoc") {
+                    return Ok(None);
+                }
+                render::Fragment::Custom(render::Part {
+                    name: "probe-view".to_string(),
+                    data: format!("{{\"beside\":\"{path}\"}}"),
+                })
+            }
+            render::Target::Page(name) => render::Fragment::Markup(format!("<p>page {name}</p>")),
+            render::Target::AttachedFileView(path) => {
+                render::Fragment::Markup(format!("<p>file {path}</p>"))
+            }
+        }))
     }
 }

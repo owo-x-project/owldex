@@ -20,6 +20,7 @@ mod instance;
 mod mcp;
 mod repo;
 mod report;
+mod ui;
 
 use report::{findings_for, line, plugin_finding, registry};
 

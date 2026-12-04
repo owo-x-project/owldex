@@ -1,0 +1,323 @@
+//! 正本の文書を asciidoc-html5 で HTML にし、UI のために飾る。
+
+use std::{collections::BTreeMap, path::Path};
+
+use asciidoc_html5::{Options, SafeMode};
+use owldex_model::{parent, paths::normalize};
+
+use super::{
+    html::{self, Element, Node},
+    icons,
+};
+
+/// 文書の本文の HTML を作り、木にする。`spec_path` は `docs/specs/` からのパス、
+/// `root` は include を読む worktree の直下。
+pub fn render(source: &str, spec_path: &str, root: &Path) -> Vec<Node> {
+    let specs = root.join("docs").join("specs");
+    let file = specs.join(spec_path);
+    let base = file.parent().map_or(specs.clone(), Path::to_path_buf);
+    let options = Options::new()
+        .safe_mode(SafeMode::Safe)
+        .source_locations(true)
+        .base_dir(base)
+        .input_file(file)
+        .attribute("relfilesuffix", ".adoc")
+        .unset("toc")
+        .unset("sectanchors");
+    html::parse(&asciidoc_html5::convert_with(source, &options))
+}
+
+/// 要件を参照しているものの数と、テストと実装のコードの場所。
+#[derive(Clone, Debug, Default)]
+pub struct Counts {
+    pub design: usize,
+    pub test: usize,
+    pub impl_: usize,
+}
+
+/// 飾るのに要るもの。
+pub struct Decor<'a> {
+    /// 文書の `docs/specs/` からのパス。
+    pub spec_path: &'a str,
+    /// URL の頭（メインの worktree は空、ほかは `/w/<名前>`）。
+    pub prefix: &'a str,
+    /// 正本へのリンクに付け続ける問い合わせ（差分の表示など）。空か `?` で始まる。
+    pub keep_query: &'a str,
+    /// 要件の ID ごとの数。
+    pub counts: &'a BTreeMap<String, Counts>,
+    /// 行ごとの、プラグインの表示に置き換える HTML。
+    pub plugins: &'a BTreeMap<usize, String>,
+    /// 右のパネルに開いている要件と種類（`test` か `impl`）。
+    pub open_code: Option<(&'a str, &'a str)>,
+}
+
+/// 目次の 1 項目。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TocEntry {
+    pub level: usize,
+    pub id: String,
+    pub title: String,
+}
+
+/// リンクを UI の URL にし、要件の見出しに数を添え、プラグインの表示を置く。目次を返す。
+pub fn decorate(nodes: &mut [Node], d: &Decor) -> Vec<TocEntry> {
+    replace_plugins(nodes, d.plugins);
+    join_cjk_lines(nodes);
+    let mut toc = vec![];
+    html::walk_mut(nodes, &mut |e| match e.name.as_str() {
+        "a" => rewrite_href(e, "href", d, false),
+        "img" => rewrite_href(e, "src", d, true),
+        "dt" => requirement_heading(e, d),
+        "h2" | "h3" | "h4" => {
+            if let Some(id) = e.attr("id") {
+                toc.push(TocEntry {
+                    level: e.name[1..].parse::<usize>().unwrap_or(2) - 1,
+                    id: id.to_string(),
+                    title: e.text(),
+                });
+            }
+        }
+        _ => {}
+    });
+    toc
+}
+
+/// 日本語の文の途中の改行は、空白として組まれないよう取り除く。整形済みのブロックの中は触らない。
+fn join_cjk_lines(nodes: &mut [Node]) {
+    for n in nodes.iter_mut() {
+        match n {
+            Node::Text(t) if t.contains('\n') => {
+                let chars: Vec<char> = t.chars().collect();
+                let mut out = String::with_capacity(t.len());
+                for (i, c) in chars.iter().enumerate() {
+                    if *c == '\n' {
+                        let prev = i.checked_sub(1).map(|j| chars[j]);
+                        let next = chars.get(i + 1).copied();
+                        if prev.is_some_and(is_cjk) || next.is_some_and(is_cjk) {
+                            continue;
+                        }
+                    }
+                    out.push(*c);
+                }
+                *t = out;
+            }
+            Node::Element(e) if e.name != "pre" && e.name != "script" && e.name != "style" => {
+                join_cjk_lines(&mut e.children);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// かな、漢字、全角の約物など、前後に空白を置かずに組む文字。
+fn is_cjk(c: char) -> bool {
+    matches!(c as u32,
+        0x3000..=0x30FF | 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0xFF00..=0xFFEF)
+}
+
+/// 文書の中の相対リンクを、UI の絶対の URL にする。
+fn rewrite_href(e: &mut Element, attr: &str, d: &Decor, raw: bool) {
+    let Some(href) = e.attr(attr).map(str::to_string) else {
+        return;
+    };
+    if href.is_empty() || href.starts_with('#') || href.starts_with('/') || href.contains(':') {
+        return;
+    }
+    let (path, anchor) = match href.split_once('#') {
+        Some((p, a)) => (p, Some(a)),
+        None => (href.as_str(), None),
+    };
+    let Ok(resolved) = normalize(parent(d.spec_path), path) else {
+        return;
+    };
+    let mut url = if raw {
+        format!("{}/files/{resolved}?raw=1", d.prefix)
+    } else if resolved.ends_with(".adoc") {
+        format!("{}/specs/{resolved}{}", d.prefix, d.keep_query)
+    } else {
+        format!("{}/files/{resolved}", d.prefix)
+    };
+    if let Some(a) = anchor {
+        url.push('#');
+        url.push_str(a);
+    }
+    e.set_attr(attr, &url);
+}
+
+/// `<dt><a id="ID"></a>見出し</dt>` の要件の見出しに、ID と数を添える。
+fn requirement_heading(e: &mut Element, d: &Decor) {
+    let id = match e.elements().next() {
+        Some(a) if a.name == "a" && a.children.is_empty() => match a.attr("id") {
+            Some(id) if owldex_model::is_id(id) => id.to_string(),
+            _ => return,
+        },
+        _ => return,
+    };
+    if e.has_class("req") {
+        return;
+    }
+    e.add_class("req");
+    e.set_attr("id", &id);
+    let mut children = std::mem::take(&mut e.children);
+    // 頭の `<a id>` は dt の id に移したので除く。
+    if let Some(i) = children
+        .iter()
+        .position(|n| matches!(n, Node::Element(a) if a.name == "a"))
+    {
+        children.remove(i);
+    }
+    let mut title = Element::new("span");
+    title.set_attr("class", "req-title");
+    title.set_attr("title", "本文を折りたたむ");
+    title.children = children;
+
+    let mut copy = Element::new("button");
+    copy.set_attr("type", "button");
+    copy.set_attr("class", "req-id");
+    copy.set_attr("data-copy", &id);
+    copy.set_attr("title", "ID をコピーする");
+    copy.children.push(Node::Text(id.clone()));
+
+    let counts = d.counts.get(&id).cloned().unwrap_or_default();
+    let mut box_ = Element::new("span");
+    box_.set_attr("class", "req-counts");
+    let refs_url = format!(
+        "{}/search?q={}",
+        d.prefix,
+        super::url_encode(&format!("refs:{id}"))
+    );
+    box_.children.push(count(
+        icons::DOCUMENT,
+        counts.design,
+        "設計からの参照",
+        Some(refs_url),
+        false,
+    ));
+    for (kind, n, tip) in [
+        ("test", counts.test, "テスト"),
+        ("impl", counts.impl_, "実装"),
+    ] {
+        let url = format!(
+            "?{}code={kind}:{id}",
+            d.keep_query
+                .strip_prefix('?')
+                .map(|q| format!("{q}&"))
+                .unwrap_or_default()
+        );
+        let icon = if kind == "test" {
+            icons::FLASK
+        } else {
+            icons::CODE
+        };
+        let on = d.open_code == Some((kind, id.as_str()));
+        box_.children.push(count(icon, n, tip, Some(url), on));
+    }
+    e.children = vec![
+        Node::Element(title),
+        Node::Element(copy),
+        Node::Element(box_),
+    ];
+}
+
+fn count(icon: &str, n: usize, tip: &str, url: Option<String>, on: bool) -> Node {
+    let mut el = match url.filter(|_| n > 0) {
+        Some(u) => {
+            let mut a = Element::new("a");
+            a.set_attr("href", &u);
+            a
+        }
+        None => Element::new("span"),
+    };
+    el.set_attr("class", if on { "cnt on" } else { "cnt" });
+    el.set_attr("title", tip);
+    el.children.push(Node::Raw(icon.to_string()));
+    el.children.push(Node::Text(n.to_string()));
+    Node::Element(el)
+}
+
+/// `data-source-line` がプラグインの表示の行に当たるブロックを、その表示に置き換える。
+fn replace_plugins(nodes: &mut [Node], plugins: &BTreeMap<usize, String>) {
+    if plugins.is_empty() {
+        return;
+    }
+    for n in nodes.iter_mut() {
+        let Node::Element(e) = n else { continue };
+        let line = e
+            .attr("data-source-line")
+            .and_then(|l| l.parse::<usize>().ok());
+        if let Some(fragment) = line.and_then(|l| plugins.get(&l))
+            && (e.has_class("imageblock") || e.has_class("paragraph"))
+            && !e.has_class("diff-del")
+        {
+            let mut div = Element::new("div");
+            div.set_attr("class", "plugin-view");
+            if let Some(l) = e.attr("data-source-line") {
+                div.set_attr("data-source-line", l);
+            }
+            div.children.push(Node::Raw(fragment.clone()));
+            *e = div;
+            continue;
+        }
+        replace_plugins(&mut e.children, plugins);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn decor<'a>(
+        counts: &'a BTreeMap<String, Counts>,
+        plugins: &'a BTreeMap<usize, String>,
+    ) -> Decor<'a> {
+        Decor {
+            spec_path: "ui/requirements.adoc",
+            prefix: "/w/x",
+            keep_query: "",
+            counts,
+            plugins,
+            open_code: None,
+        }
+    }
+
+    #[test]
+    fn 相対リンクを_ui_の_url_にする() {
+        let mut nodes = html::parse(
+            "<a href=\"../check/index.adoc#check.x\">a</a><a href=\"https://e.com\">b</a><a href=\"#y\">c</a>",
+        );
+        let (c, p) = (BTreeMap::new(), BTreeMap::new());
+        decorate(&mut nodes, &decor(&c, &p));
+        assert_eq!(
+            html::to_html(&nodes),
+            "<a href=\"/w/x/specs/check/index.adoc#check.x\">a</a><a href=\"https://e.com\">b</a><a href=\"#y\">c</a>"
+        );
+    }
+
+    #[test]
+    fn 要件の見出しに数を添える() {
+        let mut nodes =
+            html::parse("<dl><dt class=\"hdlist1\"><a id=\"ui.diff\"></a>差分</dt></dl>");
+        let mut c = BTreeMap::new();
+        c.insert(
+            "ui.diff".to_string(),
+            Counts {
+                design: 2,
+                test: 0,
+                impl_: 1,
+            },
+        );
+        let p = BTreeMap::new();
+        decorate(&mut nodes, &decor(&c, &p));
+        let out = html::to_html(&nodes);
+        assert!(
+            out.contains("<dt class=\"hdlist1 req\" id=\"ui.diff\">"),
+            "{out}"
+        );
+        assert!(
+            out.contains("<span class=\"req-title\" title=\"本文を折りたたむ\">差分</span>"),
+            "{out}"
+        );
+        assert!(out.contains("href=\"?code=impl:ui.diff\""), "{out}");
+        assert!(!out.contains("code=test:ui.diff"), "{out}");
+    }
+}

@@ -1,0 +1,5 @@
+[plugins.probe]
+path = "probe.wasm"
+
+[plugins.decisions]
+path = "decisions.wasm"

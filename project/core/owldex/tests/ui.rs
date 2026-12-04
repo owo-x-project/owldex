@@ -10,7 +10,7 @@ use std::{
     time::Duration,
 };
 
-use common::{decisions_wasm, git, git_repo, probe_wasm, state_dir, wait_until};
+use common::{decisions_wasm, git, git_repo, plan_wasm, probe_wasm, state_dir, wait_until};
 
 /// テストのために起動した常駐プロセスと、止めないための SSE の接続。
 struct Ui {
@@ -413,7 +413,7 @@ fn プラグインの表示を本文の中と横のパネルとページと付�
         page.contains("<svg data-probe=\"image docs/specs/a/refund.flow.d2"),
         "{page}"
     );
-    assert!(page.contains("<owldex-part data-name=\"table\""), "{page}");
+    assert!(page.contains("<div class=\"std-table\">"), "{page}");
     // 横の表示への入り口。probe は index.adoc の横には何も出さない。
     assert!(
         page.contains("?side=decisions\">取捨選択の記録</a>"),
@@ -448,7 +448,162 @@ fn プラグインの表示を本文の中と横のパネルとページと付�
     );
     assert!(
         ui.page("/files/a/refund.flow.d2")
-            .contains("<p>file docs/specs/a/refund.flow.d2</p>")
+            .contains("data-probe=\"file docs/specs/a/refund.flow.d2\"")
     );
     assert_eq!(ui.get("/files/a/refund.flow.d2?raw=1").1, "a -> b\n");
+}
+
+/// `<tag` で始まる最初の要素から、`end` までの部分。
+fn between<'a>(text: &'a str, start: &str, end: &str) -> &'a str {
+    let from = text
+        .find(start)
+        .unwrap_or_else(|| panic!("{start} がない: {text}"));
+    let rest = &text[from..];
+    &rest[..rest.find(end).map_or(rest.len(), |i| i + end.len())]
+}
+
+// owldex-test: ui.standard-table
+// owldex-test: ui.live-update
+#[test]
+fn 標準の部品の表を_まとまりと小計と合計と閉じた内訳と並べ替えの値で描く() {
+    let main = repo("table");
+    let ui = Ui::start(&main);
+    let page = ui.page("/specs/a/index.adoc");
+    let table = between(&page, "<div class=\"std-table\">", "</tfoot>");
+
+    // 行が 10 を超えるので、絞り込みの欄を置く。
+    assert!(
+        table.contains("<input class=\"std-filter\" type=\"search\""),
+        "{table}"
+    );
+    // 列の見出し。数値の列は右に寄せる。
+    assert!(
+        table.contains("<th data-col=\"0\" title=\"押すたびに昇順、降順、元の順\">名前</th><th class=\"num\" data-col=\"1\""),
+        "{table}"
+    );
+    // まとまりごとに名前の行、行、小計の行。数値は列の小数の桁数で示し、並べ替えには元の値を使う。
+    assert!(
+        table.contains("<tbody class=\"std-group\" data-name=\"新規\"><tr class=\"std-group-name\"><th colspan=\"3\">新規</th></tr>"),
+        "{table}"
+    );
+    assert!(
+        table.contains("<tr class=\"std-row\" data-i=\"4\" data-key=\"a5\"><td data-sort=\"a5\">a5</td><td class=\"num\" data-sort=\"5\">5.00</td>"),
+        "{table}"
+    );
+    assert!(
+        table.contains("<tr class=\"std-subtotal\"><td data-sort=\"小計\">小計</td><td class=\"num\" data-sort=\"21\">21.00</td></tr></tbody>"),
+        "{table}"
+    );
+    // 内訳のある行には印を付け、内訳はすぐ下に閉じて置く。描き直しで開いた行を最初のセルの文字で見分ける。
+    assert!(
+        table.contains("<tr class=\"std-row has-detail\" data-i=\"1\" data-key=\"a2\"><td data-sort=\"a2\"><span class=\"std-toggle\" aria-hidden=\"true\"></span>a2</td>"),
+        "{table}"
+    );
+    let detail = between(
+        table,
+        "<tr class=\"std-detail\" hidden>",
+        "</tr></tbody></table>",
+    );
+    assert!(
+        detail.contains("<td class=\"num\" data-sort=\"1.5\">1.5</td>"),
+        "{detail}"
+    );
+    // リンクのセルは、ほかのリンクと同じく a で移る。
+    assert!(
+        table.contains("<a href=\"/specs/a/design.adoc\">設計 | 本</a>"),
+        "{table}"
+    );
+    // 合計の行はいくつでも、最後に置く。
+    assert!(
+        table.contains(
+            "<tfoot><tr class=\"std-total\"><td data-sort=\"新規の合計\">新規の合計</td>"
+        ),
+        "{table}"
+    );
+    assert!(
+        table.contains(
+            "<td data-sort=\"合計\">合計</td><td class=\"num\" data-sort=\"231\">231.00</td>"
+        ),
+        "{table}"
+    );
+
+    // 動きは JS が足し、morph で差し替えた後に覚えた状態を当て直す。
+    let js = ui.page("/assets/app.js");
+    assert!(
+        js.contains("window.Idiomorph.morph(document.body, next.body, { ...morphOptions, ignoreActiveValue: typing });\n    applyParts();"),
+        "差し替えの後に部品の状態を当て直す"
+    );
+}
+
+// owldex-test: ui.standard-diagram
+// owldex-test: ui.live-update
+#[test]
+fn 標準の部品の図は_svg_を拡大と移動のための層に入れて埋め込む() {
+    let main = repo("diagram");
+    let ui = Ui::start(&main);
+    let page = ui.page("/files/a/refund.flow.d2");
+    assert!(
+        page.contains("<div class=\"std-diagram\" title=\"Ctrl か ⌘ を押しながらホイールで拡大、ドラッグで移動、ダブルクリックで元に戻す\"><div class=\"std-diagram-view\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"400\""),
+        "{page}"
+    );
+    let css = ui.page("/assets/app.css");
+    assert!(
+        css.contains(".std-diagram-view > svg { display: block; max-width: 100%; height: auto; }")
+    );
+    assert!(css.contains("max-height: 100vh; overflow: hidden;"));
+    let js = ui.page("/assets/app.js");
+    // 何も押さないホイールはページのスクロールに任せる。
+    assert!(js.contains("if (!(e.ctrlKey || e.metaKey)) return;"));
+    assert!(js.contains("document.querySelectorAll('.std-diagram').forEach(applyDiagram);"));
+}
+
+// owldex-test: plugins.plan.derived-status
+#[test]
+fn 作業計画のページに早見表を標準の部品の表で出す() {
+    let main = repo("plan");
+    std::fs::copy(plan_wasm(), main.join("plan.wasm")).unwrap();
+    let toml = main.join("docs/owldex.toml");
+    let mut decl = std::fs::read_to_string(&toml).unwrap();
+    decl.push_str("\n[plugins.plan]\npath = \"plan.wasm\"\n");
+    std::fs::write(&toml, decl).unwrap();
+    std::fs::create_dir_all(main.join("docs/plans/main")).unwrap();
+    std::fs::write(
+        main.join("docs/plans/main/phase-01-auto-first.md"),
+        "# 最初\n",
+    )
+    .unwrap();
+    std::fs::write(
+        main.join("docs/plans/main/phase-02-review-next.md"),
+        "# 次\n",
+    )
+    .unwrap();
+    git(&main, &["add", "-A"]);
+    git(&main, &["commit", "-q", "-m", "plan"]);
+    let ui = Ui::start(&main);
+
+    let page = ui.page("/specs/index.adoc");
+    assert!(
+        page.contains("href=\"/pages/plan/overview\">早見表</a>"),
+        "{page}"
+    );
+    let overview = ui.page("/pages/plan/overview");
+    let table = between(&overview, "<div class=\"std-table\">", "</table>");
+    assert!(
+        table.contains("<th data-col=\"0\" title=\"押すたびに昇順、降順、元の順\">番号</th>"),
+        "{table}"
+    );
+    assert!(
+        table.contains("<tbody class=\"std-group\" data-name=\"main\"><tr class=\"std-group-name\"><th colspan=\"5\">main</th></tr>"),
+        "{table}"
+    );
+    assert!(
+        table.contains("<td data-sort=\"01\">01</td><td data-sort=\"auto\">auto</td><td data-sort=\"最初\">最初</td><td data-sort=\"着手できる\">着手できる</td><td data-sort=\"\"></td>"),
+        "{table}"
+    );
+    assert!(
+        table.contains("<td data-sort=\"次\">次</td><td data-sort=\"待ち\">待ち</td><td data-sort=\"01\">01</td>"),
+        "{table}"
+    );
+    // 行が 10 以下なので、絞り込みの欄は置かない。
+    assert!(!table.contains("std-filter"), "{table}");
 }

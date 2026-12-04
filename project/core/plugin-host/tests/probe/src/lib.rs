@@ -281,6 +281,9 @@ impl command::Guest for Probe {
         if input.contains("fail") {
             return Err(format!("{name} failed"));
         }
+        if input.contains("table") {
+            return Ok(host::table_markdown(&sample_table()));
+        }
         Ok(format!("{name} {input} {}", host::documents().len()))
     }
 }
@@ -301,28 +304,79 @@ impl render::Guest for Probe {
                 span(c.span),
                 attrs(&c.attributes)
             )),
-            render::Target::BlockMacro(c) => render::Fragment::Standard(render::Part {
-                name: "table".to_string(),
-                data: format!(
-                    "{{\"macro\":\"{}\",\"target\":\"{}\",\"at\":\"{}\"}}",
-                    c.name,
-                    c.target,
-                    span(c.span)
-                ),
-            }),
+            render::Target::BlockMacro(c) => {
+                let mut t = sample_table();
+                t.groups[0].rows[0].cells[0] =
+                    types::Cell::Text(format!("{} {} {}", c.name, c.target, span(c.span)));
+                render::Fragment::Table(t)
+            }
             render::Target::BesideDocument(path) => {
                 if path.ends_with("index.adoc") {
                     return Ok(None);
                 }
-                render::Fragment::Custom(render::Part {
+                render::Fragment::Custom(render::CustomPart {
                     name: "probe-view".to_string(),
                     data: format!("{{\"beside\":\"{path}\"}}"),
                 })
             }
             render::Target::Page(name) => render::Fragment::Markup(format!("<p>page {name}</p>")),
-            render::Target::AttachedFileView(path) => {
-                render::Fragment::Markup(format!("<p>file {path}</p>"))
-            }
+            render::Target::AttachedFileView(path) => render::Fragment::Diagram(format!(
+                "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"400\" height=\"200\" data-probe=\"file {path}\"><rect width=\"400\" height=\"200\" fill=\"none\" stroke=\"currentColor\"/></svg>"
+            )),
         }))
+    }
+}
+
+/// 標準の部品の表で使えるものを一通り含む表。2 つのまとまり、小計、2 つの合計の行、
+/// 内訳のある行、リンクのセル、小数の桁数を決めた数値の列を持ち、行は 10 を超える。
+fn sample_table() -> types::Table {
+    use types::{Cell, Column, Detail, Group, LinkCell, Row, Table};
+    let col = |h: &str, numeric: bool, decimals: u8| Column {
+        heading: h.to_string(),
+        numeric,
+        decimals,
+    };
+    let text = |s: &str| Cell::Text(s.to_string());
+    let row = |name: &str, n: f64| Row {
+        cells: vec![text(name), Cell::Number(n), text("")],
+        detail: None,
+    };
+    let mut first: Vec<Row> = (1..=6).map(|i| row(&format!("a{i}"), i as f64)).collect();
+    first[1].detail = Some(Detail {
+        columns: vec![col("内訳", false, 0), col("量", true, 1)],
+        rows: vec![
+            vec![text("a2-x"), Cell::Number(0.5)],
+            vec![text("a2-y"), Cell::Number(1.5)],
+        ],
+    });
+    first[2].cells[2] = Cell::Link(LinkCell {
+        text: "設計 | 本".to_string(),
+        href: "/specs/a/design.adoc".to_string(),
+    });
+    let second: Vec<Row> = (1..=6)
+        .map(|i| row(&format!("b{i}"), 10.0 * i as f64))
+        .collect();
+    Table {
+        columns: vec![
+            col("名前", false, 0),
+            col("量", true, 2),
+            col("先", false, 0),
+        ],
+        groups: vec![
+            Group {
+                name: "新規".to_string(),
+                rows: first,
+                subtotal: Some(vec![text("小計"), Cell::Number(21.0)]),
+            },
+            Group {
+                name: "改修".to_string(),
+                rows: second,
+                subtotal: Some(vec![text("小計"), Cell::Number(210.0)]),
+            },
+        ],
+        totals: vec![
+            vec![text("新規の合計"), Cell::Number(21.0)],
+            vec![text("合計"), Cell::Number(231.0)],
+        ],
     }
 }

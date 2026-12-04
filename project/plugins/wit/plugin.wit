@@ -12,11 +12,58 @@ interface types {
         start: position,
         end: position,
     }
+
+    // ---- 標準の部品の表 ----
+
+    record column {
+        heading: string,
+        /// 数値の列。右に寄せる
+        numeric: bool,
+        /// 数値を示す小数の桁数
+        decimals: u8,
+    }
+
+    record link-cell {
+        text: string,
+        /// 行き先の URL
+        href: string,
+    }
+
+    variant cell {
+        text(string),
+        number(f64),
+        link(link-cell),
+    }
+
+    /// 行の内訳。WIT は再帰する型を書けないので、内訳の行はもう開けない
+    record detail {
+        columns: list<column>,
+        rows: list<list<cell>>,
+    }
+
+    record row {
+        cells: list<cell>,
+        detail: option<detail>,
+    }
+
+    /// まとまり。まとめない表は、名前の空のまとまりを 1 つだけ持つ
+    record group {
+        name: string,
+        rows: list<row>,
+        subtotal: option<list<cell>>,
+    }
+
+    /// 小計と合計はプラグインが計算して渡す
+    record table {
+        columns: list<column>,
+        groups: list<group>,
+        totals: list<list<cell>>,
+    }
 }
 
 /// 本体が渡す、文書モデルとファイル。
 interface host {
-    use types.{position, span};
+    use types.{position, span, table};
 
     // パスはすべて worktree の直下からの相対パスで、区切りは `/`。
     // （このパッケージのほかのインターフェースも同じ）
@@ -82,6 +129,11 @@ interface host {
     requirements: func() -> list<requirement>;
     references: func() -> list<reference>;
     test-references: func() -> list<test-reference>;
+
+    // ---- 標準の部品 ----
+
+    /// 表を Markdown の表にする。MCP のツールの結果と書き出しで、UI と同じ形の表を出すのに使う
+    table-markdown: func(table: table) -> string;
 
     // ---- 文書の木 ----
 
@@ -313,7 +365,7 @@ interface command {
 }
 
 interface render {
-    use types.{span};
+    use types.{span, table};
     use host.{attribute};
 
     /// 正本の中で付随ファイルを指す image::
@@ -345,18 +397,22 @@ interface render {
         attached-file-view(string),
     }
 
-    record part {
-        /// 標準の部品の名前か、独自の部品のタグの名前
+    record custom-part {
+        /// 独自の部品のタグの名前
         name: string,
         /// JSON
         data: string,
     }
 
     variant fragment {
-        /// HTML か SVG の文字列
+        /// HTML か SVG の文字列。そのまま埋め込む
         markup(string),
-        standard(part),
-        custom(part),
+        /// 標準の部品の表
+        table(table),
+        /// 標準の部品の図。SVG の文字列
+        diagram(string),
+        /// 独自の部品
+        custom(custom-part),
     }
 
     /// 表示するものがなければ none

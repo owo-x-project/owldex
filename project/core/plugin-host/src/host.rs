@@ -390,6 +390,10 @@ impl host::Host for State {
             .collect()
     }
 
+    fn table_markdown(&mut self, table: types::Table) -> String {
+        crate::table::markdown(&table.into())
+    }
+
     fn documents(&mut self) -> Vec<Resource<DocumentRep>> {
         (0..self.ctx.ws.documents.len())
             .map(|i| self.new_document(i))

@@ -5,6 +5,7 @@ mod declaration;
 mod fetch;
 mod host;
 mod manifest;
+pub mod table;
 
 use std::{
     collections::BTreeSet,
@@ -57,13 +58,17 @@ pub struct PlacedCall {
     pub attributes: Vec<(String, String)>,
 }
 
+pub use table::Table;
+
 /// プラグインが返した表示。
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Fragment {
     /// HTML か SVG の文字列。
     Markup(String),
-    /// 標準の部品の名前と JSON のデータ。
-    Standard { name: String, data: String },
+    /// 標準の部品の表。
+    Table(Table),
+    /// 標準の部品の図。SVG の文字列。
+    Diagram(String),
     /// 独自の部品のタグの名前と JSON のデータ。
     Custom { name: String, data: String },
 }
@@ -459,10 +464,8 @@ impl PluginHost {
             .map_err(|m| Error::plugin(plugin, format!("表示できない: {m}")))?;
         Ok(fragment.map(|f| match f {
             wit_render::Fragment::Markup(m) => Fragment::Markup(m),
-            wit_render::Fragment::Standard(p) => Fragment::Standard {
-                name: p.name,
-                data: p.data,
-            },
+            wit_render::Fragment::Table(t) => Fragment::Table(t.into()),
+            wit_render::Fragment::Diagram(svg) => Fragment::Diagram(svg),
             wit_render::Fragment::Custom(p) => Fragment::Custom {
                 name: p.name,
                 data: p.data,

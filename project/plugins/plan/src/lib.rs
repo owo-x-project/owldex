@@ -1,5 +1,6 @@
 //! 公式プラグイン `plan`。`docs/plans/` の作業計画を、ファイル名、見出し、正本へのリンクで検査する。
 
+pub mod overview;
 pub mod rules;
 
 #[allow(unsafe_code)]
@@ -11,7 +12,7 @@ mod bindings {
     });
 }
 
-use bindings::exports::owldex::plugin::{check, manifest};
+use bindings::exports::owldex::plugin::{check, command, manifest, render};
 use bindings::owldex::plugin::{host, types};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -47,10 +48,18 @@ impl manifest::Guest for Plan {
                 .collect(),
             block_macros: vec![],
             export_formats: vec![],
-            commands: vec![],
+            commands: vec![manifest::Command {
+                name: "ls".to_string(),
+                description: "作業計画の早見表を、担当ごとに、番号、種類、内容、状態（着手できるか待ちか）、待つものの表で返す".to_string(),
+                input_schema: r#"{"type":"object","properties":{},"additionalProperties":false}"#
+                    .to_string(),
+            }],
             ui: manifest::Ui {
                 beside_document: false,
-                pages: vec![],
+                pages: vec![manifest::Page {
+                    name: "overview".to_string(),
+                    title: "早見表".to_string(),
+                }],
                 attached_file_view: false,
                 custom_elements: vec![],
             },
@@ -73,24 +82,7 @@ impl manifest::Guest for Plan {
 impl check::Guest for Plan {
     fn check(_changed: Vec<String>) -> Result<Vec<check::Finding>, String> {
         // 状態を持たず、毎回 docs/plans/ の全体を見る。
-        let paths = match host::list_files(rules::PLANS_DIR) {
-            Ok(paths) => paths,
-            Err(host::FileError::NotFound) => return Ok(vec![]),
-            Err(e) => return Err(format!("{} を読めない: {e:?}", rules::PLANS_DIR)),
-        };
-        let mut files = vec![];
-        for path in paths {
-            let text = if path.ends_with(".md") {
-                match host::read_text(&path) {
-                    Ok(text) => Some(text),
-                    Err(host::FileError::NotText) => None,
-                    Err(e) => return Err(format!("{path} を読めない: {e:?}")),
-                }
-            } else {
-                None
-            };
-            files.push((path, text));
-        }
+        let files = plan_files()?;
         Ok(rules::check(&files, &HostSpecs::load()?)
             .into_iter()
             .map(|f| {
@@ -110,6 +102,83 @@ impl check::Guest for Plan {
                 }
             })
             .collect())
+    }
+}
+
+/// `docs/plans/` のファイルを、パスと中身（Markdown のテキストだけ）の組で読む。
+fn plan_files() -> Result<Vec<(String, Option<String>)>, String> {
+    let paths = match host::list_files(rules::PLANS_DIR) {
+        Ok(paths) => paths,
+        Err(host::FileError::NotFound) => return Ok(vec![]),
+        Err(e) => return Err(format!("{} を読めない: {e:?}", rules::PLANS_DIR)),
+    };
+    let mut files = vec![];
+    for path in paths {
+        let text = if path.ends_with(".md") {
+            match host::read_text(&path) {
+                Ok(text) => Some(text),
+                Err(host::FileError::NotText) => None,
+                Err(e) => return Err(format!("{path} を読めない: {e:?}")),
+            }
+        } else {
+            None
+        };
+        files.push((path, text));
+    }
+    Ok(files)
+}
+
+/// 早見表を標準の部品の表にする。担当ごとのまとまりに分ける。
+fn overview_table() -> Result<types::Table, String> {
+    let text = |s: &str| types::Cell::Text(s.to_string());
+    let column = |h: &str| types::Column {
+        heading: h.to_string(),
+        numeric: false,
+        decimals: 0,
+    };
+    Ok(types::Table {
+        columns: overview::COLUMNS.iter().map(|h| column(h)).collect(),
+        groups: overview::entries(&plan_files()?)
+            .into_iter()
+            .map(|(assignee, entries)| types::Group {
+                name: assignee,
+                rows: entries
+                    .iter()
+                    .map(|e| types::Row {
+                        cells: vec![
+                            text(&e.number),
+                            text(&e.kind),
+                            text(&e.title),
+                            text(overview::status(e)),
+                            text(&e.waits.join("、")),
+                        ],
+                        detail: None,
+                    })
+                    .collect(),
+                subtotal: None,
+            })
+            .collect(),
+        totals: vec![],
+    })
+}
+
+impl command::Guest for Plan {
+    fn run(name: String, _input: String) -> Result<String, String> {
+        match name.as_str() {
+            "ls" => Ok(host::table_markdown(&overview_table()?)),
+            _ => Err(format!("コマンド `{name}` はない")),
+        }
+    }
+}
+
+impl render::Guest for Plan {
+    fn render(target: render::Target) -> Result<Option<render::Fragment>, String> {
+        match target {
+            render::Target::Page(name) if name == "overview" => {
+                Ok(Some(render::Fragment::Table(overview_table()?)))
+            }
+            _ => Ok(None),
+        }
     }
 }
 

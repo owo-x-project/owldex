@@ -86,6 +86,7 @@
     // 入力中の文字を守るのは検索欄だけにする。ほかの要素は、フォーカスがあっても中身を書き換える。
     const typing = document.activeElement?.id === 'q';
     window.Idiomorph.morph(document.body, next.body, { ...morphOptions, ignoreActiveValue: typing });
+    applyParts();
     afterSwap();
   }
 
@@ -353,20 +354,213 @@
   });
   events.addEventListener('worktrees', refresh);
 
-  // ---- 標準の部品の受け口 ----
+  // ---- 標準の部品 ----
+  // 表と図の HTML は常駐プロセスが作る。ここでは動きを足し、操作した状態を部品ごとに覚えて、
+  // morph で差し替えた後に当て直す。部品はページの中の順番で、開いた行は最初のセルの文字で見分ける。
 
-  if (!customElements.get('owldex-part')) {
-    customElements.define('owldex-part', class extends HTMLElement {
-      connectedCallback() {
-        if (this.shadowRoot) return;
-        const pre = document.createElement('pre');
-        pre.textContent = this.dataset.json || '';
-        this.attachShadow({ mode: 'open' }).append(pre);
+  // owldex-impl: ui.live-update
+  const partStates = new Map();
+
+  function partState(el, selector, init) {
+    const index = [...document.querySelectorAll(selector)].indexOf(el);
+    const key = `${location.pathname}${location.search}|${selector}|${index}`;
+    let s = partStates.get(key);
+    if (!s) { s = init(); partStates.set(key, s); }
+    return s;
+  }
+
+  // owldex-impl: ui.standard-table
+  const tableState = (t) => partState(t, '.std-table', () => ({ col: -1, dir: 0, filter: '', open: new Set() }));
+  const groupsOf = (t) => t.querySelectorAll(':scope > table > tbody.std-group');
+  const detailOf = (r) => (r.nextElementSibling?.classList.contains('std-detail') ? r.nextElementSibling : null);
+
+  /** まとまりの中だけで並べ替える。まとまりの順、小計の行、合計の行は動かさず、内訳は元の行と一緒に動かす。 */
+  function sortTable(t, s) {
+    const heads = t.querySelectorAll(':scope > table > thead th');
+    heads.forEach((th, i) => {
+      if (i === s.col && s.dir) th.setAttribute('aria-sort', s.dir > 0 ? 'ascending' : 'descending');
+      else th.removeAttribute('aria-sort');
+    });
+    const numeric = heads[s.col]?.classList.contains('num');
+    const value = (r) => r.children[s.col]?.dataset.sort ?? '';
+    const compare = (a, b) => {
+      const order = Number(a.dataset.i) - Number(b.dataset.i);
+      if (!s.dir || s.col < 0) return order;
+      let c;
+      if (numeric) {
+        const x = parseFloat(value(a));
+        const y = parseFloat(value(b));
+        c = (Number.isNaN(x) ? -Infinity : x) - (Number.isNaN(y) ? -Infinity : y);
+        if (Number.isNaN(c)) c = 0;
+      } else {
+        c = value(a).localeCompare(value(b), 'ja', { numeric: true });
+      }
+      return c ? c * s.dir : order;
+    };
+    groupsOf(t).forEach((tb) => {
+      const rows = [...tb.querySelectorAll(':scope > tr.std-row')];
+      const pairs = rows.map((r) => [r, detailOf(r)]).sort((a, b) => compare(a[0], b[0]));
+      const anchor = tb.querySelector(':scope > tr.std-subtotal');
+      for (const [r, d] of pairs) {
+        tb.insertBefore(r, anchor);
+        if (d) tb.insertBefore(d, anchor);
       }
     });
   }
 
+  /** 入力した文字をどれかのセルに含む行だけを出す。まとまりの名前に含むときは、まとまりを小計ごと出す。 */
+  function filterTable(t, s) {
+    const input = t.querySelector(':scope > .std-filter');
+    if (input && input.value !== s.filter) input.value = s.filter;
+    const q = s.filter.trim().toLowerCase();
+    groupsOf(t).forEach((tb) => {
+      const byName = q !== '' && tb.dataset.name.toLowerCase().includes(q);
+      let any = false;
+      tb.querySelectorAll(':scope > tr.std-row').forEach((r) => {
+        const hit = !q || byName || [...r.children].some((td) => td.textContent.toLowerCase().includes(q));
+        r.classList.toggle('std-out', !hit);
+        detailOf(r)?.classList.toggle('std-out', !hit);
+        if (hit) any = true;
+      });
+      tb.classList.toggle('std-out', q !== '' && !any);
+      tb.querySelector(':scope > tr.std-subtotal')?.classList.toggle('std-out', q !== '' && !byName);
+    });
+    t.querySelector(':scope > table > tfoot')?.classList.toggle('std-out', q !== '');
+  }
+
+  function openRows(t, s) {
+    t.querySelectorAll(':scope > table > tbody > tr.std-row.has-detail').forEach((r) => {
+      const open = s.open.has(r.dataset.key);
+      r.classList.toggle('open', open);
+      const d = detailOf(r);
+      if (d) d.hidden = !open;
+    });
+  }
+
+  function applyTable(t) {
+    const s = tableState(t);
+    sortTable(t, s);
+    filterTable(t, s);
+    openRows(t, s);
+  }
+
+  document.addEventListener('click', (e) => {
+    const el = e.target instanceof Element ? e.target : null;
+    if (!el) return;
+    const th = el.closest('.std-table > table > thead th');
+    if (th) {
+      const t = th.closest('.std-table');
+      const s = tableState(t);
+      const col = [...th.parentElement.children].indexOf(th);
+      // 押すたびに、昇順、降順、元の順と切り替える。
+      if (s.col !== col) { s.col = col; s.dir = 1; } else s.dir = s.dir === 1 ? -1 : s.dir === -1 ? 0 : 1;
+      sortTable(t, s);
+      return;
+    }
+    const row = el.closest('.std-table > table > tbody > tr.std-row.has-detail');
+    if (row && !el.closest('a')) {
+      const t = row.closest('.std-table');
+      const s = tableState(t);
+      if (s.open.has(row.dataset.key)) s.open.delete(row.dataset.key);
+      else s.open.add(row.dataset.key);
+      openRows(t, s);
+    }
+  });
+
+  document.addEventListener('input', (e) => {
+    const input = e.target;
+    if (!(input instanceof HTMLInputElement) || !input.classList.contains('std-filter')) return;
+    const t = input.closest('.std-table');
+    const s = tableState(t);
+    s.filter = input.value;
+    filterTable(t, s);
+  });
+
+  // owldex-impl: ui.standard-diagram
+  const diagramState = (d) => partState(d, '.std-diagram', () => ({ k: 1, x: 0, y: 0 }));
+
+  function applyDiagram(d) {
+    const s = diagramState(d);
+    const view = d.querySelector(':scope > .std-diagram-view');
+    if (view) view.style.transform = s.k === 1 && !s.x && !s.y ? '' : `translate(${s.x}px, ${s.y}px) scale(${s.k})`;
+  }
+
+  /** 図の中の点 (px, py) を動かさずに、倍率を ratio 倍にする。 */
+  function zoomAt(d, px, py, ratio) {
+    const s = diagramState(d);
+    const k = Math.min(20, Math.max(0.2, s.k * ratio));
+    s.x = px - (px - s.x) * (k / s.k);
+    s.y = py - (py - s.y) * (k / s.k);
+    s.k = k;
+    applyDiagram(d);
+  }
+
+  // 何も押さないホイールはページのスクロールに任せる。
+  document.addEventListener('wheel', (e) => {
+    if (!(e.ctrlKey || e.metaKey)) return;
+    const d = e.target instanceof Element ? e.target.closest('.std-diagram') : null;
+    if (!d) return;
+    e.preventDefault();
+    const r = d.getBoundingClientRect();
+    zoomAt(d, e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * 0.002));
+  }, { passive: false });
+
+  // ドラッグで動かし、2 本の指でつまむと拡大する。
+  const pointers = new Map();
+  let gesture = null;
+  document.addEventListener('pointerdown', (e) => {
+    const d = e.target instanceof Element ? e.target.closest('.std-diagram') : null;
+    if (!d || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (gesture && gesture.d !== d) return;
+    e.preventDefault();
+    d.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    gesture = { d };
+    d.classList.add('dragging');
+  });
+  document.addEventListener('pointermove', (e) => {
+    if (!gesture || !pointers.has(e.pointerId)) return;
+    const d = gesture.d;
+    const prev = [...pointers.values()];
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const now = [...pointers.values()];
+    const s = diagramState(d);
+    if (now.length >= 2) {
+      const dist = (p) => Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y);
+      const r = d.getBoundingClientRect();
+      const mx = (now[0].x + now[1].x) / 2 - r.left;
+      const my = (now[0].y + now[1].y) / 2 - r.top;
+      if (dist(prev) > 0) zoomAt(d, mx, my, dist(now) / dist(prev));
+      return;
+    }
+    const before = prev[0];
+    s.x += e.clientX - before.x;
+    s.y += e.clientY - before.y;
+    applyDiagram(d);
+  });
+  const release = (e) => {
+    if (!pointers.delete(e.pointerId) || pointers.size || !gesture) return;
+    gesture.d.classList.remove('dragging');
+    gesture = null;
+  };
+  document.addEventListener('pointerup', release);
+  document.addEventListener('pointercancel', release);
+
+  document.addEventListener('dblclick', (e) => {
+    const d = e.target instanceof Element ? e.target.closest('.std-diagram') : null;
+    if (!d) return;
+    Object.assign(diagramState(d), { k: 1, x: 0, y: 0 });
+    applyDiagram(d);
+  });
+
+  /** 差し替えの後に、覚えた状態を当て直す。 */
+  function applyParts() {
+    document.querySelectorAll('.std-table').forEach(applyTable);
+    document.querySelectorAll('.std-diagram').forEach(applyDiagram);
+  }
+
   enhance(document.body);
+  applyParts();
   afterSwap();
   if (location.hash) scrollToHash(location.hash);
 })();

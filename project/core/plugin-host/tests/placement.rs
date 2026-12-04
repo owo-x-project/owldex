@@ -31,7 +31,7 @@ fn docs_owldex_toml_がパスで宣言したプラグインを読み込む() {
     let plan = host.manifests().next().unwrap();
     assert_eq!(plan.directory.as_deref(), Some("plans"));
     assert!(plan.check_scope.own_directory);
-    assert_eq!(plan.interfaces, vec!["check".to_string()]);
+    assert_eq!(plan.interfaces, ["check", "command", "render"]);
 }
 
 // owldex-test: plugin-host.declaration

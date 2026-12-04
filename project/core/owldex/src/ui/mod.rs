@@ -8,6 +8,7 @@ mod doc;
 mod html;
 mod icons;
 mod page;
+mod part;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -1033,9 +1034,8 @@ fn plugin_title(name: &str) -> String {
 fn fragment(host: &PluginHost, plugin: &str, f: Fragment) -> Markup {
     match f {
         Fragment::Markup(m) => html! { div .plugin-markup { (PreEscaped(m)) } },
-        Fragment::Standard { name, data } => html! {
-            owldex-part data-name=(name) data-json=(data) {}
-        },
+        Fragment::Table(t) => part::table(&t),
+        Fragment::Diagram(svg) => part::diagram(&svg),
         Fragment::Custom { name, data } => {
             let scripts: Vec<String> = host
                 .assets(plugin)

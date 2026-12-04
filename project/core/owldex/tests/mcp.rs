@@ -248,3 +248,39 @@ fn 見る範囲のファイルが消えると_プラグインの問題も消え�
     );
     mcp.close();
 }
+
+// owldex-test: plugins.plan.derived-status
+// owldex-test: ui.standard-table
+#[test]
+fn plan_ls_は早見表を_ui_と同じ形の_markdown_の表で返す() {
+    let main = git_repo("daemon", "plan-ls");
+    std::fs::copy(common::plan_wasm(), main.join("plan.wasm")).unwrap();
+    std::fs::write(
+        main.join("docs/owldex.toml"),
+        "[plugins.plan]\npath = \"plan.wasm\"\n",
+    )
+    .unwrap();
+    for (assignee, file, text) in [
+        ("main", "phase-01-auto-first.md", "# 最初 | 一つ目\n"),
+        ("main", "phase-02-review-next.md", "# 次\n"),
+        ("sub", "phase-01-built-x--after-main-02.md", "# 別の担当\n"),
+    ] {
+        std::fs::create_dir_all(main.join("docs/plans").join(assignee)).unwrap();
+        std::fs::write(main.join("docs/plans").join(assignee).join(file), text).unwrap();
+    }
+    let (mut mcp, _) = Mcp::start(&main);
+    assert!(tool_names(&mut mcp).contains(&"plan_ls".to_string()));
+    assert_eq!(
+        mcp.text("plan_ls", json!({})),
+        "\
+| 番号 | 種類 | 内容 | 状態 | 待つもの |
+| --- | --- | --- | --- | --- |
+| **main** |  |  |  |  |
+| 01 | auto | 最初 \\| 一つ目 | 着手できる |  |
+| 02 | review | 次 | 待ち | 01 |
+| **sub** |  |  |  |  |
+| 01 | built | 別の担当 | 待ち | main-02 |
+"
+    );
+    mcp.close();
+}

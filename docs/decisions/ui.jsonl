@@ -11,3 +11,4 @@
 {"id": "shiki-highlight", "about": "ui/design.adoc", "rejected": "色分けに `Shiki` を使う", "reason": "文法と wasm で数 MB になり、ビルド工程なしで同梱するのに向かない"}
 {"id": "standard-tabs", "about": "ui/requirements.adoc#ui.plugin-tiers", "rejected": "標準の部品にタブを置く", "reason": "タブを要する正本がなく、中に部品を入れ子で入れる分だけ作る量が増える"}
 {"id": "diagram-zoom-by-wheel", "about": "ui/requirements.adoc#ui.standard-diagram", "rejected": "図の上では何も押さないホイールで拡大する", "reason": "ポインターが図の上に来るたびに、ページのスクロールが止まる"}
+{"id": "headless-browser-tests", "about": "ui/requirements.adoc#ui.live-update", "rejected": "標準の部品の並べ替えや描き直しで状態を保つことを、headless ブラウザを起こすテストで確かめる", "reason": "ユーザーと相談し、ブラウザのない環境（公開の前に確かめる Windows と macOS の CI など）で動かない依存を足さないことにした"}

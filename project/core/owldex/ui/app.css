@@ -501,7 +501,37 @@ pre:has(> .layer) > code { position: relative; z-index: 1; }
 .decisions h3 { margin: 0 0 4px; font-size: 15px; font-weight: 500; }
 .decisions p { margin: 0; color: var(--body); }
 .decisions code { font: 12px var(--mono); color: var(--faint); }
-owldex-part { display: block; }
+
+/* ---- 標準の部品 ---- */
+
+.std-table { margin: 0 0 1.5em; overflow-x: auto; overflow-wrap: normal; font-size: 14px; line-height: 1.7; }
+.std-filter {
+  display: block; width: 16rem; max-width: 100%; margin: 0 0 12px; padding: 4px 10px;
+  font: inherit; color: var(--fg); background: var(--line); border: 0; border-radius: 6px; outline: none;
+}
+.std-table table { width: 100%; border-collapse: collapse; }
+.std-table th, .std-table td { padding: 6px 12px; text-align: left; vertical-align: top; }
+.std-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.std-table > table > thead th { font-weight: 500; color: var(--muted); cursor: pointer; user-select: none; white-space: nowrap; }
+.std-table > table > thead th[aria-sort]::after { content: " ↑"; color: var(--accent); }
+.std-table > table > thead th[aria-sort="descending"]::after { content: " ↓"; }
+.std-group-name th { padding-top: 18px; font-weight: 600; }
+.std-row.has-detail { cursor: pointer; }
+.std-toggle::before { content: "▸"; display: inline-block; width: 1.2em; color: var(--muted); transition: transform 160ms; }
+.std-row.open .std-toggle::before { transform: rotate(90deg); }
+.std-detail > td { padding: 0 12px 12px 2.4em; }
+.std-detail table { font-size: 13px; color: var(--muted); }
+.std-subtotal td { color: var(--muted); }
+.std-table tfoot td { font-weight: 600; }
+.std-table tfoot tr:first-child td { padding-top: 14px; }
+.std-out { display: none; }
+.std-diagram {
+  margin: 0 0 1.5em; max-height: 100vh; overflow: hidden;
+  cursor: grab; touch-action: none; user-select: none;
+}
+.std-diagram.dragging { cursor: grabbing; }
+.std-diagram-view { transform-origin: 0 0; }
+.std-diagram-view > svg { display: block; max-width: 100%; height: auto; }
 
 /* ---- コードの色分け（highlight.js のクラスに、自分で色を付ける） ---- */
 

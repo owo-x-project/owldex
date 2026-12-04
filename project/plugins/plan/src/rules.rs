@@ -1,4 +1,4 @@
-//! 作業計画のファイル名と見出しの検査。wasm の外でも確かめられるよう、host に頼らない。
+//! 作業計画のファイル名、見出し、正本へのリンクの検査。wasm の外でも確かめられるよう、host に頼らない。
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const PLANS_DIR: &str = "docs/plans";
 
 /// 検査の規則の名前と説明。manifest でもこの一覧を申告する。
-pub const RULES: [(&str, &str); 7] = [
+pub const RULES: [(&str, &str); 8] = [
     (
         "file-name",
         "docs/plans/<担当>/phase-<番号>-<種類>-<内容>[--after-<担当>-<番号>[+…]].md の形にする",
@@ -20,7 +20,22 @@ pub const RULES: [(&str, &str); 7] = [
     ("after-cycle", "待ちが循環しない"),
     ("missing-heading", "フェーズの本文に必須の見出しがある"),
     ("carryover-section", "持ち越しを溜める節を置かない"),
+    (
+        "spec-link",
+        "docs/specs/ の中を指すリンクの先の文書と、# の後ろの ID がある",
+    ),
 ];
+
+/// 正本の文書のディレクトリ。worktree の直下からのパス。
+pub const SPECS_DIR: &str = "docs/specs";
+
+/// 正本の文書と ID を引く口。wasm では host に問い合わせ、テストでは手で作る。
+pub trait Specs {
+    /// worktree の直下からのパスの文書があるか。
+    fn has_document(&self, path: &str) -> bool;
+    /// その文書に ID があるか。
+    fn has_id(&self, path: &str, id: &str) -> bool;
+}
 
 /// フェーズの種類。
 pub const KINDS: [&str; 3] = ["auto", "review", "built"];
@@ -162,8 +177,8 @@ pub fn parse_phase(assignee: &str, file: &str) -> Result<Phase, String> {
     })
 }
 
-/// Markdown の見出し（コードのブロックの外）を、行、段、文字列で返す。
-fn headings(text: &str) -> Vec<(u32, usize, String)> {
+/// コードのブロック（フェンス）の外の行を、行の番号と中身で返す。フェンスの行そのものも除く。
+fn lines_outside_fences(text: &str) -> Vec<(u32, &str)> {
     let mut out = vec![];
     let mut fence: Option<(char, usize)> = None;
     for (i, line) in text.lines().enumerate() {
@@ -187,7 +202,19 @@ fn headings(text: &str) -> Vec<(u32, usize, String)> {
                 }
             }
         }
-        if fence.is_some() || indent > 3 {
+        if fence.is_none() {
+            out.push((i as u32 + 1, line));
+        }
+    }
+    out
+}
+
+/// Markdown の見出し（コードのブロックの外）を、行、段、文字列で返す。
+fn headings(text: &str) -> Vec<(u32, usize, String)> {
+    let mut out = vec![];
+    for (line_no, line) in lines_outside_fences(text) {
+        let trimmed = line.trim_start();
+        if line.len() - trimmed.len() > 3 {
             continue;
         }
         let level = trimmed.chars().take_while(|c| *c == '#').count();
@@ -199,9 +226,156 @@ fn headings(text: &str) -> Vec<(u32, usize, String)> {
             continue;
         }
         let title = rest.trim().trim_end_matches('#').trim_end().to_string();
-        out.push((i as u32 + 1, level, title));
+        out.push((line_no, level, title));
     }
     out
+}
+
+/// 行の中の Markdown のリンクの先を、桁（文字の数で 1 から）と書かれたままの先で返す。
+/// インラインのリンク `[文](先)` と、参照の定義 `[名]: 先` を読む。コードのスパンの中は数えない。
+fn link_targets(line: &str) -> Vec<(u32, String)> {
+    // コードのスパンを空白に置き換え、文字の位置を保つ。
+    let mut chars: Vec<char> = line.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] != '`' {
+            i += 1;
+            continue;
+        }
+        let n = chars[i..].iter().take_while(|c| **c == '`').count();
+        let close = (i + n..chars.len()).find(|&j| {
+            chars[j..].iter().take_while(|c| **c == '`').count() == n
+                && (j == 0 || chars[j - 1] != '`')
+        });
+        match close {
+            Some(j) => {
+                for c in &mut chars[i..j + n] {
+                    *c = ' ';
+                }
+                i = j + n;
+            }
+            None => i += n,
+        }
+    }
+
+    let mut out = vec![];
+    let mut push = |start: usize, raw: &[char]| {
+        let raw: String = raw.iter().collect();
+        let raw = raw.trim_start();
+        let lead = raw.chars().count();
+        let target = if let Some(rest) = raw.strip_prefix('<') {
+            rest.split('>').next().unwrap_or("")
+        } else {
+            raw.split_whitespace().next().unwrap_or("")
+        };
+        if !target.is_empty() {
+            let skipped = start + (raw.chars().count() - lead);
+            out.push((skipped as u32 + 1, target.to_string()));
+        }
+    };
+
+    // 参照の定義 `[名]: 先`。
+    let indent = chars.iter().take_while(|c| **c == ' ').count();
+    if indent <= 3
+        && chars.get(indent) == Some(&'[')
+        && let Some(close) = (indent..chars.len()).find(|&j| chars[j] == ']')
+        && chars.get(close + 1) == Some(&':')
+    {
+        let start = close + 2;
+        let spaces = chars[start..]
+            .iter()
+            .take_while(|c| c.is_whitespace())
+            .count();
+        push(start + spaces, &chars[start + spaces..]);
+        return out;
+    }
+
+    // インラインのリンク `[文](先)`。
+    let mut i = 0;
+    while i + 1 < chars.len() {
+        if chars[i] == ']' && chars[i + 1] == '(' {
+            let start = i + 2;
+            let mut depth = 0usize;
+            let mut end = None;
+            for (j, c) in chars.iter().enumerate().skip(start) {
+                match c {
+                    '(' => depth += 1,
+                    ')' if depth == 0 => {
+                        end = Some(j);
+                        break;
+                    }
+                    ')' => depth -= 1,
+                    _ => {}
+                }
+            }
+            let Some(end) = end else { break };
+            let spaces = chars[start..end]
+                .iter()
+                .take_while(|c| c.is_whitespace())
+                .count();
+            push(start + spaces, &chars[start + spaces..end]);
+            i = end + 1;
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+/// `base` のディレクトリから相対の `target` を、worktree の直下からのパスにする。
+/// worktree の外に出るものは `None`。
+fn resolve(base_file: &str, target: &str) -> Option<String> {
+    let mut parts: Vec<&str> = base_file.split('/').collect();
+    parts.pop();
+    for seg in target.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            seg => parts.push(seg),
+        }
+    }
+    Some(parts.join("/"))
+}
+
+/// 正本の中を指すリンクを確かめる。
+pub fn check_spec_links(path: &str, text: &str, specs: &dyn Specs, out: &mut Vec<Finding>) {
+    let prefix = format!("{SPECS_DIR}/");
+    for (line_no, line) in lines_outside_fences(text) {
+        for (column, target) in link_targets(line) {
+            if target.contains("://") || target.starts_with("mailto:") || target.starts_with('/') {
+                continue;
+            }
+            let (file, anchor) = match target.split_once('#') {
+                Some((file, anchor)) => (file, Some(anchor)),
+                None => (target.as_str(), None),
+            };
+            if file.is_empty() {
+                continue;
+            }
+            let Some(resolved) = resolve(path, file) else {
+                continue;
+            };
+            if !resolved.starts_with(&prefix) {
+                continue;
+            }
+            let message = if !specs.has_document(&resolved) {
+                format!("リンクの先の文書 `{resolved}` がない")
+            } else if let Some(anchor) = anchor.filter(|a| !specs.has_id(&resolved, a)) {
+                format!("ID `{anchor}` が `{resolved}` にない")
+            } else {
+                continue;
+            };
+            out.push(Finding {
+                path: path.to_string(),
+                line: line_no,
+                column,
+                rule: "spec-link",
+                message,
+            });
+        }
+    }
 }
 
 /// 本文の見出しを確かめる。
@@ -240,8 +414,8 @@ pub fn check_body(path: &str, phase: &Phase, text: &str, out: &mut Vec<Finding>)
 }
 
 /// `docs/plans/` の下のファイルを検査する。`files` は worktree の直下からのパスと、
-/// Markdown なら中身（読めなければ `None`）の組。
-pub fn check(files: &[(String, Option<String>)]) -> Vec<Finding> {
+/// Markdown なら中身（読めなければ `None`）の組。`specs` で正本へのリンクの先を引く。
+pub fn check(files: &[(String, Option<String>)], specs: &dyn Specs) -> Vec<Finding> {
     let mut out = vec![];
     // 担当ごとに、ファイル名の順に並べたフェーズ。
     let mut phases: BTreeMap<String, Vec<(String, Phase)>> = BTreeMap::new();
@@ -250,6 +424,9 @@ pub fn check(files: &[(String, Option<String>)]) -> Vec<Finding> {
         let Some(rel) = path.strip_prefix(&prefix) else {
             continue;
         };
+        if let Some(text) = text {
+            check_spec_links(path, text, specs, &mut out);
+        }
         let Some((assignee, file)) = rel.split_once('/') else {
             out.push(Finding::at(
                 path,

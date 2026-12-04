@@ -1,0 +1,162 @@
+//! 公式プラグイン `decisions`。`docs/decisions/` の取捨選択の記録の `about` の先を検査する。
+
+pub mod rules;
+
+#[allow(unsafe_code)]
+mod bindings {
+    wit_bindgen::generate!({
+        world: "owldex:decisions/decisions",
+        path: ["../wit", "wit"],
+        generate_all,
+    });
+}
+
+use bindings::exports::owldex::plugin::{check, manifest};
+use bindings::owldex::plugin::{host, types};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
+
+struct Decisions;
+
+impl manifest::Guest for Decisions {
+    fn get() -> manifest::Info {
+        manifest::Info {
+            name: "decisions".to_string(),
+            version: env!("CARGO_PKG_VERSION").to_string(),
+            directory: Some("decisions".to_string()),
+            attached_forms: vec![],
+            attributes: vec![],
+            check_scope: manifest::CheckScope::OWN_DIRECTORY | manifest::CheckScope::SPEC_DOCUMENTS,
+            rules: rules::RULES
+                .iter()
+                .map(|(name, description)| manifest::Rule {
+                    name: name.to_string(),
+                    description: description.to_string(),
+                })
+                .collect(),
+            block_macros: vec![],
+            export_formats: vec![],
+            commands: vec![],
+            ui: manifest::Ui {
+                beside_document: false,
+                pages: vec![],
+                attached_file_view: false,
+                custom_elements: vec![],
+            },
+            instructions: None,
+        }
+    }
+
+    fn assets() -> Vec<manifest::Asset> {
+        vec![]
+    }
+}
+
+impl check::Guest for Decisions {
+    fn check(_changed: Vec<String>) -> Result<Vec<check::Finding>, String> {
+        // 状態を持たず、毎回 docs/decisions/ の全体を見る。
+        let paths = match host::list_files(rules::DECISIONS_DIR) {
+            Ok(paths) => paths,
+            Err(host::FileError::NotFound) => return Ok(vec![]),
+            Err(e) => return Err(format!("{} を読めない: {e:?}", rules::DECISIONS_DIR)),
+        };
+        let mut files = vec![];
+        for path in paths {
+            if !path.ends_with(".jsonl") {
+                continue;
+            }
+            match host::read_text(&path) {
+                Ok(text) => files.push((path, text)),
+                Err(host::FileError::NotText) => {}
+                Err(e) => return Err(format!("{path} を読めない: {e:?}")),
+            }
+        }
+        Ok(rules::check(&files, &HostSpecs::load()?)
+            .into_iter()
+            .map(|f| {
+                let pos = types::Position {
+                    line: f.line,
+                    column: f.column,
+                };
+                check::Finding {
+                    path: f.path,
+                    span: types::Span {
+                        start: pos,
+                        end: pos,
+                    },
+                    severity: check::Severity::Error,
+                    rule: f.rule.to_string(),
+                    message: f.message,
+                }
+            })
+            .collect())
+    }
+}
+
+/// host に問い合わせる正本の文書と ID。要件の ID は要件の問い合わせで引き、
+/// それで見つからない ID だけ、その文書のブロックをたどって探す。
+struct HostSpecs {
+    documents: BTreeSet<String>,
+    requirement_ids: BTreeMap<String, BTreeSet<String>>,
+    block_ids: RefCell<BTreeMap<String, BTreeSet<String>>>,
+}
+
+impl HostSpecs {
+    fn load() -> Result<Self, String> {
+        let documents = match host::list_files(rules::SPECS_DIR) {
+            Ok(paths) => paths.into_iter().collect(),
+            Err(host::FileError::NotFound) => BTreeSet::new(),
+            Err(e) => return Err(format!("{} を読めない: {e:?}", rules::SPECS_DIR)),
+        };
+        let mut requirement_ids: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        for r in host::requirements() {
+            requirement_ids.entry(r.path).or_default().insert(r.id);
+        }
+        Ok(Self {
+            documents,
+            requirement_ids,
+            block_ids: RefCell::new(BTreeMap::new()),
+        })
+    }
+}
+
+fn collect_block_ids(blocks: Vec<host::Block>, out: &mut BTreeSet<String>) {
+    for block in blocks {
+        if let Some(id) = block.id() {
+            out.insert(id);
+        }
+        collect_block_ids(block.children(), out);
+    }
+}
+
+impl rules::Specs for HostSpecs {
+    fn has_document(&self, path: &str) -> bool {
+        self.documents.contains(path)
+    }
+
+    fn has_id(&self, path: &str, id: &str) -> bool {
+        if self
+            .requirement_ids
+            .get(path)
+            .is_some_and(|ids| ids.contains(id))
+        {
+            return true;
+        }
+        let mut cache = self.block_ids.borrow_mut();
+        let ids = cache.entry(path.to_string()).or_insert_with(|| {
+            let mut ids = BTreeSet::new();
+            if let Some(doc) = host::find_document(path) {
+                collect_block_ids(doc.blocks(), &mut ids);
+            }
+            ids
+        });
+        ids.contains(id)
+    }
+}
+
+/// 生成された書き出しの口は unsafe を使うので、ここでだけ許す。
+#[allow(unsafe_code)]
+mod export {
+    use super::Decisions;
+    crate::bindings::export!(Decisions with_types_in crate::bindings);
+}

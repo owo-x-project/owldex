@@ -1,4 +1,4 @@
-//! 公式プラグイン `plan`。`docs/plans/` の作業計画を、ファイル名と見出しで検査する。
+//! 公式プラグイン `plan`。`docs/plans/` の作業計画を、ファイル名、見出し、正本へのリンクで検査する。
 
 pub mod rules;
 
@@ -13,6 +13,8 @@ mod bindings {
 
 use bindings::exports::owldex::plugin::{check, manifest};
 use bindings::owldex::plugin::{host, types};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
 
 struct Plan;
 
@@ -30,7 +32,7 @@ impl manifest::Guest for Plan {
             directory: Some("plans".to_string()),
             attached_forms: vec![],
             attributes: vec![],
-            check_scope: manifest::CheckScope::OWN_DIRECTORY,
+            check_scope: manifest::CheckScope::OWN_DIRECTORY | manifest::CheckScope::SPEC_DOCUMENTS,
             rules: rules::RULES
                 .iter()
                 .map(|(name, description)| manifest::Rule {
@@ -77,7 +79,7 @@ impl check::Guest for Plan {
             };
             files.push((path, text));
         }
-        Ok(rules::check(&files)
+        Ok(rules::check(&files, &HostSpecs::load()?)
             .into_iter()
             .map(|f| {
                 let pos = types::Position {
@@ -96,6 +98,67 @@ impl check::Guest for Plan {
                 }
             })
             .collect())
+    }
+}
+
+/// host に問い合わせる正本の文書と ID。要件の ID は要件の問い合わせで引き、
+/// それで見つからない ID だけ、その文書のブロックをたどって探す。
+struct HostSpecs {
+    documents: BTreeSet<String>,
+    requirement_ids: BTreeMap<String, BTreeSet<String>>,
+    block_ids: RefCell<BTreeMap<String, BTreeSet<String>>>,
+}
+
+impl HostSpecs {
+    fn load() -> Result<Self, String> {
+        let documents = match host::list_files(rules::SPECS_DIR) {
+            Ok(paths) => paths.into_iter().collect(),
+            Err(host::FileError::NotFound) => BTreeSet::new(),
+            Err(e) => return Err(format!("{} を読めない: {e:?}", rules::SPECS_DIR)),
+        };
+        let mut requirement_ids: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        for r in host::requirements() {
+            requirement_ids.entry(r.path).or_default().insert(r.id);
+        }
+        Ok(Self {
+            documents,
+            requirement_ids,
+            block_ids: RefCell::new(BTreeMap::new()),
+        })
+    }
+}
+
+fn collect_block_ids(blocks: Vec<host::Block>, out: &mut BTreeSet<String>) {
+    for block in blocks {
+        if let Some(id) = block.id() {
+            out.insert(id);
+        }
+        collect_block_ids(block.children(), out);
+    }
+}
+
+impl rules::Specs for HostSpecs {
+    fn has_document(&self, path: &str) -> bool {
+        self.documents.contains(path)
+    }
+
+    fn has_id(&self, path: &str, id: &str) -> bool {
+        if self
+            .requirement_ids
+            .get(path)
+            .is_some_and(|ids| ids.contains(id))
+        {
+            return true;
+        }
+        let mut cache = self.block_ids.borrow_mut();
+        let ids = cache.entry(path.to_string()).or_insert_with(|| {
+            let mut ids = BTreeSet::new();
+            if let Some(doc) = host::find_document(path) {
+                collect_block_ids(doc.blocks(), &mut ids);
+            }
+            ids
+        });
+        ids.contains(id)
     }
 }
 

@@ -8,8 +8,10 @@ run = "cargo build --release"
 
 [tasks.build-plugins]
 description = "公式プラグインを wasm にビルドする"
-dir = "project/plugins/plan"
-run = "cargo build --release --target wasm32-wasip2"
+run = [
+    "cd project/plugins/plan && cargo build --release --target wasm32-wasip2",
+    "cd project/plugins/decisions && cargo build --release --target wasm32-wasip2",
+]
 
 [tasks.test]
 description = "本体と公式プラグインのテストを動かす"
@@ -17,6 +19,7 @@ run = [
     "cd project/core && cargo test",
     "cd project/core && cargo test --release -p owldex --test output",
     "cd project/plugins/plan && cargo test",
+    "cd project/plugins/decisions && cargo test",
 ]
 
 [tasks.lint]
@@ -27,6 +30,9 @@ run = [
     "cd project/plugins/plan && cargo fmt --check",
     "cd project/plugins/plan && cargo clippy --all-targets -- -D warnings",
     "cd project/plugins/plan && cargo clippy --target wasm32-wasip2 -- -D warnings",
+    "cd project/plugins/decisions && cargo fmt --check",
+    "cd project/plugins/decisions && cargo clippy --all-targets -- -D warnings",
+    "cd project/plugins/decisions && cargo clippy --target wasm32-wasip2 -- -D warnings",
     "cd project/core/plugin-host/tests/probe && cargo fmt --check",
 ]
 
@@ -35,6 +41,7 @@ description = "書式を整える"
 run = [
     "cd project/core && cargo fmt",
     "cd project/plugins/plan && cargo fmt",
+    "cd project/plugins/decisions && cargo fmt",
     "cd project/core/plugin-host/tests/probe && cargo fmt",
 ]
 

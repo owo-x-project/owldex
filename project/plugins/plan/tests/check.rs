@@ -1,4 +1,5 @@
-use owldex_plugin_plan::rules::{Finding, check};
+use owldex_plugin_plan::rules::{self, Finding, Specs};
+use std::collections::{BTreeMap, BTreeSet};
 
 const FULL: &str =
     "# x\n\n## 開始時の指示\n\n## 目的と前提\n\n## 作業\n\n## 受け持つ置き場\n\n## 完了条件\n";
@@ -9,6 +10,34 @@ fn files(items: &[(&str, &str)]) -> Vec<(String, Option<String>)> {
         .iter()
         .map(|(p, t)| (format!("docs/plans/{p}"), Some(t.to_string())))
         .collect()
+}
+
+/// 正本の文書と、文書ごとの ID。
+#[derive(Default)]
+struct FakeSpecs(BTreeMap<String, BTreeSet<String>>);
+
+impl FakeSpecs {
+    fn with(mut self, path: &str, ids: &[&str]) -> Self {
+        self.0.insert(
+            path.to_string(),
+            ids.iter().map(|id| id.to_string()).collect(),
+        );
+        self
+    }
+}
+
+impl Specs for FakeSpecs {
+    fn has_document(&self, path: &str) -> bool {
+        self.0.contains_key(path)
+    }
+
+    fn has_id(&self, path: &str, id: &str) -> bool {
+        self.0.get(path).is_some_and(|ids| ids.contains(id))
+    }
+}
+
+fn check(files: &[(String, Option<String>)]) -> Vec<Finding> {
+    rules::check(files, &FakeSpecs::default())
 }
 
 fn rules(found: &[Finding]) -> Vec<(String, &'static str)> {
@@ -195,5 +224,63 @@ fn 持ち越しを溜める節を位置付きで示す() {
     assert_eq!(
         at,
         vec![("carryover-section", 13), ("carryover-section", 15)]
+    );
+}
+
+// owldex-test: plugins.plan.check
+#[test]
+fn 正本の中を指すリンクの先の文書と_id_がないものを位置付きで示す() {
+    let specs = FakeSpecs::default()
+        .with("docs/specs/check/index.adoc", &["check.move"])
+        .with("docs/specs/index.adoc", &[]);
+    let text = format!(
+        "{FULL}\n\
+         [検査](../../specs/check/index.adoc#check.move) と [正本](../../specs/index.adoc)\n\
+         [ない文書](../../specs/nothing.adoc) と [ない ID](../../specs/check/index.adoc#check.gone)\n\
+         ```text\n[コードのブロック](../../specs/nothing.adoc)\n```\n\
+         `[コードのスパン](../../specs/nothing.adoc)` と [外](https://example.com/specs/x.adoc)\n\
+         [ほかの計画](phase-02-auto-b.md) と [作業計画の外](../../../README.md)\n\
+         [def]: ../../specs/gone/index.adoc\n"
+    );
+    let found = rules::check(&files(&[("main/phase-01-auto-a.md", &text)]), &specs);
+    let at: Vec<_> = found
+        .iter()
+        .map(|f| (f.rule, f.line, f.column, f.message.as_str()))
+        .collect();
+    assert_eq!(
+        at,
+        vec![
+            (
+                "spec-link",
+                14,
+                8,
+                "リンクの先の文書 `docs/specs/nothing.adoc` がない"
+            ),
+            (
+                "spec-link",
+                14,
+                44,
+                "ID `check.gone` が `docs/specs/check/index.adoc` にない"
+            ),
+            (
+                "spec-link",
+                20,
+                8,
+                "リンクの先の文書 `docs/specs/gone/index.adoc` がない"
+            ),
+        ]
+    );
+}
+
+// owldex-test: plugins.plan.check
+#[test]
+fn ファイル名の形が違う作業計画でもリンクを確かめる() {
+    let found = check(&files(&[("main/notes.md", "[x](../../specs/a.adoc)\n")]));
+    assert_eq!(
+        rules(&found),
+        vec![
+            ("docs/plans/main/notes.md".to_string(), "file-name"),
+            ("docs/plans/main/notes.md".to_string(), "spec-link"),
+        ]
     );
 }

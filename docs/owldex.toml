@@ -1,2 +1,5 @@
 [plugins.plan]
 path = "project/plugins/plan/target/wasm32-wasip2/release/owldex_plugin_plan.wasm"
+
+[plugins.decisions]
+path = "project/plugins/decisions/target/wasm32-wasip2/release/owldex_plugin_decisions.wasm"

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use owldex_model::{Pos, Workspace, parent};
+use owldex_model::{Pos, Workspace, is_id, parent};
 
 use crate::{Finding, SPEC_FILES, placement::is_name, spec_path};
 
@@ -104,13 +104,4 @@ pub fn check(ws: &Workspace, out: &mut Vec<Finding>) {
             _ => {}
         }
     }
-}
-
-/// 小文字の英字、数字、ハイフン、ドットだけからなる ID か。
-fn is_id(id: &str) -> bool {
-    !id.is_empty()
-        && id.split('.').all(|p| !p.is_empty())
-        && id
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '.')
 }

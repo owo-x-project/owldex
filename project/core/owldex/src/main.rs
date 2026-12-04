@@ -10,7 +10,7 @@ use std::{
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use owldex_check::{AttachedForm, Finding, Registry, Severity};
-use owldex_model::Workspace;
+use owldex_model::{Workspace, code_refs::CodeRefs};
 use owldex_plugin_host::PluginHost;
 use serde::Serialize;
 
@@ -70,15 +70,16 @@ fn run() -> Result<ExitCode> {
             let root = find_root(&cwd)?;
             let host = PluginHost::load(&root)?;
             let registry = registry(&host);
+            let code = Arc::new(CodeRefs::scan(&root)?);
             let (mut findings, fixed, ws) = if fix {
-                let outcome = owldex_check::fix(&root, &registry)?;
+                let outcome = owldex_check::fix(&root, &code, &registry)?;
                 (outcome.remaining, outcome.fixed, Workspace::load(&root)?)
             } else {
                 let ws = Workspace::load(&root)?;
-                (owldex_check::check(&ws, &registry), vec![], ws)
+                (owldex_check::check(&ws, &code, &registry), vec![], ws)
             };
             findings.extend(
-                host.check(&root, Arc::new(ws))?
+                host.check(&root, Arc::new(ws), code)?
                     .into_iter()
                     .map(|f| Finding {
                         path: f.path,

@@ -12,7 +12,10 @@ use std::{
     sync::Arc,
 };
 
-use owldex_model::Workspace;
+use owldex_model::{
+    Workspace,
+    code_refs::{self, CodeRefs},
+};
 use wasmtime::{
     Engine, Store,
     component::{Component, HasSelf, Linker},
@@ -173,7 +176,13 @@ impl PluginHost {
     pub(crate) fn inspect(&self, name: &str, component: &Component) -> Result<Manifest, Error> {
         let interfaces = interfaces(name, component, &self.engine)?;
         let ws = Arc::new(Workspace::default());
-        let ctx = host::Context::new(PathBuf::new(), BTreeSet::new(), ws, vec![]);
+        let ctx = host::Context::new(
+            PathBuf::new(),
+            BTreeSet::new(),
+            ws,
+            Arc::new(CodeRefs::default()),
+            vec![],
+        );
         let mut store = Store::new(&self.engine, host::State::new(ctx));
         let pre = self
             .linker
@@ -194,17 +203,24 @@ impl PluginHost {
     }
 
     /// `root` の worktree について、`check` を実装したプラグインの検査を呼ぶ。
-    /// 見る範囲にかかるファイルがないプラグインは呼ばない。
-    pub fn check(&self, root: &Path, ws: Arc<Workspace>) -> Result<Vec<PluginFinding>, Error> {
+    /// `code` は `root` のコードからの参照。見る範囲にかかるファイルがないプラグインは呼ばない。
+    pub fn check(
+        &self,
+        root: &Path,
+        ws: Arc<Workspace>,
+        code: Arc<CodeRefs>,
+    ) -> Result<Vec<PluginFinding>, Error> {
         if !self.manifests().any(|m| m.implements("check")) {
             return Ok(vec![]);
         }
-        let files = host::tracked_files(root)?;
+        let files = code_refs::tracked_files(root).map_err(|e| match e {
+            owldex_model::Error::Io { path, source } => Error::Io { path, source },
+        })?;
         let macros = self
             .manifests()
             .flat_map(|m| m.block_macros.iter().cloned())
             .collect();
-        let ctx = host::Context::new(root.to_path_buf(), files, ws, macros);
+        let ctx = host::Context::new(root.to_path_buf(), files, ws, code, macros);
         let mut out = vec![];
         for plugin in &self.plugins {
             let name = plugin.manifest.name.as_str();

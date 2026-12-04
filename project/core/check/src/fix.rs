@@ -5,7 +5,7 @@ use std::{
     path::Path,
 };
 
-use owldex_model::{Document, Pos, ReferenceKind, Workspace};
+use owldex_model::{Document, Pos, ReferenceKind, Workspace, code_refs::CodeRefs};
 
 use crate::{
     Finding, Registry, Severity, check,
@@ -77,8 +77,9 @@ impl Edits {
     }
 }
 
-/// `root` の下の `docs/` の、判断のいらない問題を直す。
-pub fn fix(root: &Path, registry: &Registry) -> Result<FixOutcome, Error> {
+/// `root` の下の `docs/` の、判断のいらない問題を直す。`code` は `root` のコードからの参照で、
+/// 直したあとに残る問題を調べるのに使う。
+pub fn fix(root: &Path, code: &CodeRefs, registry: &Registry) -> Result<FixOutcome, Error> {
     let mut fixed = vec![];
     // 直すたびに読み直す。直しが互いに作り出し合わないので、回数は小さく収まる。
     let mut previous: Vec<Finding> = vec![];
@@ -118,7 +119,7 @@ pub fn fix(root: &Path, registry: &Registry) -> Result<FixOutcome, Error> {
         }
         fixed.extend(edits.fixed);
     }
-    let remaining = check(&Workspace::load(root)?, registry);
+    let remaining = check(&Workspace::load(root)?, code, registry);
     Ok(FixOutcome { fixed, remaining })
 }
 

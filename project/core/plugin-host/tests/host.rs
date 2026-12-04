@@ -1,13 +1,21 @@
 mod common;
 
-use std::{path::Path, sync::Arc};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
-use owldex_model::Workspace;
+use owldex_model::{Workspace, code_refs::CodeRefs};
+use owldex_plugin_host::{Declaration, PluginHost, Source};
 
 fn dump(root: &Path) -> Vec<String> {
     let host = common::load_with(root, &[("probe", &common::probe_wasm())]).unwrap();
+    run_probe(&host, root)
+}
+
+fn run_probe(host: &PluginHost, root: &Path) -> Vec<String> {
     let ws = Arc::new(Workspace::load(root).unwrap());
-    host.check(root, ws)
+    host.check(root, ws, Arc::new(CodeRefs::scan(root).unwrap()))
         .unwrap()
         .into_iter()
         .map(|f| {
@@ -69,7 +77,6 @@ fn 規約で意味の付いたものを本体の検査と同じ解釈で渡す()
             r#"req probe.first 9:1-12:48 heading=最初の要件 body="本文の 1 行目。\n+\n本文の 2 行目は xref:design.adoc#probe.anchor[設計] を指す。""#,
             r#"ref ReferenceKind::Xref docs/specs/index.adoc 12:11-12:34 design.adoc#probe.anchor -> Some("docs/specs/design.adoc") #Some("probe.anchor")"#,
             r#"ref ReferenceKind::Image docs/specs/index.adoc 16:1-16:14 refund.flow.d2 -> Some("docs/specs/refund.flow.d2") #None"#,
-            // テストのコードの見分け方は、まだ決めていない。
             "tests 0",
         ]
     );
@@ -140,4 +147,96 @@ fn git_が無視するファイルは読めず一覧にも出さない() {
     assert!(lines.contains(
         &r#"read text Err(FileError { code: 1, name: "out-of-scope", message: "worktree の外か、git が無視している" })"#.to_string()
     ));
+}
+
+// owldex-test: conventions.code-reference
+#[test]
+fn テストのコードのコメントを一覧で渡し_それがあるファイルを範囲に含める() {
+    let root = common::temp_repo("probe");
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    // 拾われる形の行をこのファイルに書かないよう、入力は 1 行の文字列にする。
+    std::fs::write(
+        root.join("src/lib.rs"),
+        "// owldex-test: probe.first\n// owldex-impl: probe.first\nlet s = \"// owldex-test: probe.literal\";\n    # owldex-test: probe.second\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("src/impl.rs"), "// owldex-impl: probe.first\n").unwrap();
+    let lines = dump(&root);
+    assert_eq!(
+        lines[0],
+        "changed docs/probe/bin.dat docs/probe/note.txt docs/specs/design.adoc docs/specs/index.adoc docs/specs/refund.flow.d2 src/lib.rs"
+    );
+    assert_eq!(
+        section(&lines, "tests ", "doc "),
+        [
+            "tests 2",
+            "test src/lib.rs:1:17 probe.first",
+            "test src/lib.rs:4:20 probe.second",
+        ]
+    );
+}
+
+/// このリポジトリの worktree の直下。
+fn this_repo() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../..")
+        .canonicalize()
+        .unwrap()
+}
+
+// owldex-test: conventions.code-reference
+#[test]
+fn このリポジトリのテストのコメントがすべてプラグインに渡る() {
+    let repo = this_repo();
+    // wasm と置き場は一時ディレクトリに置き、このリポジトリには書かない。
+    let main = common::temp_repo("probe");
+    std::fs::create_dir_all(main.join("plugins")).unwrap();
+    std::fs::copy(common::probe_wasm(), main.join("plugins/probe.wasm")).unwrap();
+    let host = PluginHost::load_declared(
+        &main,
+        &[Declaration {
+            name: "probe".to_string(),
+            source: Source::Path("plugins/probe.wasm".to_string()),
+        }],
+    )
+    .unwrap();
+    let passed: Vec<String> = run_probe(&host, &repo)
+        .into_iter()
+        .filter_map(|l| l.strip_prefix("test ").map(str::to_string))
+        .collect();
+
+    // 走査とは別に、git grep で `// owldex-test:` で始まる行を数える。
+    // このリポジトリのコードは Rust なので、コメントはこの形だけで書いている。
+    let out = std::process::Command::new("git")
+        .args([
+            "grep",
+            "-n",
+            "-I",
+            "--untracked",
+            "-e",
+            "owldex-test:",
+            "--",
+            ":!docs",
+        ])
+        .current_dir(&repo)
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let expected: Vec<String> = String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .filter_map(|l| {
+            let mut parts = l.splitn(3, ':');
+            let (path, line, text) = (parts.next()?, parts.next()?, parts.next()?);
+            let id = text.trim_start().strip_prefix("// owldex-test: ")?;
+            let col = text.len() - id.len() + 1;
+            Some(format!("{path}:{line}:{col} {}", id.trim_end()))
+        })
+        .collect();
+    assert!(expected.len() > 100, "{}", expected.len());
+    let mut passed_sorted = passed.clone();
+    passed_sorted.sort();
+    let mut expected_sorted = expected;
+    expected_sorted.sort();
+    assert_eq!(passed_sorted, expected_sorted);
 }

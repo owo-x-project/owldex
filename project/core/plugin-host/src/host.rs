@@ -2,12 +2,14 @@
 
 use std::{
     collections::{BTreeSet, HashMap},
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::{Arc, Mutex},
 };
 
 use owldex_model::{
-    Pos, ReferenceKind as ModelReferenceKind, Workspace, paths, tree,
+    Pos, ReferenceKind as ModelReferenceKind, Workspace,
+    code_refs::CodeRefs,
+    paths, tree,
     tree::{BlockKind as K, Link as ModelLink},
 };
 use wasmtime::component::{Linker, Resource, ResourceTable};
@@ -21,7 +23,7 @@ use wasmtime_wasi::{
 };
 
 use crate::{
-    Error, Manifest,
+    Manifest,
     bindings::owldex::plugin::{host, types},
 };
 
@@ -41,6 +43,8 @@ pub(crate) struct Context {
     /// git が無視していないファイル。worktree の直下からのパス
     files: BTreeSet<String>,
     ws: Arc<Workspace>,
+    /// コードからの参照
+    code: Arc<CodeRefs>,
     macros: Vec<String>,
     trees: Mutex<HashMap<usize, Arc<tree::Tree>>>,
 }
@@ -50,12 +54,14 @@ impl Context {
         root: PathBuf,
         files: BTreeSet<String>,
         ws: Arc<Workspace>,
+        code: Arc<CodeRefs>,
         macros: Vec<String>,
     ) -> Arc<Self> {
         Arc::new(Self {
             root,
             files,
             ws,
+            code,
             macros,
             trees: Mutex::new(HashMap::new()),
         })
@@ -69,15 +75,23 @@ impl Context {
             .clone()
     }
 
-    /// プラグインの検査が見る範囲にかかるファイル。
+    /// プラグインの検査が見る範囲にかかるファイル。テストのコードの範囲では、
+    /// `owldex-test:` のコメントがあるファイルとする。
     pub fn in_scope(&self, manifest: &Manifest) -> Vec<String> {
         let scope = manifest.check_scope;
         let own = manifest.directory.as_ref().map(|d| format!("docs/{d}/"));
+        let tests: BTreeSet<&str> = if scope.test_code {
+            self.code.test_files().collect()
+        } else {
+            BTreeSet::new()
+        };
         self.files
             .iter()
             .filter(|f| {
                 let spec = f.strip_prefix("docs/specs/");
-                (scope.own_directory && own.as_ref().is_some_and(|d| f.starts_with(d.as_str())))
+                tests.contains(f.as_str())
+                    || (scope.own_directory
+                        && own.as_ref().is_some_and(|d| f.starts_with(d.as_str())))
                     || (scope.spec_documents && spec.is_some_and(|s| s.ends_with(".adoc")))
                     || (scope.attached_files
                         && spec.is_some_and(|s| {
@@ -171,57 +185,6 @@ pub(crate) fn add_wasi_to_linker(l: &mut Linker<State>) -> wasmtime::Result<()> 
     sync::io::poll::add_to_linker::<State, HasIo>(l, |t| &mut t.table)?;
     sync::io::streams::add_to_linker::<State, HasIo>(l, |t| &mut t.table)?;
     Ok(())
-}
-
-/// `root` の worktree で git が無視していないファイル。git の管理の外なら、`.git` を除くすべて。
-pub(crate) fn tracked_files(root: &Path) -> Result<BTreeSet<String>, Error> {
-    let output = std::process::Command::new("git")
-        .args([
-            "ls-files",
-            "-z",
-            "--cached",
-            "--others",
-            "--exclude-standard",
-        ])
-        .current_dir(root)
-        .output();
-    if let Ok(out) = output
-        && out.status.success()
-    {
-        return Ok(out
-            .stdout
-            .split(|b| *b == 0)
-            .filter(|p| !p.is_empty())
-            .filter_map(|p| std::str::from_utf8(p).ok())
-            .filter(|p| root.join(p).is_file())
-            .map(str::to_string)
-            .collect());
-    }
-    let mut files = BTreeSet::new();
-    let mut pending = vec![String::new()];
-    while let Some(dir) = pending.pop() {
-        let full = root.join(&dir);
-        let entries = std::fs::read_dir(&full).map_err(|e| Error::io(&full, e))?;
-        for entry in entries {
-            let entry = entry.map_err(|e| Error::io(&full, e))?;
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if name == ".git" {
-                continue;
-            }
-            let path = if dir.is_empty() {
-                name
-            } else {
-                format!("{dir}/{name}")
-            };
-            let ty = entry.file_type().map_err(|e| Error::io(&full, e))?;
-            if ty.is_dir() {
-                pending.push(path);
-            } else if ty.is_file() {
-                files.insert(path);
-            }
-        }
-    }
-    Ok(files)
 }
 
 fn position(p: Pos) -> types::Position {
@@ -416,8 +379,15 @@ impl host::Host for State {
     }
 
     fn test_references(&mut self) -> Vec<host::TestReference> {
-        // テストのコードとして読むファイルと、コメントの見分け方はまだ決めていない。
-        vec![]
+        self.ctx
+            .code
+            .tests()
+            .map(|r| host::TestReference {
+                path: r.path.clone(),
+                position: position(r.pos),
+                id: r.id.clone(),
+            })
+            .collect()
     }
 
     fn documents(&mut self) -> Vec<Resource<DocumentRep>> {

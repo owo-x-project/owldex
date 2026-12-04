@@ -154,7 +154,7 @@ fn plan_の検査の結果に_plan_の規則の名前を付けて返す() {
     let host = PluginHost::load(&root).unwrap();
     let ws = Arc::new(Workspace::load(&root).unwrap());
     assert_eq!(
-        host.check(&root, ws).unwrap(),
+        host.check(&root, ws, Arc::default()).unwrap(),
         vec![PluginFinding {
             path: "docs/plans/main/phase-02-review-b--after-side-01.md".to_string(),
             line: 1,
@@ -209,7 +209,7 @@ fn ほかの_worktree_もメインの_worktree_の宣言と置き場を使う() 
     std::fs::remove_file(linked.join("docs/plans/main/phase-02-review-b--after-side-01.md"))
         .unwrap();
     let ws = Arc::new(Workspace::load(&linked).unwrap());
-    assert_eq!(host.check(&linked, ws).unwrap(), vec![]);
+    assert_eq!(host.check(&linked, ws, Arc::default()).unwrap(), vec![]);
 }
 
 /// plan の wasm を `server` の `/plan.wasm` で配り、`docs/owldex.toml` で `url` に宣言した一式。

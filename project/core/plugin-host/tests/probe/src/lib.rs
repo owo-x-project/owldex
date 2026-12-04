@@ -26,7 +26,8 @@ impl manifest::Guest for Probe {
             attributes: vec!["probe-attr".to_string()],
             check_scope: manifest::CheckScope::SPEC_DOCUMENTS
                 | manifest::CheckScope::ATTACHED_FILES
-                | manifest::CheckScope::OWN_DIRECTORY,
+                | manifest::CheckScope::OWN_DIRECTORY
+                | manifest::CheckScope::TEST_CODE,
             rules: vec![],
             block_macros: vec!["api-index".to_string()],
             export_formats: vec![],
@@ -179,7 +180,14 @@ impl check::Guest for Probe {
                 r.anchor
             ));
         }
-        out.push(format!("tests {}", host::test_references().len()));
+        let tests = host::test_references();
+        out.push(format!("tests {}", tests.len()));
+        for t in tests {
+            out.push(format!(
+                "test {}:{}:{} {}",
+                t.path, t.position.line, t.position.column, t.id
+            ));
+        }
         for doc in host::documents() {
             let attrs: Vec<String> = doc
                 .attributes()

@@ -1,5 +1,6 @@
 //! 文書モデル。`docs/` を読み、検査や検索が共有する形にする。
 
+pub mod code_refs;
 mod parse;
 pub mod paths;
 pub mod tree;
@@ -19,7 +20,7 @@ pub enum Error {
 }
 
 /// ファイルの中の位置。行と桁は 1 から数え、桁は文字の数で数える。
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Pos {
     pub line: usize,
     pub col: usize,
@@ -63,6 +64,15 @@ impl Node {
     pub fn has_file(&self, name: &str) -> bool {
         self.files.iter().any(|f| f == name)
     }
+}
+
+/// 要件の ID の形（小文字の英字、数字、ハイフンからなる名前をドットでつないだもの）か。
+pub fn is_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.split('.').all(|p| !p.is_empty())
+        && id
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '.')
 }
 
 /// `docs/specs/` を基準にした相対パスをつなぐ。

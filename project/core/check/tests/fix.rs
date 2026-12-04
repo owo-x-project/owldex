@@ -4,6 +4,7 @@ mod common;
 
 use common::{brief, copy_fixture, d2_registry, read};
 use owldex_check::{Registry, fix};
+use owldex_model::code_refs::CodeRefs;
 
 // owldex-test: check.fix
 // owldex-test: conventions.index-links
@@ -12,7 +13,7 @@ use owldex_check::{Registry, fix};
 #[test]
 fn リンクの漏れと切れと順と目次の指定を直す() {
     let root = copy_fixture("fix-links", "all");
-    let outcome = fix(&root, &Registry::default()).unwrap();
+    let outcome = fix(&root, &CodeRefs::default(), &Registry::default()).unwrap();
     assert_eq!(brief(&outcome.remaining), Vec::<String>::new());
     assert_eq!(
         read(&root, "docs/specs/index.adoc"),
@@ -40,7 +41,7 @@ fn リンクの漏れと切れと順と目次の指定を直す() {
 #[test]
 fn 直した内容をファイルの位置付きで示す() {
     let root = copy_fixture("fix-links", "report");
-    let outcome = fix(&root, &Registry::default()).unwrap();
+    let outcome = fix(&root, &CodeRefs::default(), &Registry::default()).unwrap();
     let fixed = brief(&outcome.fixed);
     for expected in [
         "docs/specs/index.adoc:3 toc-left",
@@ -61,7 +62,7 @@ fn 直した内容をファイルの位置付きで示す() {
 #[test]
 fn ほかのファイルがあるノードの要件を_requirements_adoc_に移し参照を書き換える() {
     let root = copy_fixture("fix-move", "all");
-    let outcome = fix(&root, &Registry::default()).unwrap();
+    let outcome = fix(&root, &CodeRefs::default(), &Registry::default()).unwrap();
     assert_eq!(brief(&outcome.remaining), Vec::<String>::new());
     assert_eq!(
         read(&root, "docs/specs/shop/requirements.adoc"),
@@ -106,7 +107,7 @@ fn ほかのファイルがあるノードの要件を_requirements_adoc_に移�
 #[test]
 fn アンカーが別の文書で見つかれば参照のパスを書き換える() {
     let root = copy_fixture("fix-moved-ref", "all");
-    let outcome = fix(&root, &Registry::default()).unwrap();
+    let outcome = fix(&root, &CodeRefs::default(), &Registry::default()).unwrap();
     assert_eq!(brief(&outcome.remaining), Vec::<String>::new());
     assert!(read(&root, "docs/specs/requirements.adoc").contains(
         "xref:shop/index.adoc#shop.pay[払える] と xref:shop/index.adoc#shop.refund[返す]"
@@ -118,7 +119,7 @@ fn アンカーが別の文書で見つかれば参照のパスを書き換え�
 fn 判断のいる問題は直さずに示す() {
     let root = copy_fixture("fix-limits", "all");
     let before = read(&root, "docs/specs/requirements.adoc");
-    let outcome = fix(&root, &d2_registry()).unwrap();
+    let outcome = fix(&root, &CodeRefs::default(), &d2_registry()).unwrap();
     assert!(outcome.fixed.is_empty(), "{:?}", outcome.fixed);
     assert_eq!(read(&root, "docs/specs/requirements.adoc"), before);
     assert_eq!(
@@ -136,7 +137,7 @@ fn 判断のいる問題は直さずに示す() {
 fn 直す問題がなければファイルを書き換えない() {
     let root = copy_fixture("clean", "untouched");
     let before = read(&root, "docs/specs/shop/index.adoc");
-    let outcome = fix(&root, &Registry::default()).unwrap();
+    let outcome = fix(&root, &CodeRefs::default(), &Registry::default()).unwrap();
     assert!(outcome.fixed.is_empty());
     assert_eq!(read(&root, "docs/specs/shop/index.adoc"), before);
 }
@@ -146,7 +147,7 @@ fn 直す問題がなければファイルを書き換えない() {
 #[test]
 fn 書き換えられない参照があってもほかの問題を直し終える() {
     let root = copy_fixture("fix-stuck", "all");
-    let outcome = fix(&root, &Registry::default()).unwrap();
+    let outcome = fix(&root, &CodeRefs::default(), &Registry::default()).unwrap();
     let fixed = brief(&outcome.fixed);
     assert_eq!(fixed, vec!["docs/specs/index.adoc:4 toc-left"]);
     assert!(
@@ -161,7 +162,7 @@ fn 書き換えられない参照があってもほかの問題を直し終え�
 #[test]
 fn 同じ文書の中を指す参照も移した先へ書き換える() {
     let root = copy_fixture("fix-same-doc-ref", "all");
-    let outcome = fix(&root, &Registry::default()).unwrap();
+    let outcome = fix(&root, &CodeRefs::default(), &Registry::default()).unwrap();
     assert_eq!(brief(&outcome.remaining), Vec::<String>::new());
     assert!(read(&root, "docs/specs/index.adoc").contains(
         "本文 xref:requirements.adoc#ref[参照] と <<requirements.adoc#ref,参照>> を見る。"
@@ -173,7 +174,7 @@ fn 同じ文書の中を指す参照も移した先へ書き換える() {
 #[test]
 fn 節の並びが逆でも元の行の位置で直し本文を残す() {
     let root = copy_fixture("fix-section-order", "all");
-    let outcome = fix(&root, &Registry::default()).unwrap();
+    let outcome = fix(&root, &CodeRefs::default(), &Registry::default()).unwrap();
     assert_eq!(brief(&outcome.remaining), Vec::<String>::new());
     assert_eq!(
         read(&root, "docs/specs/index.adoc"),
@@ -198,7 +199,7 @@ fn 節の並びが逆でも元の行の位置で直し本文を残す() {
 #[test]
 fn 見出しの前のアンカーの行を見出しと取り違えない() {
     let root = copy_fixture("fix-anchored-heading", "all");
-    let outcome = fix(&root, &Registry::default()).unwrap();
+    let outcome = fix(&root, &CodeRefs::default(), &Registry::default()).unwrap();
     assert_eq!(brief(&outcome.remaining), Vec::<String>::new());
     assert_eq!(
         read(&root, "docs/specs/index.adoc"),
@@ -234,7 +235,7 @@ fn 見出しの前のアンカーの行を見出しと取り違えない() {
 #[test]
 fn 次の行に続く属性の後に目次の指定を足す() {
     let root = copy_fixture("fix-continued-header", "all");
-    let outcome = fix(&root, &Registry::default()).unwrap();
+    let outcome = fix(&root, &CodeRefs::default(), &Registry::default()).unwrap();
     assert_eq!(brief(&outcome.remaining), Vec::<String>::new());
     assert_eq!(
         read(&root, "docs/specs/index.adoc"),
@@ -248,7 +249,7 @@ fn 次の行に続く属性の後に目次の指定を足す() {
 #[test]
 fn 文書とノードの節を規約の順で足し_改行の形を保つ() {
     let root = copy_fixture("fix-both-sections", "all");
-    let outcome = fix(&root, &Registry::default()).unwrap();
+    let outcome = fix(&root, &CodeRefs::default(), &Registry::default()).unwrap();
     assert_eq!(brief(&outcome.remaining), Vec::<String>::new());
     assert_eq!(
         read(&root, "docs/specs/index.adoc"),
@@ -264,7 +265,7 @@ fn 文書とノードの節を規約の順で足し_改行の形を保つ() {
 #[test]
 fn 空行で終わらない文書の頭には目次の指定を一度だけ足す() {
     let root = copy_fixture("fix-header-no-blank", "all");
-    let outcome = fix(&root, &Registry::default()).unwrap();
+    let outcome = fix(&root, &CodeRefs::default(), &Registry::default()).unwrap();
     assert_eq!(
         brief(&outcome.fixed),
         vec!["docs/specs/index.adoc:3 toc-left"]
@@ -281,7 +282,7 @@ fn 空行で終わらない文書の頭には目次の指定を一度だけ足�
 #[test]
 fn 見出しの前のアンカーの行を節と一緒に扱う() {
     let root = copy_fixture("fix-section-anchors", "all");
-    let outcome = fix(&root, &Registry::default()).unwrap();
+    let outcome = fix(&root, &CodeRefs::default(), &Registry::default()).unwrap();
     assert_eq!(brief(&outcome.remaining), Vec::<String>::new());
     assert_eq!(
         read(&root, "docs/specs/shop/index.adoc"),
@@ -312,7 +313,7 @@ fn 見出しの前のアンカーの行を節と一緒に扱う() {
 fn 規約にない先のリンクは位置を変えない() {
     let root = copy_fixture("extra-link", "all");
     let before = read(&root, "docs/specs/index.adoc");
-    let outcome = fix(&root, &Registry::default()).unwrap();
+    let outcome = fix(&root, &CodeRefs::default(), &Registry::default()).unwrap();
     assert!(outcome.fixed.is_empty(), "{:?}", outcome.fixed);
     assert_eq!(read(&root, "docs/specs/index.adoc"), before);
 }

@@ -119,6 +119,55 @@ fn パーサーの警告を示す() {
 }
 
 // owldex-test: check.scope
+// owldex-test: conventions.code-reference
+#[test]
+fn コードのコメントが指す要件がないことを示す() {
+    // 拾われる形の行をこのファイルに書かないよう、入力は 1 行の文字列にする。
+    let root = std::env::temp_dir().join(format!("owldex-check-{}-code", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    for entry in std::fs::read_dir(common::fixture("clean")).unwrap() {
+        let entry = entry.unwrap();
+        copy(&entry.path(), &root.join(entry.file_name()));
+    }
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::write(
+        root.join("src/lib.rs"),
+        "// owldex-test: shop.pay\n// owldex-impl: shop.pay\nfn f() {}\n    // owldex-test: shop.missing\n/* owldex-impl: shop.gone */\n",
+    )
+    .unwrap();
+    let found = owldex_check::check_dir(&root, &Registry::default()).unwrap();
+    let found: Vec<String> = found
+        .iter()
+        .map(|f| {
+            format!(
+                "{}:{}:{} {} {}",
+                f.path, f.line, f.column, f.rule, f.message
+            )
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [
+            "src/lib.rs:4:21 broken-code-reference `owldex-test:` が指す要件 `shop.missing` がない",
+            "src/lib.rs:5:17 broken-code-reference `owldex-impl:` が指す要件 `shop.gone` がない",
+        ]
+    );
+}
+
+fn copy(from: &std::path::Path, to: &std::path::Path) {
+    if from.is_dir() {
+        std::fs::create_dir_all(to).unwrap();
+        for entry in std::fs::read_dir(from).unwrap() {
+            let entry = entry.unwrap();
+            copy(&entry.path(), &to.join(entry.file_name()));
+        }
+    } else {
+        std::fs::copy(from, to).unwrap();
+    }
+}
+
+// owldex-test: check.scope
 // owldex-test: conventions.xref
 #[test]
 fn 参照の先のファイルとアンカーがないことを示す() {

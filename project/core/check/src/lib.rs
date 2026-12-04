@@ -9,7 +9,7 @@ mod syntax;
 
 use std::path::Path;
 
-use owldex_model::{Pos, Workspace};
+use owldex_model::{Pos, Workspace, code_refs::CodeRefs};
 use serde::Serialize;
 
 pub use fix::{FixOutcome, fix};
@@ -106,13 +106,14 @@ pub(crate) fn spec_path(path: &str) -> String {
     }
 }
 
-/// 読んだ `docs/` を検査する。
-pub fn check(ws: &Workspace, registry: &Registry) -> Vec<Finding> {
+/// 読んだ `docs/` と、同じ worktree のコードからの参照を検査する。
+pub fn check(ws: &Workspace, code: &CodeRefs, registry: &Registry) -> Vec<Finding> {
     let mut findings = vec![];
     placement::check(ws, registry, &mut findings);
     if ws.has_specs {
         syntax::check(ws, registry, &mut findings);
         refs::check(ws, registry, &mut findings);
+        refs::check_code(ws, code, &mut findings);
         ids::check(ws, &mut findings);
     }
     findings.sort();
@@ -120,7 +121,9 @@ pub fn check(ws: &Workspace, registry: &Registry) -> Vec<Finding> {
     findings
 }
 
-/// `root` の下の `docs/` を読んで検査する。
+/// `root` の下の `docs/` とコードを読んで検査する。
 pub fn check_dir(root: &Path, registry: &Registry) -> Result<Vec<Finding>, owldex_model::Error> {
-    Ok(check(&Workspace::load(root)?, registry))
+    let ws = Workspace::load(root)?;
+    let code = CodeRefs::scan(root)?;
+    Ok(check(&ws, &code, registry))
 }

@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use owldex_model::{Node, Pos, ReferenceKind, Workspace, join};
+use owldex_model::{Node, Pos, ReferenceKind, Workspace, code_refs::CodeRefs, join};
 
 use crate::{
     Finding, Registry, SPEC_FILES,
@@ -14,6 +14,22 @@ pub const BROKEN_REFERENCE: &str = "broken-reference";
 pub const BROKEN_ANCHOR: &str = "broken-anchor";
 pub const MISSING_INDEX_LINK: &str = "missing-index-link";
 pub const INDEX_LINK_ORDER: &str = "index-link-order";
+pub const BROKEN_CODE_REFERENCE: &str = "broken-code-reference";
+
+/// コードの `owldex-test:` と `owldex-impl:` のコメントが指す要件があるか。
+pub fn check_code(ws: &Workspace, code: &CodeRefs, out: &mut Vec<Finding>) {
+    let homes = requirement_homes(ws);
+    for r in code.iter() {
+        if !homes.contains_key(&r.id) {
+            out.push(Finding::error(
+                r.path.clone(),
+                r.pos,
+                BROKEN_CODE_REFERENCE,
+                format!("`{}` が指す要件 `{}` がない", r.kind.marker(), r.id),
+            ));
+        }
+    }
+}
 
 pub fn check(ws: &Workspace, registry: &Registry, out: &mut Vec<Finding>) {
     let requirement_homes = requirement_homes(ws);

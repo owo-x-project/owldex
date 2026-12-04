@@ -1,3 +1,6 @@
 {"id": "hook-fix", "about": "check/index.adoc#check.after-edit", "rejected": "編集の直後のフックで機械的に直せる問題を直し、直した内容と残った問題を返す", "reason": "直したファイルを AI が読み直すことになり、AI が Edit で直すよりトークンが増える。AI が規約の誤りに気付かず、同じ誤りを繰り返す"}
 {"id": "incremental-rules", "about": "check/index.adoc#check.speed", "rejected": "常駐プロセスで、検査の規則ごとに、変わったファイルが影響する範囲だけを検査する", "reason": "ID の一意さやルートから届くかなど全体を見る規則が多く、差分にしにくい。前の結果が残って食い違う不具合も起きやすい。全体を検査し直しても 1,000 ファイルで 40 ms ほどで足りる"}
 {"id": "move-text-replace", "about": "check/index.adoc#check.move", "rejected": "移したとき、本体が docs/ の下のファイル全部で古い ID とパスの文字列を置き換える", "reason": "作業計画のように相対パスで書いたリンクは文字列で探せず、置き換えの漏れや誤った置き換えが起きる"}
+{"id": "rules-plugin", "about": "check/index.adoc#check.coverage", "rejected": "docs/rules/ に書いたルールで、ルールに反するものと漏れを検出する公式プラグイン rules を作る", "reason": "機械で速く確かめられるのは語や構造の一致で、意味の浅い近似にしかならず、役に立つ指摘にならない。意味の判断は読まないとできない。機械で意味があるのは要件と設計、実装とテストの対応だけで、どのプロジェクトにも共通する"}
+{"id": "rule-definitions-in-core", "about": "check/index.adoc#check.scope", "rejected": "本体に、プロジェクトごとのルールを定義して検査する形を足す", "reason": "定義できるのは文字の一致に頼る浅い検査になる。開発のルールは正本に書いて、AI が書くときに読んで守る"}
+{"id": "design-coverage-by-impl", "about": "check/index.adoc#check.coverage", "rejected": "owldex-impl: で実装から参照されていれば、設計に反映されたとみなす", "reason": "設計を書いている間は実装のない要件に警告が残り、設計で扱い忘れた要件も実装されていれば見逃す"}

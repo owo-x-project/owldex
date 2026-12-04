@@ -123,6 +123,19 @@ UI のツリーの並び順はディレクトリの構造から決める。
 
 [[conventions.design-form]]設計は自由なセクションで書く::
 `design.adoc` と `architecture.adoc` はセクションで自由に構成し、実現する要件を xref で示す。
+`design.adoc` を置いたノードでは、そのノードの要件をすべて、いずれかの `design.adoc` か `architecture.adoc` から xref で示す。
+要件に書いたとおりに作り、設計で何も足すことがない要件は、「要件のとおりに作るもの」の節にまとめて並べる。
++
+[source,asciidoc]
+----
+== 要件のとおりに作るもの
+
+次の要件は、要件に書いたとおりに作り、設計で足すことはない。
+
+* xref:requirements.adoc#commerce.checkout.max-items[1 回の注文は 100 品までとする]
+----
++
+関連する要件: xref:../check/index.adoc#check.coverage[次の段階に反映されていない要件を提案として示す]。
 
 [[conventions.id-form]]要件の ID はノードのパスと名前からなる::
 要件の ID は、ルートからのノードのパスをドットでつなぎ、最後に要件の名前を付ける（例: `commerce.checkout.card-payment`）。

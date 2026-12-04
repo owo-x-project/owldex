@@ -1,7 +1,3 @@
 {"id": "bigram-index", "about": "search/design.adoc", "rejected": "2 文字ずつ区切った転置索引を作る", "reason": "正本は大きくても数 MB で、全部を探してもすぐ終わる。索引を更新する仕組みが要らない"}
 {"id": "tantivy-search", "about": "search/design.adoc", "rejected": "tantivy に n-gram か形態素解析を組み合わせる", "reason": "依存が重い。形態素解析は語の区切りに頼る"}
 {"id": "search-index-disk-cache", "about": "search/design.adoc", "rejected": "索引をディスクにキャッシュする", "reason": "起動時に作り直してもすぐ終わり、古い結果を見分ける仕組みが要る"}
-{"id": "accent-folding", "about": "search/design.adoc", "rejected": "アクセント付きの文字を、アクセントのない文字と同じものとして扱う", "reason": "日本語を中心とした正本では要る場面がまれ"}
-{"id": "search-or-query", "about": "search/design.adoc", "rejected": "OR と括弧の使えるクエリ言語にする", "reason": "絞り込みを重ねれば足り、構文を保つ手間に見合わない"}
-{"id": "search-form-only", "about": "search/design.adoc", "rejected": "MCP の引数だけにして、UI はフォームで条件を組み立てる", "reason": "キーボードだけで素早く探せない"}
-{"id": "code-refs-in-workspace", "about": "search/design.adoc", "rejected": "コードからの参照の走査を、docs/ を読んで文書モデルを作る処理に含める", "reason": "正本の表示と検査が、docs/ の外の走査の終わりを待つことになる"}

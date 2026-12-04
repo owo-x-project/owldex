@@ -1,11 +1,3 @@
-{"id": "check-suppression", "about": "check/index.adoc#check.no-suppression", "rejected": "検査に例外の指定を設ける", "reason": "規則が少なく、どれも直せば済む"}
-{"id": "fix-handwritten-only", "about": "check/index.adoc#check.fix", "rejected": "検査で見つけた問題をすべて人や AI が手で直す", "reason": "リンクの漏れや並び順など判断のいらない問題まで手で直すと、手間が増えて直し漏れも出る"}
-{"id": "plugin-rule-bare-name", "about": "check/index.adoc#check.output-format", "rejected": "プラグインの規則の名前にプラグインの名前を付けない", "reason": "プラグインどうしで名前がぶつかり、どのプラグインの指摘か分からない"}
-{"id": "error-only-severity", "about": "check/index.adoc#check.output-format", "rejected": "検査の結果の重さを誤りだけにする", "reason": "例外の指定がないので、直さなくてもよい提案を出す手段がなくなる"}
-{"id": "plugin-check-cli-only", "about": "check/index.adoc#check.after-edit", "rejected": "プラグインの検査を編集の直後のフックでは走らせず、owldex check のときだけにする", "reason": "AI が作業計画などを編集した直後に誤りに気付けない"}
 {"id": "hook-fix", "about": "check/index.adoc#check.after-edit", "rejected": "編集の直後のフックで機械的に直せる問題を直し、直した内容と残った問題を返す", "reason": "直したファイルを AI が読み直すことになり、AI が Edit で直すよりトークンが増える。AI が規約の誤りに気付かず、同じ誤りを繰り返す"}
-{"id": "hook-fix-others", "about": "check/index.adoc#check.after-edit", "rejected": "編集の直後のフックで、AI が編集したファイルは示すだけにし、ほかのファイルの問題は直す", "reason": "ファイルによって扱いが変わって分かりにくい。差が出るのは index.adoc のリンクの足し引きくらいで、全体を直すなら owldex check --fix がある"}
 {"id": "incremental-rules", "about": "check/index.adoc#check.speed", "rejected": "常駐プロセスで、検査の規則ごとに、変わったファイルが影響する範囲だけを検査する", "reason": "ID の一意さやルートから届くかなど全体を見る規則が多く、差分にしにくい。前の結果が残って食い違う不具合も起きやすい。全体を検査し直しても 1,000 ファイルで 40 ms ほどで足りる"}
-{"id": "move-plugin-interface", "about": "check/index.adoc#check.move", "rejected": "プラグインに移ったことを知らせるインターフェースを WIT に足し、プラグインが自分のファイルの書き換えを返す", "reason": "WIT の版が上がり、プラグインごとに書き換えの処理が要る。手で編集して壊したときに気付くための検査は、結局別に要る"}
 {"id": "move-text-replace", "about": "check/index.adoc#check.move", "rejected": "移したとき、本体が docs/ の下のファイル全部で古い ID とパスの文字列を置き換える", "reason": "作業計画のように相対パスで書いたリンクは文字列で探せず、置き換えの漏れや誤った置き換えが起きる"}
-{"id": "move-git-mv", "about": "check/index.adoc#check.move", "rejected": "ノードや文書を git mv で移す", "reason": "git は読み取りだけに使う"}

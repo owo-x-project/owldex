@@ -2,12 +2,5 @@
 {"id": "mcp-write-tools", "about": "claude-code/requirements.adoc#claude-code.mcp-read-only", "rejected": "MCP のツールで正本の中身を書けるようにする", "reason": "AI が Edit と Write で直接書くほうが安く、書き方が 1 つに揃う"}
 {"id": "mcp-cmd-direct", "about": "claude-code/design.adoc", "rejected": "MCP サーバーの宣言で、起動スクリプトの owldex.cmd を直接指す", "reason": "Windows では引数の配列の形で .cmd を起動できない。macOS と Linux でも、shebang のない 1 行目を sh で読み直してもらうことに頼る"}
 {"id": "mcp-exe-launcher", "about": "claude-code/design.adoc", "rejected": "Windows 用の小さな起動用の .exe をプラグインの bin/ に入れ、MCP サーバーの宣言から起動する", "reason": "プラグインに起動スクリプトだけを入れる形が崩れ、全員の手元に Windows 用の実行ファイルが置かれる"}
-{"id": "mcp-via-git-sh", "about": "claude-code/design.adoc", "rejected": "git の alias を使い、Git for Windows の sh を通して起動スクリプトを起動する", "reason": "MCP サーバーが git に頼ることになり、仕組みも込み入る"}
 {"id": "mcp-http-daemon", "about": "claude-code/design.adoc", "rejected": "常駐プロセスが HTTP の MCP サーバーを出し、宣言の url でつなぐ", "reason": "ポートがリポジトリごとに変わり、宣言の url に入れる手段がない"}
 {"id": "session-by-hooks", "about": "claude-code/requirements.adoc#claude-code.mcp-session", "rejected": "起動時と終了時のフックでセッションを登録し、届かなかった分を期限で片付ける", "reason": "終わりのフックが届かないことがあり、期限切れの仕組みが別に要る"}
-{"id": "ai-bash-cli", "about": "claude-code/requirements.adoc#claude-code.mcp-server", "rejected": "AI が MCP のツールと並べて、Bash からも owldex を使う", "reason": "MCP のツールで足り、使い方が 2 通りになる"}
-{"id": "mv-cli-only", "about": "claude-code/requirements.adoc#claude-code.mcp-read-only", "rejected": "mv を人が打つコマンドだけに置く", "reason": "移す作業の多くは AI が行い、Edit と Write で移すと要件の ID と参照が書き換わらない"}
-{"id": "search-cli", "about": "claude-code/design.adoc", "rejected": "search と refs を人が打つコマンドにも出す", "reason": "AI は MCP のツールで使い、人が直接使う機能ではない"}
-{"id": "path-setup", "about": "claude-code/requirements.adoc#claude-code.human-cli", "rejected": "人の PATH に owldex を足す仕組みを設けるか、足し方を案内する", "reason": "Claude Code の中で ! を付けて打てば足りる"}
-{"id": "worktree-tools", "about": "claude-code/design.adoc", "rejected": "worktree の一覧と差分を MCP のツールにする", "reason": "AI は Bash の git で足り、表示は UI が受け持つ"}
-{"id": "hook-wait-watcher", "about": "claude-code/design.adoc", "rejected": "編集の直後のフックは、常駐プロセスのファイルの見張りが変更に気付くのを待ってから結果を受け取る", "reason": "変更をまとめる待ち時間の分だけ遅くなり、待ち合わせの仕組みも要る"}

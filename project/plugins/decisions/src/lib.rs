@@ -18,6 +18,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 struct Decisions;
 
+const INSTRUCTIONS: &str = "\
+検討して採らなかった案は、次の 2 つをどちらも満たすものだけを `docs/decisions/<正本の最上位のノードの名前>.jsonl` に 1 行 1 件で書く。ルートの文書についての記録は `index.jsonl` に書く。
+- 後から人や AI が、自然にまた同じ案を出しそうである
+- 採らなかった理由が、正本とコードを読んでも分からない。OS や外部の道具の制約、ライブラリの性質、測った結果や試した結果、ユーザーの好みなどに理由がある
+置き場や名前の細かい選択、理由が正本の要件の言い換えになる案、手間が増えることだけが理由の案は書かない。
+1 行は `id`（リポジトリ全体で一意な、小文字の英字、数字、ハイフンの名前）、`about`（`docs/specs/` からの相対パスと、必要なら `#<ID>`）、`rejected`（採らなかった案）、`reason`（理由になった外の事実を具体的に、短く）だけを持つ JSON とする。";
+
 impl manifest::Guest for Decisions {
     fn get() -> manifest::Info {
         manifest::Info {
@@ -43,7 +50,7 @@ impl manifest::Guest for Decisions {
                 attached_file_view: false,
                 custom_elements: vec![],
             },
-            instructions: None,
+            instructions: Some(INSTRUCTIONS.to_string()),
         }
     }
 

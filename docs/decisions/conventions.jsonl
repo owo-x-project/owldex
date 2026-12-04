@@ -1,24 +1,9 @@
-{"id": "free-attributes", "about": "conventions/index.adoc#conventions.header", "rejected": "文書の属性を自由に書けるようにする", "reason": "状態や日付が正本に入り込み、書き方がばらつく"}
-{"id": "arch-design-by-structure", "about": "conventions/index.adoc#conventions.file-kinds", "rejected": "子のあるノードは architecture、末端のノードは design と構造で決める", "reason": "子のあるノード自身の実現の方法を書く場所がなくなる"}
 {"id": "requirement-as-section", "about": "conventions/index.adoc#conventions.requirement-form", "rejected": "1 つの要件を 1 つのセクションで書く", "reason": "目次が要件で埋まり、単純な要件でも行数がかさむ"}
 {"id": "requirement-as-list-item", "about": "conventions/index.adoc#conventions.requirement-form", "rejected": "1 つの要件を箇条書きの 1 項目で書く", "reason": "細部や条件を書く余地が少ない"}
 {"id": "sequential-id", "about": "conventions/index.adoc#conventions.id-form", "rejected": "要件の ID を連番にする", "reason": "並列の worktree で同じ番号を取り合ってぶつかる"}
-{"id": "leaf-name-id", "about": "conventions/index.adoc#conventions.id-form", "rejected": "要件の ID を末端のノードの名前と要件の名前にする", "reason": "同じ名前のノードでぶつかり、ID から場所が分からない"}
-{"id": "docs-owldex-dir", "about": "conventions/index.adoc#conventions.docs-top-level", "rejected": "正本以外の共有データを docs/owldex/ にまとめる", "reason": "階層が 1 段深くなる。機能ごとのディレクトリなら名前で中身が分かる"}
-{"id": "index-optional", "about": "conventions/index.adoc#conventions.file-kinds", "rejected": "index.adoc を置くかどうかをノードごとに任意にする", "reason": "index.adoc がないノードの文書には、ルートからリンクでたどれず孤立する"}
 {"id": "no-handwritten-links", "about": "conventions/index.adoc#conventions.index-links", "rejected": "index.adoc にも文書へのリンクを手で書かない", "reason": "IDE や GitHub で読むときにたどれなくなる。漏れと切れは検査で見つけられる"}
-{"id": "toc-in-ui-only", "about": "conventions/index.adoc#conventions.header", "rejected": "目次と参照のつながりを owldex の UI だけで示す", "reason": "owldex がなくても IDE や GitHub で正本を読めるようにする"}
-{"id": "no-index-for-single-doc", "about": "conventions/index.adoc#conventions.small-node", "rejected": "文書が 1 つだけのノードには index.adoc を置かず、親の index.adoc から直接その文書を指す", "reason": "ノードによって入口が揃わない。index.adoc を作るときに範囲の文章が要り、自動で直せない"}
-{"id": "index-without-content", "about": "conventions/index.adoc#conventions.small-node", "rejected": "文書が 1 つだけのノードにも、リンクだけの index.adoc と requirements.adoc を分けて置く", "reason": "index.adoc が 1 行の要約とリンク 1 つだけになり、読む価値がない"}
-{"id": "no-test-reference-in-owldex", "about": "conventions/index.adoc#conventions.code-reference", "rejected": "owldex 自身のテストには `owldex-test:` のコメントを付けない", "reason": "要件とテストのつながりを owldex で確かめられず、利用者に求める形を自分で確かめる機会もなくなる"}
 {"id": "test-link-from-specs", "about": "conventions/index.adoc#conventions.code-reference", "rejected": "コードに書かず、正本の側から `link:` でテストのファイルを指す", "reason": "粒度がファイルの単位になり、ファイルの名前を変えるたびに正本も直すことになる"}
 {"id": "test-name-matching", "about": "conventions/index.adoc#conventions.code-reference", "rejected": "テストの関数名やファイル名を要件の ID に合わせて結びつける", "reason": "ID に使うハイフンやドットを名前に使えない言語が多く、どの言語にも通じる決まりにならない"}
-{"id": "docs-top-level-closed", "about": "conventions/index.adoc#conventions.docs-top-level", "rejected": "`docs/` の直下のディレクトリを、`specs/` と有効なプラグインが宣言したものだけに限る", "reason": "プラグインを宣言する前から置いたディレクトリや、owldex と関係のないディレクトリまで誤りになる"}
-{"id": "code-ref-glob-config", "about": "conventions/index.adoc#conventions.code-reference", "rejected": "コードからの参照を拾うファイルを `docs/owldex.toml` の glob で決める", "reason": "拾うのはコメントの行だけで、場所で絞る理由がない。全体を調べても速い"}
-{"id": "code-ref-path-conventions", "about": "conventions/index.adoc#conventions.code-reference", "rejected": "言語ごとの慣習（`tests/`、`*_test.go` など）でテストのファイルを判定する", "reason": "言語を限らない規約に反し、慣習の表を持ち続けることになる"}
 {"id": "code-ref-lexer-per-language", "about": "search/design.adoc", "rejected": "拡張子ごとのコメントの書き方の表で字句を解析する", "reason": "表にない言語のコメントを拾えない"}
 {"id": "code-ref-tree-sitter", "about": "search/design.adoc", "rejected": "tree-sitter で構文を解析してコメントを見分ける", "reason": "依存が重く、文法を同梱した言語にしか効かない"}
 {"id": "single-code-marker", "about": "conventions/index.adoc#conventions.code-reference", "rejected": "テストと実装を同じ `owldex:` で指し、どちらかは `rules` のルールの対象で決める", "reason": "テストか実装かを確実に知っているのは書く人だけで、パスや言語の慣習では区別しきれない"}
-{"id": "keep-owldex-for-tests", "about": "conventions/index.adoc#conventions.code-reference", "rejected": "テストは `owldex:` のまま、実装だけを `owldex-impl:` にする", "reason": "`owldex:` がテストを指すことが、見ても分からない"}
-{"id": "tests-only-reference", "about": "conventions/index.adoc#conventions.code-reference", "rejected": "実装のコードとは結びつけず、テストのコードだけを指す", "reason": "要件を満たす実装を、文書の横で見られない"}
-{"id": "code-ref-disk-cache", "about": "search/design.adoc", "rejected": "コードからの参照の一覧をディスクにキャッシュする", "reason": "起動時の走査は裏で済み、古い結果を残さない仕組みが要る割に、得るものが少ない"}

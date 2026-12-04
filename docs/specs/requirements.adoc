@@ -50,6 +50,13 @@ AI は grep と Edit で正本を読み書きでき、owldex 専用の手段を�
 プラグインは wasm 形式で作り、一度ビルドすれば対応するすべての OS で動く。
 関連する要件: xref:plugin-host/requirements.adoc#plugin-host.portable[一度ビルドすれば全 OS で動く]。
 
+[[trust-declared-plugins]]宣言したプラグインは利用者の責任で使う::
+owldex は、利用者が自分の責任で使う道具とする。
+宣言したプラグインは利用者が信頼して選んだものとして扱い、プラグインからの攻撃を防ぐ仕組みは作らない。
+プラグインの署名や、宣言に書いたハッシュによる確かめ、プラグインが読める範囲の制限、プラグインの表示の無害化、CSP、iframe による切り離しは設けない。
+owldex 本体の実行ファイルの取得は、この範囲に含めない。
+関連する要件: xref:distribution/requirements.adoc#distribution.verify[取得したものを確かめる]。
+
 [[readability-first]]表示は見やすさを最優先する::
 UI での正本の表示は、見やすさを最優先にし、そのうえで軽快に動く。
 関連する要件: xref:ui/requirements.adoc#ui.readable[読みやすく組む]。

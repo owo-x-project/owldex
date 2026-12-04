@@ -1,49 +1,13 @@
-{"id": "plugin-declaration-untracked", "about": "plugin-host/requirements.adoc#plugin-host.declaration", "rejected": "使うプラグインの宣言を .owldex/ に置く", "reason": "チームで揃わず、人によって検査の結果が変わる"}
-{"id": "wasm-per-worktree", "about": "plugin-host/requirements.adoc#plugin-host.storage", "rejected": "プラグインの wasm を worktree ごとに置く", "reason": "同じ wasm が worktree の数だけ複製される"}
 {"id": "single-world-stubs", "about": "plugin-host/design.adoc", "rejected": "すべての機能を 1 つの world にまとめ、使わない機能は未対応を返させる", "reason": "どのプラグインも空の実装を書かされ、申告と実装の食い違いを型で防げない"}
-{"id": "world-per-combination", "about": "plugin-host/design.adoc", "rejected": "機能の組み合わせごとに world を用意する", "reason": "組み合わせの数だけ world が増える"}
 {"id": "manifest-outside-component", "about": "plugin-host/design.adoc", "rejected": "プラグインの申告を wasm のカスタムセクションか別の TOML ファイルに置く", "reason": "プラグインは wasm 1 つで配るので、ファイルを分けると取得と置き場の管理が崩れる。カスタムセクションは Rust 以外の言語で作りにくい"}
-{"id": "flat-node-list", "about": "plugin-host/design.adoc", "rejected": "文書モデルを平らなノードの配列に直して一度に渡す", "reason": "呼ぶたびに文書を丸ごと写し、リポジトリ全体を見る検査で重くなる"}
 {"id": "json-document-model", "about": "plugin-host/design.adoc", "rejected": "文書モデルを JSON の文字列で渡す", "reason": "型がなく版の管理が JSON 頼みになり、直す手間と読む手間が両方でかかる"}
 {"id": "wasi-filesystem", "about": "plugin-host/design.adoc", "rejected": "WASI のファイルシステムでディレクトリをそのまま見せる", "reason": "常駐プロセスがメモリ上に持つ状態とずれ、.gitignore の扱いをプラグインごとに作ることになる"}
-{"id": "read-docs-only", "about": "plugin-host/design.adoc", "rejected": "プラグインが読める範囲を docs/ と、docs/owldex.toml で許したパスに限る", "reason": "通信できないので読むだけでは外に漏れず、設定の手間に見合わない"}
 {"id": "plugin-edit-list", "about": "plugin-host/design.adoc", "rejected": "プラグインに書き換えを編集の一覧として返させ、本体が適用する", "reason": "AI が直接書くほうが安く、プラグインの検査の指摘も AI が直せば済む"}
-{"id": "plugin-direct-write", "about": "plugin-host/requirements.adoc#plugin-host.no-writes", "rejected": "プラグインに直接ファイルを書かせる", "reason": "直した内容を本体が示せず、範囲の制限も効かない"}
 {"id": "plugin-guidance-as-skill", "about": "plugin-host/requirements.adoc#plugin-host.ai-instructions", "rejected": "プラグインの AI 向けの指示を Claude Code プラグインの skill として配る", "reason": "skill は静的なファイルで、リポジトリごとに有効なプラグインを反映できない"}
-{"id": "check-all-plugins-always", "about": "plugin-host/design.adoc", "rejected": "ファイルが変わるたびに、すべてのプラグインの検査を呼ぶ", "reason": "関係のない検査まで走り、すぐに結果を返す目標に反する"}
-{"id": "plugin-returns-diff", "about": "plugin-host/design.adoc", "rejected": "プラグインの検査に、前回からの差分だけを返させる", "reason": "作る側の負担が大きく、取りこぼしが起きやすい"}
-{"id": "attached-file-macro", "about": "plugin-host/requirements.adoc#plugin-host.block-macros", "rejected": "付随ファイルも独自のブロックのマクロで埋め込む", "reason": "owldex のない所で何も描かれず、参照の検査にもマクロごとの扱いが要る"}
 {"id": "attached-file-include", "about": "plugin-host/requirements.adoc#plugin-host.block-macros", "rejected": "付随ファイルを source ブロックの中に include して埋め込む", "reason": "GitHub は include を展開せず利点が出ない。書き方も長い"}
-{"id": "standard-part-wit-types", "about": "plugin-host/design.adoc", "rejected": "標準の部品のデータを WIT の型で定義する", "reason": "部品ごとの型で WIT が膨らみ、ブラウザーの手前で結局 JSON に直す"}
-{"id": "custom-part-separate-files", "about": "plugin-host/design.adoc", "rejected": "独自の部品の JS を wasm とは別のファイルで配る", "reason": "プラグインを wasm 1 つで配る形が崩れ、取得と置き場の管理が増える"}
-{"id": "sha256-in-declaration", "about": "plugin-host/requirements.adoc#plugin-host.declaration", "rejected": "docs/owldex.toml にプラグインの wasm の sha256 を書く", "reason": "書く手間に見合わない。パスのものは git で揃い、個人が自分の責任で使う道具なのですり替えまでは防がない"}
-{"id": "official-checksum-table", "about": "plugin-host/requirements.adoc#plugin-host.official-fetch", "rejected": "公式のプラグインの sha256 の表を owldex の実行ファイルに埋め込む", "reason": "新しいプラグインの版を使うたびに本体の更新が要る"}
-{"id": "official-version-with-core", "about": "plugin-host/design.adoc", "rejected": "公式のプラグインの版を owldex 本体の版と揃える", "reason": "プラグインを 1 つ直すだけで本体ごと出し直すことになる"}
-{"id": "plugin-config-in-toml", "about": "plugin-host/requirements.adoc#plugin-host.declaration", "rejected": "docs/owldex.toml にプラグインごとの設定の欄を設ける", "reason": "設定が docs/owldex.toml と各ディレクトリに散る"}
-{"id": "storage-by-version", "about": "plugin-host/design.adoc", "rejected": "置き場をプラグインの版で分ける", "reason": "worktree ごとに違う版を並べる仕組みは要らず、メインの worktree の宣言だけに従えば足りる"}
-{"id": "official-plugin-signature", "about": "plugin-host/requirements.adoc#plugin-host.official-fetch", "rejected": "公式のプラグインに署名し、owldex に埋め込んだ公開鍵で確かめる", "reason": "個人が自分の責任で使う道具で、責任の外の防御を実装すると、かえってその責任を負う"}
-{"id": "storage-by-content-hash", "about": "plugin-host/design.adoc", "rejected": "置き場を中身のハッシュで分け、worktree ごとに違う版を並べて置く", "reason": "余計な実装になる。メインの worktree の宣言だけに従えば足りる"}
-{"id": "sanitize-fragments", "about": "plugin-host/design.adoc", "rejected": "静的な断片から script などを取り除いてから埋め込む", "reason": "個人が自分の責任で使う道具で、責任の外の防御は実装しない"}
-{"id": "fixed-export-dir", "about": "plugin-host/requirements.adoc#plugin-host.export-destination", "rejected": "書き出し先を .owldex/out/ に固定する", "reason": "書き出したものを使いたい場所に直接置けない"}
-{"id": "plugin-commands-cli", "about": "plugin-host/requirements.adoc#plugin-host.subcommands", "rejected": "プラグインのコマンドを owldex <プラグインの名前> <サブコマンド> として人が打つコマンドにも出す", "reason": "AI は MCP のツールで使い、人はプラグインの表示を UI で見る"}
 {"id": "fork-html-renderer", "about": "plugin-host/design.adoc", "rejected": "asciidoc-html5 を fork して出力を差し替える口を足す", "reason": "上流の更新を取り込む手間が続く"}
-{"id": "drop-block-macros", "about": "plugin-host/requirements.adoc#plugin-host.block-macros", "rejected": "独自のブロックのマクロをやめ、プラグインの表示を image:: とほかの位置だけにする", "reason": "回避の方法で動き、付随ファイルを指さない表示の置き場がなくなる"}
-{"id": "propose-asciidoc-hooks", "about": "plugin-host/design.adoc", "rejected": "asciidoc-parser と asciidoc-html5 のリポジトリに、マクロを扱う機能を足すよう issue で頼む", "reason": "今の回避の方法で動くので、頼まずに進める"}
-{"id": "wit-full-text-in-specs", "about": "plugin-host/design.adoc", "rejected": "WIT の全文を正本の設計に載せる", "reason": "project/plugins/wit/ の本文と二重になり、食い違う"}
-{"id": "inline-as-asciidoc-source", "about": "plugin-host/design.adoc", "rejected": "ブロックの文を AsciiDoc のソースのまま渡し、プラグインに読ませる", "reason": "プラグインごとに解釈が食い違う"}
-{"id": "block-kind-as-string", "about": "plugin-host/design.adoc", "rejected": "ブロックの種類を文字列で返す", "reason": "型で守れない。0.x の間は列挙に種類を足すのも気軽にできる"}
-{"id": "assets-in-manifest-record", "about": "plugin-host/design.adoc", "rejected": "独自の部品の JS と CSS を manifest の get の結果に含める", "reason": "キャッシュに保存する申告が大きくなる"}
-{"id": "escaped-export-name", "about": "plugin-host/design.adoc", "rejected": "書き出しのインターフェースを %export と書いて export の名前を保つ", "reason": "world でもバインディングでも書きにくい"}
-{"id": "host-world-in-package", "about": "plugin-host/design.adoc", "rejected": "本体が読み込みに使う、base と任意のインターフェースをまとめた world を owldex:plugin に足す", "reason": "パッケージが base だけを用意する形が崩れ、プラグインの作者に使わない world が見える"}
 {"id": "cache-by-mtime", "about": "plugin-host/design.adoc", "rejected": "パスで宣言した wasm を写さず、更新日時でキャッシュが古いかを決める", "reason": "checkout などで更新日時が当てにならない。写した wasm と中身を比べれば確実に分かる"}
 {"id": "own-gitignore-parser", "about": "plugin-host/design.adoc", "rejected": "git を呼ばずに .gitignore を自前で読み、プラグインが読めるファイルを決める", "reason": "グローバルの設定、info/exclude、入れ子の .gitignore など、git の無視の規則を写すことになる"}
-{"id": "auto-section-ids", "about": "plugin-host/design.adoc", "rejected": "自動で付いたセクションの ID も block の id で渡す", "reason": "WIT の説明と食い違い、見出しを変えるだけで ID が変わる"}
-{"id": "tree-own-resolution", "about": "plugin-host/design.adoc", "rejected": "文書の木の xref の先と要件を、本体の検査とは別に解釈する", "reason": "本体とプラグインで解釈が食い違う"}
-{"id": "skip-failed-fetch", "about": "plugin-host/design.adoc", "rejected": "取得に失敗したプラグインだけ飛ばし、警告を出してほかを続ける", "reason": "人によって検査の結果が変わる"}
-{"id": "official-fetch-after-release", "about": "plugin-host/requirements.adoc#plugin-host.official-fetch", "rejected": "公式のプラグインの取得をリポジトリを公開するときまで作らない", "reason": "URL を組み立てるだけで、残りは URL の取得と同じ。実際に取れるかは公開の前の CI で確かめれば足りる"}
-{"id": "fetch-base-url-env", "about": "plugin-host/design.adoc", "rejected": "テストのために公式のプラグインの取得元を環境変数で差し替えられるようにする", "reason": "テストのためだけの余計な仕組みになる"}
 {"id": "fetch-on-load-only", "about": "plugin-host/design.adoc", "rejected": "プラグインを読み込むときだけ取得する", "reason": "取得していないとき、サンドボックスの中の owldex が通信できずに失敗することがある"}
 {"id": "fetch-native-tls", "about": "plugin-host/design.adoc", "rejected": "取得の TLS に ureq の native-tls（Linux では OpenSSL）を使う", "reason": "musl の静的なビルドで OpenSSL をリンクする手間が増える。rustls と rustls-platform-verifier で OS の証明書ストアを使える"}
 {"id": "fetch-bundled-roots", "about": "plugin-host/design.adoc", "rejected": "証明書を ureq の既定の、同梱した webpki-roots で確かめる", "reason": "社内のプロキシなどが OS に足した証明書を使えない"}
-{"id": "fetch-stream-to-file", "about": "plugin-host/design.adoc", "rejected": "取得した中身を一時ファイルに少しずつ書いてから置き換える", "reason": "wasm はメモリに読み切れる大きさで、読み切ってから書けば途中のファイルを残す扱いが要らない"}
-{"id": "hook-stop-on-first-error", "about": "plugin-host/design.adoc", "rejected": "起動時のフックで、最初に失敗したプラグインで取得をやめる", "reason": "ほかのプラグインを取得しておけば、サンドボックスの中で使える"}

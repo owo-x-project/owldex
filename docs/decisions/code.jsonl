@@ -1,28 +1,13 @@
-{"id": "claude-code-plugin-at-root", "about": "code/index.adoc#code.repository-root", "rejected": "Claude Code プラグインをリポジトリの直下に置く", "reason": "直下のファイルとディレクトリが増え、プラグインとして写す範囲がリポジトリ全体になる"}
 {"id": "marketplace-in-subdir", "about": "code/index.adoc#code.repository-root", "rejected": "marketplace.json を直下以外に置く", "reason": "/plugin marketplace add で入れられず、利用者が設定を手で書くことになる"}
-{"id": "project-mise", "about": "code/index.adoc#code.mise", "rejected": "`.mise.toml` を `project/` に置く", "reason": "リポジトリの直下でツールとタスクが効かず、毎回 project に移ることになる"}
-{"id": "cargo-workspace-at-project", "about": "code/index.adoc#code.project-layout", "rejected": "`project/` の直下に本体の Cargo のワークスペースを置く", "reason": "project 全体が本体の Rust のプロジェクトに見え、担当の境目が分からない"}
-{"id": "ui-wit-at-project", "about": "code/index.adoc#code.project-layout", "rejected": "UI の部品と WIT を `project/` の直下に置く", "reason": "ディレクトリが増える。UI は本体からしか使わず、WIT はプラグインとの取り決めである"}
-{"id": "core-named-owldex", "about": "code/index.adoc#code.project-layout", "rejected": "本体のディレクトリを `project/owldex/` とする", "reason": "実行ファイルの crate と合わせて `project/owldex/owldex/` と名前が重なる"}
-{"id": "pdf-in-core-workspace", "about": "code/index.adoc#code.plugin-projects", "rejected": "PDF のプラグインを本体の Cargo のワークスペースに入れる", "reason": "本体のビルドとリントのたびに Typst までビルドすることになる"}
-{"id": "single-crate", "about": "code/index.adoc#code.core-crates", "rejected": "本体を 1 つの crate にまとめ、モジュールで分ける", "reason": "依存の向きを規律でしか守れず、後で分けるときに書き直しが出る"}
-{"id": "core-lib-and-bin", "about": "code/index.adoc#code.core-crates", "rejected": "本体を実行ファイルと、文書モデル、検査、検索をまとめたライブラリの 2 つに分ける", "reason": "検査と検索の境界が守られない"}
-{"id": "crates-subdir", "about": "code/index.adoc#code.core-crates", "rejected": "crate を `core/crates/<名前>/` に置く", "reason": "ディレクトリが 1 段深くなるだけで得るものがない"}
-{"id": "rust-toolchain-file", "about": "code/index.adoc#code.mise", "rejected": "`rust-toolchain.toml` で Rust の版を固定する", "reason": "mise で用意する方針と二重になる"}
-{"id": "rust-stable-channel", "about": "code/index.adoc#code.mise", "rejected": "Rust の版を `stable` と書く", "reason": "人や時期によって使う版が変わる"}
 {"id": "unsafe-forbid", "about": "code/index.adoc#code.lint", "rejected": "`unsafe_code` を `forbid` にする", "reason": "wasmtime のコンパイル済みのコンポーネントの読み込みが unsafe で、箇所ごとに許せなくなる"}
 {"id": "clippy-pedantic", "about": "code/index.adoc#code.lint", "rejected": "clippy の `pedantic` を有効にする", "reason": "指摘が多く、許す設定を書く手間が増える"}
 {"id": "missing-docs", "about": "code/index.adoc#code.lint", "rejected": "`missing_docs` で公開の項目に説明を必須にする", "reason": "crates.io に出さない内部の crate なので手間に見合わない"}
-{"id": "rustfmt-config", "about": "code/index.adoc#code.format", "rejected": "`rustfmt.toml` で書式を調整する", "reason": "ファイルが増え、ほかの Rust のプロジェクトと見た目が変わる"}
 {"id": "lexopt-cli", "about": "code/index.adoc#code.crates", "rejected": "CLI の引数を `lexopt` のような小さい crate で処理する", "reason": "サブコマンドが増えていくのに、ヘルプや誤りの表示を自分で書くことになる"}
 {"id": "miette-errors", "about": "code/index.adoc#code.crates", "rejected": "誤りの表示に `miette` を使う", "reason": "検査の出力は 1 行の形と JSON に決まっていて、使う場面がない"}
 {"id": "walkdir", "about": "code/index.adoc#code.std-first", "rejected": "ディレクトリをたどるのに `walkdir` を使う", "reason": "docs/ をたどるだけなら標準ライブラリで足りる"}
 {"id": "assert-cmd", "about": "code/index.adoc#code.cli-tests", "rejected": "CLI のテストに `assert_cmd` を使う", "reason": "CARGO_BIN_EXE_owldex と std::process::Command で起動できる"}
 {"id": "insta-snapshots", "about": "code/index.adoc#code.cli-tests", "rejected": "出力のテストに `insta` のスナップショットを使う", "reason": "依存が増える。期待値を手で書くので足りる"}
-{"id": "requirement-tests-in-src", "about": "code/index.adoc#code.requirement-tests", "rejected": "要件を確かめるテストもソースの中の `#[cfg(test)]` に書く", "reason": "中の作りに依存したテストになりやすく、要件のテストの置き場が散らばる"}
 {"id": "english-test-names", "about": "code/index.adoc#code.test-names", "rejected": "テストの関数名を英語にする", "reason": "正本の言葉と対応させるのに一手間かかる"}
-{"id": "test-ids-on-one-line", "about": "code/index.adoc#code.test-reference", "rejected": "1 行の `owldex-test:` のコメントに複数の ID を並べる", "reason": "grep や差分で 1 件ずつ見えなくなる"}
-{"id": "plugin-wasm-in-git", "about": "code/index.adoc#code.requirement-tests", "rejected": "テストに使うプラグインの wasm を git で管理する", "reason": "ビルドの結果を git に入れることになり、ソースと食い違う"}
 {"id": "fetch-with-reqwest", "about": "code/index.adoc#code.crates", "rejected": "プラグインの取得に `reqwest` を使う", "reason": "依存が重い。取得は起動時に 1 回するだけで、非同期にする利点がない"}
 {"id": "fetch-with-os-curl", "about": "code/index.adoc#code.crates", "rejected": "プラグインの取得に OS の curl や PowerShell を呼ぶ", "reason": "OS ごとにコードが分かれ、誤りの文面を整えにくい"}
 {"id": "nfkc-with-unicode-normalization", "about": "code/index.adoc#code.crates", "rejected": "検索の NFKC の正規化に `unicode-normalization` を使う", "reason": "`icu_normalizer` は `wasmtime-wasi` の依存としてすでに実行ファイルに入っており、同じ働きの crate を 2 つ持つことになる"}

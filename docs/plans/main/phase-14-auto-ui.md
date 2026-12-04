@@ -1,0 +1,32 @@
+# UI を作る
+
+## 開始時の指示
+
+```text
+docs/plans/main/phase-14-auto-ui.md を読み、UI の設計に沿って、常駐プロセスが配る UI を作る。
+```
+
+## 目的と前提
+
+[UI の設計](../../specs/ui/design.adoc)に沿って、常駐プロセスが localhost で配る UI を作る。
+画面の割り付けと動きは、デザインの検討で合意した試作（[デザイン案のキャンバス](https://claude.ai/artifact/LXznEUfL2cLRMq8CkZcfyA)の「案 B 改：動く試作」）に合わせる。
+
+## 作業
+
+- `axum` で UI のページと SSE を配り、HTML の外側を `maud` で作る。`tokio` を直接の依存にするなら、[コードの規約](../../specs/code/index.adoc)の crate の表に足す
+- URL の形と、worktree の名前の付け方を設計どおりにする
+- 上の帯（サイドバーの印、パンくずリスト、検索欄、差分の印）、左のサイドバー、本文、右のパネルを作り、開閉と幅の変更に動きを付ける
+- 要件の見出しに、設計、テスト、実装の数を印と一緒に出し、テストと実装のコードを右のパネルに開く
+- `idiomorph` と `highlight.js` を `project/core/owldex/ui/vendor/` に版を固定して置き、ライセンスの文面を添える
+- リンクの横取り、先読み、SSE を受けての取り直しを素の JavaScript で書く
+- 描画した文書の上の差分を、`source_locations` と `similar` で作る。`git show <ref>:<パス>` で比べる相手の版を読む
+- プラグインの表示を、本文の中、右のパネル、プラグインのページ、付随ファイルのページに置く
+
+## 受け持つ置き場
+
+- `project/core/owldex/` の UI の配信のコードと `ui/`
+- 常駐プロセスの起動と止まり方は、常駐プロセスのフェーズで作ったものを使う
+
+## 完了条件
+
+このリポジトリの正本を UI で読め、worktree の切り替え、検索、コードの表示、差分の強調、ファイルの変更の反映が動くことを確かめ、`mise run check`、`mise run test`、`mise run lint` が通っている。

@@ -52,6 +52,9 @@
 |worktree どうしの差分
 |`git diff <worktree の HEAD>..<worktree の HEAD> -- docs/` と、作業ツリーの変更
 
+|比べる相手の版のファイル（差分の表示）
+|`git show <ref>:<パス>`
+
 |push していない変更
 |`git rev-list @{u}..HEAD` と `git diff @{u}...HEAD -- docs/`
 |===

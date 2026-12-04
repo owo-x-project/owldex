@@ -9,7 +9,7 @@ use std::{
 
 use common::{fixture, owldex, stdout};
 
-// owldex: check.output-format
+// owldex-test: check.output-format
 #[test]
 fn 問題がなければ何も出さずに成功する() {
     let out = owldex(&fixture("clean"), &["check"]);
@@ -17,7 +17,7 @@ fn 問題がなければ何も出さずに成功する() {
     assert_eq!(out.status.code(), Some(0));
 }
 
-// owldex: check.output-format
+// owldex-test: check.output-format
 #[test]
 fn 見つけた問題をファイルの位置付きの_1_行で出し失敗する() {
     let out = owldex(&fixture("broken"), &["check"]);
@@ -28,14 +28,14 @@ fn 見つけた問題をファイルの位置付きの_1_行で出し失敗す�
     assert_eq!(out.status.code(), Some(1));
 }
 
-// owldex: check.output-format
+// owldex-test: check.output-format
 #[test]
 fn 下のディレクトリから動かしても_docs_を見つける() {
     let out = owldex(&fixture("broken").join("docs/specs"), &["check"]);
     assert!(stdout(&out).starts_with("docs/specs/requirements.adoc:6:9: "));
 }
 
-// owldex: check.output-format
+// owldex-test: check.output-format
 #[test]
 fn json_を付けると_json_で出す() {
     let out = owldex(&fixture("broken"), &["check", "--json"]);
@@ -57,7 +57,7 @@ fn json_を付けると_json_で出す() {
     assert_eq!(out.status.code(), Some(1));
 }
 
-// owldex: check.speed
+// owldex-test: check.speed
 #[test]
 fn 千個のファイルを常駐プロセスなしで検査できる() {
     let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("cli-speed");
@@ -110,7 +110,7 @@ fn 千個のファイルを常駐プロセスなしで検査できる() {
     }
 }
 
-// owldex: check.output-format
+// owldex-test: check.output-format
 #[test]
 fn docs_specs_を持つディレクトリを根にする() {
     let out = owldex(&fixture("nested").join("sub/docs"), &["check"]);

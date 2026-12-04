@@ -17,5 +17,5 @@ Claude Code が異常終了しても、残ったプロセスが止まらない�
 git は、worktree の一覧、差分、push していない変更の取得にだけ使い、リポジトリを書き換える操作をしない。
 
 [[workspace.clean-worktree]]作業ツリーに常駐の状態を置かない::
-常駐プロセスの錠、状態、索引のキャッシュは git の共通ディレクトリの中に置き、worktree の作業ツリーを汚さない。
+常駐プロセスの錠と状態は git の共通ディレクトリの中に置き、worktree の作業ツリーを汚さない。
 関連する要件: xref:../conventions/index.adoc#conventions.untracked-place[git で管理しないものは .owldex/ に置く]。

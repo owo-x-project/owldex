@@ -4,7 +4,7 @@ mod common;
 
 use common::{fixture, owldex};
 
-// owldex: check.no-suppression
+// owldex-test: check.no-suppression
 #[test]
 fn 規則を無視させる指定を受け付けない() {
     for flag in ["--ignore", "--allow", "--disable"] {

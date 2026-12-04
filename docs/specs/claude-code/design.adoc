@@ -51,7 +51,7 @@ MCP サーバー用の置き場に実行ファイルがまだないうちに起�
 |条件を組み合わせて正本を探す（xref:../search/index.adoc[検索] を参照）
 
 |`refs`
-|指定した要件や文書を参照している箇所を返す（xref:../search/index.adoc#search.references[参照している箇所を探せる] を参照）
+|指定した要件や文書を参照している箇所を返す（xref:../search/requirements.adoc#search.references[参照している箇所を探せる] を参照）
 
 |`export`
 |プラグインの名前と形式を受け取り、書き出し先に書き出す

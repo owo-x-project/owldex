@@ -15,8 +15,8 @@ fn rules(found: &[Finding]) -> Vec<(String, &'static str)> {
     found.iter().map(|f| (f.path.clone(), f.rule)).collect()
 }
 
-// owldex: plugins.plan.check
-// owldex: plugins.plan.layout
+// owldex-test: plugins.plan.check
+// owldex-test: plugins.plan.layout
 #[test]
 fn 規約どおりの作業計画には問題がない() {
     let found = check(&files(&[
@@ -28,8 +28,8 @@ fn 規約どおりの作業計画には問題がない() {
     assert_eq!(found, vec![]);
 }
 
-// owldex: plugins.plan.check
-// owldex: plugins.plan.layout
+// owldex-test: plugins.plan.check
+// owldex-test: plugins.plan.layout
 #[test]
 fn ファイル名の形が違うものを示す() {
     let found = check(&files(&[
@@ -64,7 +64,7 @@ fn ファイル名の形が違うものを示す() {
     );
 }
 
-// owldex: plugins.plan.check
+// owldex-test: plugins.plan.check
 #[test]
 fn 番号が重なるフェーズを示す() {
     let found = check(&files(&[
@@ -80,8 +80,8 @@ fn 番号が重なるフェーズを示す() {
     );
 }
 
-// owldex: plugins.plan.check
-// owldex: plugins.plan.layout
+// owldex-test: plugins.plan.check
+// owldex-test: plugins.plan.layout
 #[test]
 fn after_の指す先がないものと同じ担当を指すものを示す() {
     let found = check(&files(&[
@@ -104,8 +104,8 @@ fn after_の指す先がないものと同じ担当を指すものを示す() {
     );
 }
 
-// owldex: plugins.plan.check
-// owldex: plugins.plan.derived-status
+// owldex-test: plugins.plan.check
+// owldex-test: plugins.plan.derived-status
 #[test]
 fn 同じ担当の順と_after_を合わせた循環を示す() {
     // main-02 は side-01 を待ち、side-01 の後の side-02 は main-01 を待つだけなので循環しない。
@@ -148,8 +148,8 @@ fn 同じ担当の順と_after_を合わせた循環を示す() {
     );
 }
 
-// owldex: plugins.plan.check
-// owldex: plugins.plan.sections
+// owldex-test: plugins.plan.check
+// owldex-test: plugins.plan.sections
 #[test]
 fn 種類ごとに必須の見出しが欠けたものを示す() {
     let found = check(&files(&[
@@ -185,8 +185,8 @@ fn 種類ごとに必須の見出しが欠けたものを示す() {
     );
 }
 
-// owldex: plugins.plan.check
-// owldex: plugins.plan.no-carryover
+// owldex-test: plugins.plan.check
+// owldex-test: plugins.plan.no-carryover
 #[test]
 fn 持ち越しを溜める節を位置付きで示す() {
     let text = format!("{FULL}\n## 持ち越し\n\n### 残課題の一覧\n");

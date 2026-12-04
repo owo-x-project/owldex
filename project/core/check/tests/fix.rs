@@ -5,10 +5,10 @@ mod common;
 use common::{brief, copy_fixture, d2_registry, read};
 use owldex_check::{Registry, fix};
 
-// owldex: check.fix
-// owldex: conventions.index-links
-// owldex: conventions.order
-// owldex: conventions.header
+// owldex-test: check.fix
+// owldex-test: conventions.index-links
+// owldex-test: conventions.order
+// owldex-test: conventions.header
 #[test]
 fn リンクの漏れと切れと順と目次の指定を直す() {
     let root = copy_fixture("fix-links", "all");
@@ -36,7 +36,7 @@ fn リンクの漏れと切れと順と目次の指定を直す() {
     );
 }
 
-// owldex: check.fix
+// owldex-test: check.fix
 #[test]
 fn 直した内容をファイルの位置付きで示す() {
     let root = copy_fixture("fix-links", "report");
@@ -56,8 +56,8 @@ fn 直した内容をファイルの位置付きで示す() {
     }
 }
 
-// owldex: check.fix
-// owldex: conventions.small-node
+// owldex-test: check.fix
+// owldex-test: conventions.small-node
 #[test]
 fn ほかのファイルがあるノードの要件を_requirements_adoc_に移し参照を書き換える() {
     let root = copy_fixture("fix-move", "all");
@@ -102,7 +102,7 @@ fn ほかのファイルがあるノードの要件を_requirements_adoc_に移�
     );
 }
 
-// owldex: check.fix
+// owldex-test: check.fix
 #[test]
 fn アンカーが別の文書で見つかれば参照のパスを書き換える() {
     let root = copy_fixture("fix-moved-ref", "all");
@@ -113,7 +113,7 @@ fn アンカーが別の文書で見つかれば参照のパスを書き換え�
     ));
 }
 
-// owldex: check.fix-limits
+// owldex-test: check.fix-limits
 #[test]
 fn 判断のいる問題は直さずに示す() {
     let root = copy_fixture("fix-limits", "all");
@@ -131,7 +131,7 @@ fn 判断のいる問題は直さずに示す() {
     );
 }
 
-// owldex: check.fix
+// owldex-test: check.fix
 #[test]
 fn 直す問題がなければファイルを書き換えない() {
     let root = copy_fixture("clean", "untouched");
@@ -141,8 +141,8 @@ fn 直す問題がなければファイルを書き換えない() {
     assert_eq!(read(&root, "docs/specs/shop/index.adoc"), before);
 }
 
-// owldex: check.fix
-// owldex: check.fix-limits
+// owldex-test: check.fix
+// owldex-test: check.fix-limits
 #[test]
 fn 書き換えられない参照があってもほかの問題を直し終える() {
     let root = copy_fixture("fix-stuck", "all");
@@ -156,8 +156,8 @@ fn 書き換えられない参照があってもほかの問題を直し終え�
     );
 }
 
-// owldex: check.fix
-// owldex: conventions.small-node
+// owldex-test: check.fix
+// owldex-test: conventions.small-node
 #[test]
 fn 同じ文書の中を指す参照も移した先へ書き換える() {
     let root = copy_fixture("fix-same-doc-ref", "all");
@@ -168,8 +168,8 @@ fn 同じ文書の中を指す参照も移した先へ書き換える() {
     ));
 }
 
-// owldex: check.fix
-// owldex: conventions.index-links
+// owldex-test: check.fix
+// owldex-test: conventions.index-links
 #[test]
 fn 節の並びが逆でも元の行の位置で直し本文を残す() {
     let root = copy_fixture("fix-section-order", "all");
@@ -193,8 +193,8 @@ fn 節の並びが逆でも元の行の位置で直し本文を残す() {
     );
 }
 
-// owldex: check.fix
-// owldex: conventions.small-node
+// owldex-test: check.fix
+// owldex-test: conventions.small-node
 #[test]
 fn 見出しの前のアンカーの行を見出しと取り違えない() {
     let root = copy_fixture("fix-anchored-heading", "all");
@@ -229,8 +229,8 @@ fn 見出しの前のアンカーの行を見出しと取り違えない() {
     );
 }
 
-// owldex: check.fix
-// owldex: conventions.header
+// owldex-test: check.fix
+// owldex-test: conventions.header
 #[test]
 fn 次の行に続く属性の後に目次の指定を足す() {
     let root = copy_fixture("fix-continued-header", "all");
@@ -242,9 +242,9 @@ fn 次の行に続く属性の後に目次の指定を足す() {
     );
 }
 
-// owldex: check.fix
-// owldex: conventions.index-links
-// owldex: conventions.order
+// owldex-test: check.fix
+// owldex-test: conventions.index-links
+// owldex-test: conventions.order
 #[test]
 fn 文書とノードの節を規約の順で足し_改行の形を保つ() {
     let root = copy_fixture("fix-both-sections", "all");
@@ -258,9 +258,9 @@ fn 文書とノードの節を規約の順で足し_改行の形を保つ() {
     assert!(!outcome.fixed.iter().any(|f| f.path.contains("child")));
 }
 
-// owldex: check.fix
-// owldex: check.fix-limits
-// owldex: conventions.header
+// owldex-test: check.fix
+// owldex-test: check.fix-limits
+// owldex-test: conventions.header
 #[test]
 fn 空行で終わらない文書の頭には目次の指定を一度だけ足す() {
     let root = copy_fixture("fix-header-no-blank", "all");
@@ -276,8 +276,8 @@ fn 空行で終わらない文書の頭には目次の指定を一度だけ足�
     assert!(!outcome.remaining.is_empty());
 }
 
-// owldex: check.fix
-// owldex: conventions.small-node
+// owldex-test: check.fix
+// owldex-test: conventions.small-node
 #[test]
 fn 見出しの前のアンカーの行を節と一緒に扱う() {
     let root = copy_fixture("fix-section-anchors", "all");
@@ -306,8 +306,8 @@ fn 見出しの前のアンカーの行を節と一緒に扱う() {
     );
 }
 
-// owldex: check.fix
-// owldex: conventions.index-links
+// owldex-test: check.fix
+// owldex-test: conventions.index-links
 #[test]
 fn 規約にない先のリンクは位置を変えない() {
     let root = copy_fixture("extra-link", "all");

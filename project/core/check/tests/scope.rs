@@ -5,18 +5,18 @@ mod common;
 use common::{brief, check, check_with, d2_registry};
 use owldex_check::{Registry, Severity};
 
-// owldex: check.scope
-// owldex: conventions.file-kinds
-// owldex: conventions.small-node
-// owldex: conventions.requirement-form
-// owldex: conventions.xref
+// owldex-test: check.scope
+// owldex-test: conventions.file-kinds
+// owldex-test: conventions.small-node
+// owldex-test: conventions.requirement-form
+// owldex-test: conventions.xref
 #[test]
 fn 規約どおりの正本では問題を示さない() {
     assert_eq!(brief(&check("clean")), Vec::<String>::new());
 }
 
-// owldex: check.scope
-// owldex: conventions.docs-top-level
+// owldex-test: check.scope
+// owldex-test: conventions.docs-top-level
 #[test]
 fn docs_の直下の知らないファイルを示し_知らないディレクトリは見ない() {
     let found = brief(&check("placement"));
@@ -24,23 +24,23 @@ fn docs_の直下の知らないファイルを示し_知らないディレク�
     assert!(!found.iter().any(|f| f.starts_with("docs/notes")));
 }
 
-// owldex: check.scope
+// owldex-test: check.scope
 #[test]
 fn docs_specs_がなければ示す() {
     assert_eq!(brief(&check("no-specs")), vec!["docs:1 missing-specs"]);
 }
 
-// owldex: check.scope
-// owldex: conventions.names
+// owldex-test: check.scope
+// owldex-test: conventions.names
 #[test]
 fn ノードの名前の形を確かめる() {
     let found = brief(&check("placement"));
     assert!(found.contains(&"docs/specs/Bad_Node:1 node-name".to_string()));
 }
 
-// owldex: check.scope
-// owldex: conventions.file-kinds
-// owldex: conventions.attached-files
+// owldex-test: check.scope
+// owldex-test: conventions.file-kinds
+// owldex-test: conventions.attached-files
 #[test]
 fn 正本の_4_種類でも登録された形でもないファイルを示す() {
     let found = brief(&check("placement"));
@@ -50,10 +50,10 @@ fn 正本の_4_種類でも登録された形でもないファイルを示す()
     assert!(found.contains(&"docs/specs/refund.flow.d2:1 unknown-file".to_string()));
 }
 
-// owldex: check.scope
-// owldex: conventions.attached-files
-// owldex: conventions.names
-// owldex: conventions.no-orphans
+// owldex-test: check.scope
+// owldex-test: conventions.attached-files
+// owldex-test: conventions.names
+// owldex-test: conventions.no-orphans
 #[test]
 fn 登録された形の付随ファイルを認め_名前と参照を確かめる() {
     let found = brief(&check_with("attached", &d2_registry()));
@@ -67,8 +67,8 @@ fn 登録された形の付随ファイルを認め_名前と参照を確かめ�
     );
 }
 
-// owldex: check.scope
-// owldex: conventions.header
+// owldex-test: check.scope
+// owldex-test: conventions.header
 #[test]
 fn タイトルがない文書と許されていない属性を示す() {
     let found = brief(&check("syntax"));
@@ -83,8 +83,8 @@ fn タイトルがない文書と許されていない属性を示す() {
     }
 }
 
-// owldex: check.scope
-// owldex: conventions.header
+// owldex-test: check.scope
+// owldex-test: conventions.header
 #[test]
 fn プラグインが宣言した属性は書いてよい() {
     let registry = Registry {
@@ -95,15 +95,15 @@ fn プラグインが宣言した属性は書いてよい() {
     assert!(!found.iter().any(|f| f.ends_with("disallowed-attribute")));
 }
 
-// owldex: check.scope
-// owldex: conventions.header
+// owldex-test: check.scope
+// owldex-test: conventions.header
 #[test]
 fn 目次の指定がない文書を示す() {
     let found = brief(&check("syntax"));
     assert!(found.contains(&"docs/specs/design.adoc:1 toc-left".to_string()));
 }
 
-// owldex: check.scope
+// owldex-test: check.scope
 #[test]
 fn パーサーの警告を示す() {
     let found = check("syntax");
@@ -118,8 +118,8 @@ fn パーサーの警告を示す() {
     assert_eq!(warning.severity, Severity::Error);
 }
 
-// owldex: check.scope
-// owldex: conventions.xref
+// owldex-test: check.scope
+// owldex-test: conventions.xref
 #[test]
 fn 参照の先のファイルとアンカーがないことを示す() {
     let found = brief(&check("references"));
@@ -143,17 +143,17 @@ fn 参照の先のファイルとアンカーがないことを示す() {
     assert_eq!(anchors.len(), 2);
 }
 
-// owldex: check.scope
-// owldex: conventions.file-kinds
+// owldex-test: check.scope
+// owldex-test: conventions.file-kinds
 #[test]
 fn index_adoc_のないノードを示す() {
     let found = brief(&check("references"));
     assert!(found.contains(&"docs/specs/b:1 missing-index".to_string()));
 }
 
-// owldex: check.scope
-// owldex: conventions.index-links
-// owldex: conventions.order
+// owldex-test: check.scope
+// owldex-test: conventions.index-links
+// owldex-test: conventions.order
 #[test]
 fn index_adoc_に並んでいない子のノードと順の乱れを示す() {
     let found = brief(&check("references"));
@@ -161,9 +161,9 @@ fn index_adoc_に並んでいない子のノードと順の乱れを示す() {
     assert!(found.contains(&"docs/specs/index.adoc:12 index-link-order".to_string()));
 }
 
-// owldex: check.scope
-// owldex: conventions.root-index
-// owldex: conventions.no-orphans
+// owldex-test: check.scope
+// owldex-test: conventions.root-index
+// owldex-test: conventions.no-orphans
 #[test]
 fn ルートからたどって届かない文書を示す() {
     let found = brief(&check("references"));
@@ -171,8 +171,8 @@ fn ルートからたどって届かない文書を示す() {
     assert!(!found.contains(&"docs/specs/a/index.adoc:1 unreachable-document".to_string()));
 }
 
-// owldex: check.scope
-// owldex: conventions.id-form
+// owldex-test: check.scope
+// owldex-test: conventions.id-form
 #[test]
 fn 重なった_id_を両方の場所で示す() {
     let found = brief(&check("ids"));
@@ -180,8 +180,8 @@ fn 重なった_id_を両方の場所で示す() {
     assert!(found.contains(&"docs/specs/x/design.adoc:7 duplicate-id".to_string()));
 }
 
-// owldex: check.scope
-// owldex: conventions.id-form
+// owldex-test: check.scope
+// owldex-test: conventions.id-form
 #[test]
 fn id_の形とファイルの場所との食い違いを示す() {
     let found = brief(&check("ids"));
@@ -190,24 +190,24 @@ fn id_の形とファイルの場所との食い違いを示す() {
     assert!(!found.contains(&"docs/specs/requirements.adoc:5 id-location".to_string()));
 }
 
-// owldex: check.scope
-// owldex: conventions.requirement-form
+// owldex-test: check.scope
+// owldex-test: conventions.requirement-form
 #[test]
 fn requirements_adoc_の_id_のない項目を示す() {
     let found = brief(&check("ids"));
     assert!(found.contains(&"docs/specs/requirements.adoc:14 missing-id".to_string()));
 }
 
-// owldex: check.scope
-// owldex: conventions.requirement-form
+// owldex-test: check.scope
+// owldex-test: conventions.requirement-form
 #[test]
 fn コードのブロックの中の書き方を要件や参照として扱わない() {
     let found = brief(&check("clean"));
     assert!(found.is_empty(), "{found:?}");
 }
 
-// owldex: check.scope
-// owldex: conventions.small-node
+// owldex-test: check.scope
+// owldex-test: conventions.small-node
 #[test]
 fn index_adoc_の要件の置き場を確かめる() {
     let found = brief(&check("ids"));
@@ -216,8 +216,8 @@ fn index_adoc_の要件の置き場を確かめる() {
     assert!(!found.contains(&"docs/specs/y/index.adoc:10 requirement-outside-section".to_string()));
 }
 
-// owldex: check.scope
-// owldex: conventions.header
+// owldex-test: check.scope
+// owldex-test: conventions.header
 #[test]
 fn 文書の頭の作成者と版の行を示す() {
     let found = brief(&check("edge"));
@@ -225,15 +225,15 @@ fn 文書の頭の作成者と版の行を示す() {
     assert!(found.contains(&"docs/specs/index.adoc:3 disallowed-header-line".to_string()));
 }
 
-// owldex: check.scope
-// owldex: conventions.id-form
+// owldex-test: check.scope
+// owldex-test: conventions.id-form
 #[test]
 fn 要件の_id_とほかのアンカーの重なりを示す() {
     let found = brief(&check("edge"));
     assert!(found.contains(&"docs/specs/index.adoc:12 parser-warning".to_string()));
 }
 
-// owldex: check.scope
+// owldex-test: check.scope
 #[test]
 fn コメントの中の_include_と拡張子のない参照を誤って示さない() {
     let found = brief(&check("edge"));
@@ -247,15 +247,15 @@ fn コメントの中の_include_と拡張子のない参照を誤って示さ�
     );
 }
 
-// owldex: check.scope
+// owldex-test: check.scope
 #[test]
 fn ソースのブロックの中の区切りでコメントと取り違えずに_include_を確かめる() {
     let found = brief(&check("include-in-listing"));
     assert_eq!(found, vec!["docs/specs/index.adoc:9 broken-reference"]);
 }
 
-// owldex: check.scope
-// owldex: conventions.id-form
+// owldex-test: check.scope
+// owldex-test: conventions.id-form
 #[test]
 fn 改行が_crlf_の文書でも要件を読む() {
     let found = brief(&check("crlf"));

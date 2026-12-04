@@ -24,7 +24,7 @@ fn section<'a>(lines: &'a [String], from: &str, to: &str) -> Vec<&'a str> {
     lines[start..end].iter().map(String::as_str).collect()
 }
 
-// owldex: plugin-host.no-writes
+// owldex-test: plugin-host.no-writes
 #[test]
 fn ファイルは_host_を通して_worktree_の中だけを読める() {
     let root = common::temp_repo("probe");
@@ -75,7 +75,7 @@ fn 規約で意味の付いたものを本体の検査と同じ解釈で渡す()
     );
 }
 
-// owldex: plugin-host.block-macros
+// owldex-test: plugin-host.block-macros
 #[test]
 fn 文書の木を決まった種類のブロックと平らにした文で渡す() {
     let root = common::temp_repo("probe");

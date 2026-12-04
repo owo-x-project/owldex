@@ -4,20 +4,7 @@
 
 正本を条件の組み合わせで探す機能。
 
-== 要件
+== 文書
 
-[[search.fast]]すぐに結果を返す::
-入力に合わせて結果を返し、待たせない。
-
-[[search.conditions]]条件を組み合わせて探せる::
-複数の条件を組み合わせて探せる。
-
-[[search.references]]参照している箇所を探せる::
-指定した要件や文書を参照している箇所を探せる。
-
-[[search.japanese]]日本語の文を探せる::
-日本語の本文を、語の区切りに頼らずに探せる。
-
-[[search.disposable-index]]索引は捨てられるキャッシュとする::
-索引は正本から作り直せるものとし、正しいデータとして扱わない。
-関連する要件: xref:../requirements.adoc#files-are-the-truth[ファイルだけを正しいデータとする]。
+* xref:requirements.adoc[検索の要件]
+* xref:design.adoc[検索の設計]

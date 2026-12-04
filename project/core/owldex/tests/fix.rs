@@ -4,7 +4,7 @@ mod common;
 
 use common::{copy_fixture, owldex, stdout};
 
-// owldex: check.fix
+// owldex-test: check.fix
 #[test]
 fn fix_は直した内容を同じ形で出し_残りがなければ成功する() {
     let root = copy_fixture("fixable", "fix");
@@ -18,8 +18,8 @@ fn fix_は直した内容を同じ形で出し_残りがなければ成功する
     assert_eq!(stdout(&owldex(&root, &["check"])), "");
 }
 
-// owldex: check.fix
-// owldex: check.output-format
+// owldex-test: check.fix
+// owldex-test: check.output-format
 #[test]
 fn fix_の_json_は直した内容を_fixed_に重さ_fixed_で並べる() {
     let root = copy_fixture("fixable", "json");

@@ -17,13 +17,13 @@ owldex は、Rust で作る 1 つの実行ファイルと、それを Claude Cod
 |文書モデルに対して、形式と参照を確かめる。xref:check/index.adoc[検査の要件] を参照。
 
 |検索
-|文書モデルからメモリ上に索引を作り、条件を組み合わせて検索する。xref:search/index.adoc[検索の要件] を参照。
+|文書モデルとコードからの参照から、メモリ上に索引を作り、条件を組み合わせて検索する。xref:search/index.adoc[検索] を参照。
 
 |常駐プロセス
 |リポジトリごとに 1 つ動き、すべての worktree の変更を見張り、UI を配信する。xref:workspace/requirements.adoc[常駐と worktree の要件] を参照。
 
 |UI
-|常駐プロセスが localhost で配信する Web の UI。xref:ui/index.adoc[UI の要件] を参照。
+|常駐プロセスが localhost で配信する Web の UI。xref:ui/index.adoc[UI] を参照。
 
 |プラグインホスト
 |wasm プラグインを読み込み、検査、表示、書き出しなどを拡張させる。xref:plugin-host/requirements.adoc[プラグインホストの要件] を参照。
@@ -35,7 +35,8 @@ owldex は、Rust で作る 1 つの実行ファイルと、それを Claude Cod
 == 技術の選定
 
 * 実装言語は Rust とする。UI の部品にだけ、ビルド工程のない素の JavaScript を使う。
-* AsciiDoc は asciidoc-parser で読み、HTML への描画には asciidoc-html5 を使う。ソースのブロックの色分けは UI の側で行う。
+* UI は axum で配信し、HTML の外側を maud で作る。ページの差し替えには idiomorph を使う。
+* AsciiDoc は asciidoc-parser で読み、HTML への描画には asciidoc-html5 を使う。ソースのブロックの色分けは UI の側で highlight.js を使って行う。
 * プラグインは wasmtime の上で Component Model のコンポーネントとして動かし、インターフェースを WIT で定義する。
 * git は CLI を読み取りだけに使う（worktree の一覧、差分、push していない変更）。
 * PDF への書き出しは Typst を使い、公式プラグインとして提供する。PDF のプラグインには、日本語のフォントとして Noto Sans JP の可変フォントを同梱し、欧文と等幅には Typst が同梱するフォントを使う。
@@ -66,7 +67,7 @@ owldex は、Rust で作る 1 つの実行ファイルと、それを Claude Cod
 
 |`<git の共通ディレクトリ>/owldex/`
 |しない（`.git` の中）
-|常駐プロセスの錠と状態、索引のキャッシュ
+|常駐プロセスの錠と状態
 |===
 
 `docs/` の配下の詳しい規約は xref:conventions/index.adoc[正本の規約] にある。

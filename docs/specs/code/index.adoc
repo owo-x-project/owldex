@@ -142,11 +142,33 @@ Rust は `profile = "minimal"` とし、`rustfmt` と `clippy` を加え、プ�
 |AsciiDoc の読み込み
 |`asciidoc-parser`
 
+|UI の配信と SSE
+|`axum`
+
+|UI の HTML の外側（画面の枠、目次、要件の見出しなど）
+|`maud`
+
+|描画した文書の上の差分の、段落の中の文字の比べ
+|`similar`
+
 |プラグインの実行（`owldex-plugin-host` だけが使う）
 |`wasmtime`、`wasmtime-wasi`
 |===
 +
 Rust で作るプラグインでは、バインディングに `wit-bindgen` を使う。
++
+UI に同梱する JavaScript は次のものとし、`owldex/ui/vendor/` に版を固定して置き、それぞれのライセンスの文面を一緒に置く。
++
+[cols="1,2"]
+|===
+|用途 |JavaScript
+
+|DOM の差し替え（morph）
+|`idiomorph`
+
+|ソースのブロックとコードの色分け
+|`highlight.js`（よく使う言語を含むビルド済みの配布ファイル）
+|===
 
 [[code.std-first]]標準ライブラリで足りることに crate を足さない::
 ディレクトリをたどる、テストから実行ファイルを起動するなど、標準ライブラリで足りることには crate を足さない。
@@ -172,15 +194,15 @@ Rust で作るプラグインでは、バインディングに `wit-bindgen` を
 個々の関数を確かめるテストは、ソースの中の `#[cfg(test)]` のモジュールに書いてよい。
 これらのテストは要件を指さなくてよい。
 
-[[code.test-reference]]要件を確かめるテストは `owldex:` のコメントで要件を指す::
-要件を確かめるテストには、`#[test]` の直前に `// owldex: <要件の ID>` を 1 行に 1 件ずつ書く。
+[[code.test-reference]]要件を確かめるテストは `owldex-test:` のコメントで要件を指す::
+要件を確かめるテストには、`#[test]` の直前に `// owldex-test: <要件の ID>` を 1 行に 1 件ずつ書く。
 1 つのテストが複数の要件を確かめるときは、行を重ねる。
-関連する要件: xref:../conventions/index.adoc#conventions.test-reference[テストからは `owldex:` のコメントで要件を指す]。
+関連する要件: xref:../conventions/index.adoc#conventions.code-reference[コードからは `owldex-test:` と `owldex-impl:` のコメントで要件を指す]。
 +
 [source,rust]
 ----
-// owldex: check.output-format
-// owldex: conventions.docs-top-level
+// owldex-test: check.output-format
+// owldex-test: conventions.docs-top-level
 #[test]
 fn docs_の直下の知らないファイルを位置付きで示す() {}
 ----

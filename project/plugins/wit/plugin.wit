@@ -71,7 +71,7 @@ interface host {
         anchor: option<string>,
     }
 
-    /// テストのコードの `owldex: <ID>` のコメント
+    /// テストのコードの `owldex-test: <ID>` のコメント
     record test-reference {
         path: string,
         position: position,

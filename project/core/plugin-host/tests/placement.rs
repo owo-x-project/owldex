@@ -19,8 +19,8 @@ fn cache(root: &Path, suffix: &str) -> std::path::PathBuf {
     root.join(".owldex/plugins").join(format!("plan{suffix}"))
 }
 
-// owldex: plugin-host.declaration
-// owldex: plugin-host.custom
+// owldex-test: plugin-host.declaration
+// owldex-test: plugin-host.custom
 #[test]
 fn docs_owldex_toml_がパスで宣言したプラグインを読み込む() {
     let root = plans_repo();
@@ -33,7 +33,7 @@ fn docs_owldex_toml_がパスで宣言したプラグインを読み込む() {
     assert_eq!(plan.interfaces, vec!["check".to_string()]);
 }
 
-// owldex: plugin-host.declaration
+// owldex-test: plugin-host.declaration
 #[test]
 fn 宣言がなければプラグインを読み込まず置き場も作らない() {
     let root = common::temp_repo("probe");
@@ -42,7 +42,7 @@ fn 宣言がなければプラグインを読み込まず置き場も作らな�
     assert!(!root.join(".owldex").exists());
 }
 
-// owldex: plugin-host.storage
+// owldex-test: plugin-host.storage
 #[test]
 fn wasm_とコンパイル済みのキャッシュと_manifest_の結果を_owldex_plugins_に置く() {
     let root = plans_repo();
@@ -58,7 +58,7 @@ fn wasm_とコンパイル済みのキャッシュと_manifest_の結果を_owld
     assert_eq!(saved["manifest"]["name"], "plan");
 }
 
-// owldex: plugin-host.storage
+// owldex-test: plugin-host.storage
 #[test]
 fn キャッシュが使えればコンパイルし直さず_owldex_の版が変わればコンパイルし直す() {
     let root = plans_repo();
@@ -88,7 +88,7 @@ fn キャッシュが使えればコンパイルし直さず_owldex_の版が変
     );
 }
 
-// owldex: plugin-host.storage
+// owldex-test: plugin-host.storage
 #[test]
 fn 宣言の先の_wasm_が変わればコンパイルし直す() {
     let root = plans_repo();
@@ -103,7 +103,7 @@ fn 宣言の先の_wasm_が変わればコンパイルし直す() {
     assert_ne!(std::fs::read(cache(&root, ".cwasm")).unwrap(), b"broken");
 }
 
-// owldex: plugin-host.storage
+// owldex-test: plugin-host.storage
 #[test]
 fn 宣言から外れたプラグインのファイルを消す() {
     let root = plans_repo();
@@ -121,7 +121,7 @@ fn 宣言から外れたプラグインのファイルを消す() {
     assert_eq!(left, vec!["plan.cwasm", "plan.manifest.json", "plan.wasm"]);
 }
 
-// owldex: plugin-host.declaration
+// owldex-test: plugin-host.declaration
 #[test]
 fn 宣言の名前と_manifest_の名前が違えば誤りにする() {
     let root = plans_repo();
@@ -134,7 +134,7 @@ fn 宣言の名前と_manifest_の名前が違えば誤りにする() {
     assert!(e.contains("宣言の名前と違う"), "{e}");
 }
 
-// owldex: plugin-host.custom
+// owldex-test: plugin-host.custom
 #[test]
 fn リポジトリの外を指すパスを誤りにする() {
     let root = plans_repo();
@@ -165,7 +165,7 @@ fn plan_の検査の結果に_plan_の規則の名前を付けて返す() {
     );
 }
 
-// owldex: plugin-host.storage
+// owldex-test: plugin-host.storage
 #[test]
 fn ほかの_worktree_もメインの_worktree_の宣言と置き場を使う() {
     let main = plans_repo();

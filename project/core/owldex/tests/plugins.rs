@@ -4,8 +4,8 @@ mod common;
 
 use common::{copy_fixture_outside_git as copy_fixture, owldex, stdout};
 
-// owldex: check.output-format
-// owldex: plugins.plan.check
+// owldex-test: check.output-format
+// owldex-test: plugins.plan.check
 #[test]
 fn プラグインの問題を本体の検査と同じ形で規則にプラグインの名前を付けて出す() {
     let root = copy_fixture("plugin-plan", "output");
@@ -18,8 +18,8 @@ fn プラグインの問題を本体の検査と同じ形で規則にプラグ�
     assert_eq!(out.status.code(), Some(1));
 }
 
-// owldex: plugin-host.attached-files
-// owldex: plugin-host.attributes
+// owldex-test: plugin-host.attached-files
+// owldex-test: plugin-host.attributes
 #[test]
 fn 有効なプラグインが登録した付随ファイルの形と属性を本体の検査が受け付ける() {
     let root = copy_fixture("plugin-registry", "with");
@@ -44,7 +44,7 @@ fn 有効なプラグインが登録した付随ファイルの形と属性を�
     assert_eq!(out.status.code(), Some(1));
 }
 
-// owldex: check.output-format
+// owldex-test: check.output-format
 #[test]
 fn プラグインを読み込めなければ終了コード_2_で止まる() {
     let root = copy_fixture("plugin-plan", "missing");

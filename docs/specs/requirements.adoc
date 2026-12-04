@@ -34,7 +34,7 @@ AI は grep と Edit で正本を読み書きでき、owldex 専用の手段を�
 
 [[files-are-the-truth]]ファイルだけを正しいデータとする::
 検索の索引などはいつでも捨てて作り直せるキャッシュとし、正しいデータは常に `docs/` 配下のファイルにある。
-関連する要件: xref:search/index.adoc#search.disposable-index[索引は捨てられるキャッシュとする]。
+関連する要件: xref:search/requirements.adoc#search.disposable-index[索引は捨てられるキャッシュとする]。
 
 == 機能
 
@@ -52,7 +52,7 @@ AI は grep と Edit で正本を読み書きでき、owldex 専用の手段を�
 
 [[readability-first]]表示は見やすさを最優先する::
 UI での正本の表示は、見やすさを最優先にし、そのうえで軽快に動く。
-関連する要件: xref:ui/index.adoc#ui.readable[読みやすく組む]。
+関連する要件: xref:ui/requirements.adoc#ui.readable[読みやすく組む]。
 
 == 作り方
 

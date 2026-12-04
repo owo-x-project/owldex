@@ -15,6 +15,7 @@ docs/plans/main/phase-09-review-check-integration.md を読み、何を決める
 - AI が編集した直後の検査（[AI が編集した直後に検査する](../../specs/check/index.adoc)）を、フックと MCP サーバーのどちらからどう呼び、何を AI に返すか
 - `owldex mv` と MCP の `mv` のツール（[ノードと文書を参照ごと移せる](../../specs/check/index.adoc)）の作り方と、移したあとの検査との関係
 - 常駐プロセスが、メモリ上の文書モデルで変わった所だけを検査する方法（[すぐに結果を返す](../../specs/check/index.adoc)）
+- 常駐プロセスがファイルの変更を見張る仕組み。正本だけでなく、コードからの参照を拾うために `docs/` の外も見張る（[検索の設計](../../specs/search/design.adoc)の「コードからの参照」）
 
 ## 完了条件
 

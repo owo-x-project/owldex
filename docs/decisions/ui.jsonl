@@ -1,5 +1,22 @@
 {"id": "leptos-spa", "about": "ui/index.adoc", "rejected": "UI を Leptos の wasm の SPA で作る", "reason": "文書の閲覧では、初回の読み込みと応答の軽さでサーバー側の描画に劣る"}
 {"id": "typescript-spa", "about": "ui/index.adoc", "rejected": "UI を TypeScript の SPA で作る", "reason": "言語が増え、開発に Node.js が要る"}
-{"id": "inline-placement-only", "about": "ui/index.adoc#ui.plugin-placement", "rejected": "プラグインの表示を置ける位置をマクロの位置だけにする", "reason": "取捨選択の記録を正本の横に示すことと、作業計画の早見表を満たせない"}
-{"id": "custom-part-iframe", "about": "ui/index.adoc#ui.plugin-tiers", "rejected": "独自の部品を sandbox の付いた iframe で切り離す", "reason": "高さやテーマの受け渡しが重くなる。個人が自分の責任で使う道具で、責任の外の防御は実装しない"}
-{"id": "ui-csp", "about": "ui/index.adoc#ui.plugin-tiers", "rejected": "UI のページに CSP を掛け、プラグインの部品から外への通信を禁じる", "reason": "個人が自分の責任で使う道具で、責任の外の防御は実装しない"}
+{"id": "inline-placement-only", "about": "ui/requirements.adoc#ui.plugin-placement", "rejected": "プラグインの表示を置ける位置をマクロの位置だけにする", "reason": "取捨選択の記録を正本の横に示すことと、作業計画の早見表を満たせない"}
+{"id": "custom-part-iframe", "about": "ui/requirements.adoc#ui.plugin-tiers", "rejected": "独自の部品を sandbox の付いた iframe で切り離す", "reason": "高さやテーマの受け渡しが重くなる。個人が自分の責任で使う道具で、責任の外の防御は実装しない"}
+{"id": "ui-csp", "about": "ui/requirements.adoc#ui.plugin-tiers", "rejected": "UI のページに CSP を掛け、プラグインの部品から外への通信を禁じる", "reason": "個人が自分の責任で使う道具で、責任の外の防御は実装しない"}
+{"id": "tiny-http-server", "about": "ui/design.adoc", "rejected": "同期型の `tiny_http` で配信する", "reason": "SSE のように開いたままの接続を、自分でスレッドを立てて扱うことになる"}
+{"id": "hyper-direct", "about": "ui/design.adoc", "rejected": "`hyper` を直接使って配信する", "reason": "道筋の振り分けなどを自分で書き、`axum` とほぼ同じものを作ることになる"}
+{"id": "askama-templates", "about": "ui/design.adoc", "rejected": "HTML の外側を `askama` のテンプレートのファイルで作る", "reason": "外側は小さな部品で済み、テンプレートと構造体が 2 か所に分かれる"}
+{"id": "format-html", "about": "ui/design.adoc", "rejected": "HTML を `format!` で組み立てる", "reason": "エスケープを忘れやすく、ページが増えると読みにくい"}
+{"id": "branch-name-url", "about": "ui/design.adoc", "rejected": "URL の worktree をブランチの名前で表す", "reason": "ブランチを切り替えると URL が変わり、ブランチのない worktree を表せない"}
+{"id": "glass-three-columns", "about": "ui/design.adoc", "rejected": "ノードの木、本文、コードを常に 3 列に並べる割り付け", "reason": "本文とコードに使える幅が狭くなる"}
+{"id": "floating-sheet-layout", "about": "ui/design.adoc", "rejected": "コードを本文の上に浮いたシートとして重ねる割り付け", "reason": "コードが本文に重なり、並べて読めない"}
+{"id": "dark-mode-toggle", "about": "ui/design.adoc", "rejected": "ダークモードの切り替えのボタンを置く", "reason": "OS の設定に従えば足り、要らないボタンを置かない"}
+{"id": "side-display-in-sidebar", "about": "ui/design.adoc", "rejected": "文書の横に置くプラグインの表示を、左のサイドバーに並べる", "reason": "左はページへの入り口、右は補足の表示とまとめたほうが分かりやすい"}
+{"id": "side-display-at-end", "about": "ui/design.adoc", "rejected": "文書の横に置くプラグインの表示を、本文の末尾に置く", "reason": "本文が長いと気づきにくい"}
+{"id": "htmx-partial", "about": "ui/design.adoc", "rejected": "`htmx` と拡張で、差し替え、先読み、SSE を作る", "reason": "4 つのファイルの版をそろえ続け、独自の属性と作法を覚えることになる"}
+{"id": "turbo-partial", "about": "ui/design.adoc", "rejected": "`Turbo` で、差し替え、先読み、SSE を作る", "reason": "大きく、独自のキャッシュと読み込み中の帯を、パネルの状態と噛み合わせる手間が出る"}
+{"id": "own-morph", "about": "ui/design.adoc", "rejected": "DOM の突き合わせ（morph）も自分で書く", "reason": "フォーカスや入力が消えるなどの細かい不具合を、自分で潰し続けることになる"}
+{"id": "prism-highlight", "about": "ui/design.adoc", "rejected": "色分けに `Prism` を使う", "reason": "言語を足すたびに組み立て直し、言語の推定がない"}
+{"id": "shiki-highlight", "about": "ui/design.adoc", "rejected": "色分けに `Shiki` を使う", "reason": "文法と wasm で数 MB になり、ビルド工程なしで同梱するのに向かない"}
+{"id": "diff-block-marks-only", "about": "ui/design.adoc", "rejected": "差分は変わったブロックに印を付けるだけにし、中の文字の違いは示さない", "reason": "どこが変わったかが、ソースの差分に切り替えないと分からない"}
+{"id": "diff-in-browser", "about": "ui/design.adoc", "rejected": "2 つの版の HTML をブラウザで突き合わせて差分を作る", "reason": "文書の構造を知らずに比べるので、要件の移動が消えて足されたように見える"}

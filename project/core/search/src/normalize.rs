@@ -76,11 +76,12 @@ fn joins(n: &ComposingNormalizerBorrowed<'static>, prev: &str, next: &str) -> bo
         || !together.ends_with(apart_next.as_ref())
 }
 
+/// 小文字にする。文脈で形の変わる文字（語末のシグマなど）も、語と本文で同じになるよう 1 文字ずつ変える。
 fn lower(s: &str) -> String {
     if s.is_ascii() {
         s.to_ascii_lowercase()
     } else {
-        s.to_lowercase()
+        s.chars().flat_map(char::to_lowercase).collect()
     }
 }
 
@@ -96,6 +97,7 @@ mod tests {
             "e\u{301}\u{323}x",
             "\u{1100}\u{1161}\u{11a8}",
             "正本の差分ｳﾞ",
+            "ΟΔΟΣ",
         ] {
             assert_eq!(normalize(s).text, fold(s), "{s}");
         }

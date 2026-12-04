@@ -301,6 +301,7 @@ fn 読めない条件は誤りとして返す() {
     assert!(serde_json::from_str::<Query>(r#"{"or": ["a"]}"#).is_err());
 }
 
+// owldex-test: search.conditions
 #[test]
 fn 条件のない検索はすべての単位を返す() {
     let index: Index = index(&fixture("basic"));

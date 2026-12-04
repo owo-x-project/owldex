@@ -1,0 +1,8 @@
+= D の設計
+:description: D の設計
+:toc: left
+
+xref:requirements.adoc#d.x[エックス] を満たす。
+
+.流れ
+image::design.flow.d2[]

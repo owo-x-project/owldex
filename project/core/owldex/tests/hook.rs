@@ -4,6 +4,12 @@ mod common;
 #[path = "../../plugin-host/tests/common/server.rs"]
 mod server;
 
+use std::{
+    io::Write,
+    path::Path,
+    process::{Command, Output, Stdio},
+};
+
 use common::{copy_fixture_outside_git as copy_fixture, owldex, stdout};
 use server::{Reply, Server};
 
@@ -62,4 +68,102 @@ fn 起動時のフックは_docs_がなければ何もしない() {
     assert_eq!(stdout(&out), "");
     assert_eq!(out.status.code(), Some(0));
     assert!(!dir.join(".owldex").exists());
+}
+
+/// `owldex hook post-edit` に、編集したファイルのパスを標準入力の JSON で渡す。
+fn post_edit(dir: &Path, file: &Path) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_owldex"))
+        .args(["hook", "post-edit"])
+        .current_dir(dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let input = serde_json::json!({
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Edit",
+        "tool_input": { "file_path": file },
+    });
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.to_string().as_bytes())
+        .unwrap();
+    child.wait_with_output().unwrap()
+}
+
+fn additional_context(out: &Output) -> String {
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(json["hookSpecificOutput"]["hookEventName"], "PostToolUse");
+    json["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+// owldex-test: check.after-edit
+// owldex-test: claude-code.check-after-edit
+#[test]
+fn 編集の直後のフックは_編集したファイルとそれを参照するファイルの問題を_check_と同じ形で返し_直さない()
+ {
+    let root = copy_fixture("move", "post-edit");
+    // A の一つめを消すと、B の参照が切れる。
+    let a = root.join("docs/specs/a/index.adoc");
+    let text = std::fs::read_to_string(&a)
+        .unwrap()
+        .replace("[[a.one]]", "[[a.uno]]");
+    std::fs::write(&a, &text).unwrap();
+
+    let out = post_edit(&root.join("docs"), &a);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        additional_context(&out),
+        "docs/specs/a/index.adoc:10:1: error[broken-reference]: 参照の先 `a/nothing.adoc` がない\n\
+         docs/specs/b/index.adoc:10:1: error[broken-anchor]: アンカー `a.one` が `docs/specs/a/index.adoc` にない"
+    );
+    assert_eq!(std::fs::read_to_string(&a).unwrap(), text);
+}
+
+// owldex-test: check.after-edit
+#[test]
+fn 編集の直後のフックは_問題がなければ何も返さない() {
+    let root = copy_fixture("move", "post-edit-clean");
+    let a = root.join("docs/specs/a/index.adoc");
+    let text = std::fs::read_to_string(&a)
+        .unwrap()
+        .replace("xref:nothing.adoc[ない文書] を指す。", "何も指さない。");
+    std::fs::write(&a, text).unwrap();
+    let out = post_edit(&root, &a);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(stdout(&out), "");
+    // `docs/` の外のファイルでも何も返さない。
+    let out = post_edit(&root, &root.join("README.md"));
+    assert_eq!(stdout(&out), "");
+    // 標準入力が JSON でなくても止めない。
+    let mut child = Command::new(env!("CARGO_BIN_EXE_owldex"))
+        .args(["hook", "post-edit"])
+        .current_dir(&root)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(b"not json").unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(stdout(&out), "");
+}
+
+// owldex-test: check.after-edit
+// owldex-test: plugins.plan.check
+#[test]
+fn 編集の直後のフックは_見る範囲にかかるプラグインの問題も返す() {
+    let root = copy_fixture("plugin-plan", "post-edit");
+    std::fs::copy(common::plan_wasm(), root.join("plan.wasm")).unwrap();
+    let out = post_edit(&root, &root.join("docs/plans/main/phase-01-later-a.md"));
+    assert_eq!(
+        additional_context(&out),
+        "docs/plans/main/phase-01-later-a.md:1:1: error[plan/file-name]: 種類 `later` は `auto`、`review`、`built` のどれかにする"
+    );
 }

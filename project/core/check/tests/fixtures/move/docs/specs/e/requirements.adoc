@@ -1,0 +1,6 @@
+= E の要件
+:description: E の要件
+:toc: left
+
+[[e.y]]ワイ::
+xref:../d/design.adoc[D の設計] を見る。

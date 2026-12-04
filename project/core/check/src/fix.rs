@@ -40,9 +40,9 @@ pub struct FixOutcome {
 
 /// 1 回の直しで書き換える文書の中身。`docs/specs/` からのパスで持つ。
 #[derive(Default)]
-struct Edits {
-    files: BTreeMap<String, Vec<String>>,
-    fixed: Vec<Finding>,
+pub(crate) struct Edits {
+    pub(crate) files: BTreeMap<String, Vec<String>>,
+    pub(crate) fixed: Vec<Finding>,
     /// 新しく作るファイルのうち、改行を CRLF にするもの。
     crlf: BTreeSet<String>,
 }
@@ -123,22 +123,38 @@ pub fn fix(root: &Path, code: &CodeRefs, registry: &Registry) -> Result<FixOutco
     Ok(FixOutcome { fixed, remaining })
 }
 
-/// 行の中の `col` の桁から始まる参照（`xref:<対象>[` か `<<<対象>,` / `<<<対象>>>`）の対象を、
-/// 書かれたものが `old` と合うときだけ `new` に置き換える。
-fn replace_target(line: &mut String, col: usize, old: &str, new: &str) -> bool {
+/// 行の中の `col` の桁から始まる参照（`xref:<対象>[`、`<<<対象>,`、`<<<対象>>>`、`include::<対象>[`、
+/// `image::<対象>[`、`image:<対象>[`）の対象を、書かれたものが `old` と合うときだけ `new` に置き換える。
+/// その桁で合わなければ、同じ行の中で `old` を対象に持つ最初の参照を置き換える。
+pub(crate) fn replace_target(line: &mut String, col: usize, old: &str, new: &str) -> bool {
     let start = line
         .char_indices()
         .nth(col.saturating_sub(1))
         .map_or(line.len(), |(i, _)| i);
+    if replace_at(line, start, old, new) {
+        return true;
+    }
+    let starts: Vec<usize> = line
+        .char_indices()
+        .map(|(i, _)| i)
+        .filter(|&i| i != start)
+        .collect();
+    starts.into_iter().any(|i| replace_at(line, i, old, new))
+}
+
+fn replace_at(line: &mut String, start: usize, old: &str, new: &str) -> bool {
     let rest = &line[start..];
-    let (from, len) = if let Some(after) = rest.strip_prefix("xref:") {
-        match after.find('[') {
-            Some(n) => (start + 5, n),
-            None => return false,
-        }
-    } else if let Some(after) = rest.strip_prefix("<<") {
+    let (from, len) = if let Some(after) = rest.strip_prefix("<<") {
         match after.find([',', '>']) {
             Some(n) => (start + 2, n),
+            None => return false,
+        }
+    } else if let Some(prefix) = ["xref:", "include::", "image::", "image:"]
+        .into_iter()
+        .find(|p| rest.starts_with(p))
+    {
+        match rest[prefix.len()..].find('[') {
+            Some(n) => (start + prefix.len(), n),
             None => return false,
         }
     } else {
@@ -377,156 +393,159 @@ fn toc(ws: &Workspace) -> Edits {
 fn index_link_lists(ws: &Workspace) -> Edits {
     let mut edits = Edits::default();
     for node in &ws.nodes {
-        let Some(plan) = index_links(ws, node) else {
-            continue;
-        };
-        let Some(doc) = ws.document(&plan.index_path) else {
-            continue;
-        };
-        let original: Vec<String> = doc.source.lines().map(str::to_string).collect();
-        // 元の行の番号のまま、消す行と、元の行の前に入れる行を集め、最後に 1 度で組み直す。
-        let mut removed: BTreeSet<usize> = BTreeSet::new();
-        let mut inserted: BTreeMap<usize, Vec<String>> = BTreeMap::new();
-        let mut fixed: Vec<(&str, Pos, String)> = vec![];
-        for section in &plan.sections {
-            let required = section.expected.iter().any(|e| e.required);
-            if section.heading_line.is_none() && !required {
-                continue;
-            }
-            let at_heading = Pos::new(section.heading_line.unwrap_or(1), 1);
-            let mut section_fixed = vec![];
-            // 残すリンクと足すリンクを、規約の順に並べる。同じ順位なら元の順を保つ。
-            let mut kept = vec![];
-            for item in &section.items {
-                if item.exists {
-                    kept.push((section.rank(item), original[item.line - 1].clone()));
-                } else {
-                    section_fixed.push((
-                        BROKEN_REFERENCE,
-                        format!(
-                            "「{}」の節から、なくなった先へのリンク `{}` を消した",
-                            section.title,
-                            original[item.line - 1].trim()
-                        ),
-                    ));
-                }
-            }
-            // 規約で並べる先のリンクだけを、それらが占めていた位置の中で並べ直す。
-            let mut ranked: Vec<(Option<usize>, String)> =
-                kept.iter().filter(|(r, _)| r.is_some()).cloned().collect();
-            ranked.sort_by_key(|(rank, _)| *rank);
-            let mut ranked = ranked.into_iter();
-            let sorted: Vec<(Option<usize>, String)> = kept
-                .iter()
-                .map(|item| match item.0 {
-                    Some(_) => ranked.next().unwrap_or_else(|| item.clone()),
-                    None => item.clone(),
-                })
-                .collect();
-            if sorted != kept {
-                section_fixed.push((
-                    INDEX_LINK_ORDER,
-                    format!("「{}」の節のリンクを規約の順に並べ直した", section.title),
-                ));
-            }
-            let mut desired = sorted;
-            for (rank, e) in section.expected.iter().enumerate() {
-                let linked = section
-                    .items
-                    .iter()
-                    .any(|i| i.target.as_deref() == Some(&e.path));
-                if e.required && !linked {
-                    // 順位が後ろのリンクの前に入れる。なければ末尾に足す。
-                    let at = desired
-                        .iter()
-                        .position(|(k, _)| k.is_some_and(|k| k > rank))
-                        .unwrap_or(desired.len());
-                    desired.insert(at, (Some(rank), format!("* xref:{}[{}]", e.rel, e.title)));
-                    section_fixed.push((
-                        MISSING_INDEX_LINK,
-                        format!("「{}」の節に `{}` へのリンクを足した", section.title, e.rel),
-                    ));
-                }
-            }
-            let desired: Vec<String> = desired.into_iter().map(|(_, l)| l).collect();
-            if section_fixed.is_empty() {
-                continue;
-            }
-            fixed.extend(
-                section_fixed
-                    .into_iter()
-                    .map(|(rule, message)| (rule, at_heading, message)),
-            );
-            match section.heading_line {
-                Some(h) => match section.items.first() {
-                    Some(first) => {
-                        removed.extend(section.items.iter().map(|i| i.line - 1));
-                        inserted.entry(first.line - 1).or_default().extend(desired);
-                    }
-                    None => {
-                        // 見出しの直後に入れる。後ろに本文が続くなら空行で分ける。
-                        let mut block = vec![String::new()];
-                        block.extend(desired);
-                        if original.get(h).is_some_and(|l| !l.trim().is_empty()) {
-                            block.push(String::new());
-                        }
-                        inserted.entry(h).or_default().extend(block);
-                    }
-                },
-                None => {
-                    let before = (section.title == "文書")
-                        .then(|| plan.sections.iter().find(|s| s.title == "ノード"))
-                        .flatten()
-                        .and_then(|s| s.start_line);
-                    let mut block = vec![];
-                    let at = match before {
-                        Some(line) => line - 1,
-                        None => {
-                            block.push(String::new());
-                            original.len()
-                        }
-                    };
-                    block.push(format!("== {}", section.title));
-                    block.push(String::new());
-                    block.extend(desired);
-                    if before.is_some() {
-                        block.push(String::new());
-                    }
-                    inserted.entry(at).or_default().extend(block);
-                }
-            }
-        }
-        if fixed.is_empty() {
-            continue;
-        }
-        let mut lines = vec![];
-        for i in 0..=original.len() {
-            if let Some(block) = inserted.remove(&i) {
-                if i == original.len() {
-                    trim_trailing_blank(&mut lines);
-                }
-                lines.extend(block);
-            }
-            if i < original.len() && !removed.contains(&i) {
-                // 消した行の跡で空行が続くなら、1 行にまとめる。
-                let after_removed = i > 0 && removed.contains(&(i - 1));
-                let blank = original[i].trim().is_empty();
-                if after_removed
-                    && blank
-                    && lines.last().is_some_and(|l: &String| l.trim().is_empty())
-                {
-                    continue;
-                }
-                lines.push(original[i].clone());
-            }
-        }
-        trim_trailing_blank(&mut lines);
-        edits.files.insert(doc.path.clone(), lines);
-        for (rule, pos, message) in fixed {
-            edits.record(&doc.path, pos, rule, message);
-        }
+        node_index_links(ws, node, &mut edits);
     }
     edits
+}
+
+/// 1 つのノードの `index.adoc` の「文書」と「ノード」のリンクを直す。
+pub(crate) fn node_index_links(ws: &Workspace, node: &owldex_model::Node, edits: &mut Edits) {
+    let Some(plan) = index_links(ws, node) else {
+        return;
+    };
+    let Some(doc) = ws.document(&plan.index_path) else {
+        return;
+    };
+    let original: Vec<String> = doc.source.lines().map(str::to_string).collect();
+    // 元の行の番号のまま、消す行と、元の行の前に入れる行を集め、最後に 1 度で組み直す。
+    let mut removed: BTreeSet<usize> = BTreeSet::new();
+    let mut inserted: BTreeMap<usize, Vec<String>> = BTreeMap::new();
+    let mut fixed: Vec<(&str, Pos, String)> = vec![];
+    for section in &plan.sections {
+        let required = section.expected.iter().any(|e| e.required);
+        if section.heading_line.is_none() && !required {
+            continue;
+        }
+        let at_heading = Pos::new(section.heading_line.unwrap_or(1), 1);
+        let mut section_fixed = vec![];
+        // 残すリンクと足すリンクを、規約の順に並べる。同じ順位なら元の順を保つ。
+        let mut kept = vec![];
+        for item in &section.items {
+            if item.exists {
+                kept.push((section.rank(item), original[item.line - 1].clone()));
+            } else {
+                section_fixed.push((
+                    BROKEN_REFERENCE,
+                    format!(
+                        "「{}」の節から、なくなった先へのリンク `{}` を消した",
+                        section.title,
+                        original[item.line - 1].trim()
+                    ),
+                ));
+            }
+        }
+        // 規約で並べる先のリンクだけを、それらが占めていた位置の中で並べ直す。
+        let mut ranked: Vec<(Option<usize>, String)> =
+            kept.iter().filter(|(r, _)| r.is_some()).cloned().collect();
+        ranked.sort_by_key(|(rank, _)| *rank);
+        let mut ranked = ranked.into_iter();
+        let sorted: Vec<(Option<usize>, String)> = kept
+            .iter()
+            .map(|item| match item.0 {
+                Some(_) => ranked.next().unwrap_or_else(|| item.clone()),
+                None => item.clone(),
+            })
+            .collect();
+        if sorted != kept {
+            section_fixed.push((
+                INDEX_LINK_ORDER,
+                format!("「{}」の節のリンクを規約の順に並べ直した", section.title),
+            ));
+        }
+        let mut desired = sorted;
+        for (rank, e) in section.expected.iter().enumerate() {
+            let linked = section
+                .items
+                .iter()
+                .any(|i| i.target.as_deref() == Some(&e.path));
+            if e.required && !linked {
+                // 順位が後ろのリンクの前に入れる。なければ末尾に足す。
+                let at = desired
+                    .iter()
+                    .position(|(k, _)| k.is_some_and(|k| k > rank))
+                    .unwrap_or(desired.len());
+                desired.insert(at, (Some(rank), format!("* xref:{}[{}]", e.rel, e.title)));
+                section_fixed.push((
+                    MISSING_INDEX_LINK,
+                    format!("「{}」の節に `{}` へのリンクを足した", section.title, e.rel),
+                ));
+            }
+        }
+        let desired: Vec<String> = desired.into_iter().map(|(_, l)| l).collect();
+        if section_fixed.is_empty() {
+            continue;
+        }
+        fixed.extend(
+            section_fixed
+                .into_iter()
+                .map(|(rule, message)| (rule, at_heading, message)),
+        );
+        match section.heading_line {
+            Some(h) => match section.items.first() {
+                Some(first) => {
+                    removed.extend(section.items.iter().map(|i| i.line - 1));
+                    inserted.entry(first.line - 1).or_default().extend(desired);
+                }
+                None => {
+                    // 見出しの直後に入れる。後ろに本文が続くなら空行で分ける。
+                    let mut block = vec![String::new()];
+                    block.extend(desired);
+                    if original.get(h).is_some_and(|l| !l.trim().is_empty()) {
+                        block.push(String::new());
+                    }
+                    inserted.entry(h).or_default().extend(block);
+                }
+            },
+            None => {
+                let before = (section.title == "文書")
+                    .then(|| plan.sections.iter().find(|s| s.title == "ノード"))
+                    .flatten()
+                    .and_then(|s| s.start_line);
+                let mut block = vec![];
+                let at = match before {
+                    Some(line) => line - 1,
+                    None => {
+                        block.push(String::new());
+                        original.len()
+                    }
+                };
+                block.push(format!("== {}", section.title));
+                block.push(String::new());
+                block.extend(desired);
+                if before.is_some() {
+                    block.push(String::new());
+                }
+                inserted.entry(at).or_default().extend(block);
+            }
+        }
+    }
+    if fixed.is_empty() {
+        return;
+    }
+    let mut lines = vec![];
+    for i in 0..=original.len() {
+        if let Some(block) = inserted.remove(&i) {
+            if i == original.len() {
+                trim_trailing_blank(&mut lines);
+            }
+            lines.extend(block);
+        }
+        if i < original.len() && !removed.contains(&i) {
+            // 消した行の跡で空行が続くなら、1 行にまとめる。
+            let after_removed = i > 0 && removed.contains(&(i - 1));
+            let blank = original[i].trim().is_empty();
+            if after_removed && blank && lines.last().is_some_and(|l: &String| l.trim().is_empty())
+            {
+                continue;
+            }
+            lines.push(original[i].clone());
+        }
+    }
+    trim_trailing_blank(&mut lines);
+    edits.files.insert(doc.path.clone(), lines);
+    for (rule, pos, message) in fixed {
+        edits.record(&doc.path, pos, rule, message);
+    }
 }
 
 fn trim_blank(lines: &mut Vec<String>) {

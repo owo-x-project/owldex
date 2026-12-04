@@ -1,0 +1,10 @@
+= B
+:description: B
+:toc: left
+
+B のノード。
+
+== 要件
+
+[[b.two]]二つめ::
+xref:../a/index.adoc#a.one[A の一つめ] と xref:../a/c/index.adoc#a.c.deep[C の深い] を指す。

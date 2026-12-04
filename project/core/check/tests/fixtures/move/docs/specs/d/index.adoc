@@ -1,0 +1,10 @@
+= D
+:description: D
+:toc: left
+
+D のノード。
+
+== 文書
+
+* xref:requirements.adoc[D の要件]
+* xref:design.adoc[D の設計]

@@ -1,0 +1,10 @@
+= A
+:description: A
+:toc: left
+
+A のノード。
+
+== 要件
+
+[[a.one]]一つめ::
+xref:nothing.adoc[ない文書] を指す。

@@ -2,6 +2,8 @@
 
 mod fix;
 mod ids;
+mod mv;
+mod related;
 use owldex_model::paths;
 mod placement;
 mod refs;
@@ -13,6 +15,8 @@ use owldex_model::{Pos, Workspace, code_refs::CodeRefs};
 use serde::Serialize;
 
 pub use fix::{FixOutcome, fix};
+pub use mv::{MoveError, MoveOutcome, move_path};
+pub use related::related;
 
 /// 正本の 4 種類のファイル。並べる順でもある。
 pub const SPEC_FILES: [&str; 4] = [

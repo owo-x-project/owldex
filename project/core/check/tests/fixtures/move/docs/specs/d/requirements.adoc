@@ -1,0 +1,6 @@
+= D の要件
+:description: D の要件
+:toc: left
+
+[[d.x]]エックス::
+xref:design.adoc[D の設計] で満たす。

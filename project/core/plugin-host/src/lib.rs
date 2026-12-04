@@ -210,6 +210,19 @@ impl PluginHost {
         ws: Arc<Workspace>,
         code: Arc<CodeRefs>,
     ) -> Result<Vec<PluginFinding>, Error> {
+        self.check_changed(root, ws, code, None)
+    }
+
+    /// `check` と同じだが、`changed`（worktree の直下からのパス）を渡したときは、
+    /// 見る範囲にそのどれかがかかるプラグインだけを呼び、かかったファイルだけを変わったものとして渡す。
+    /// プラグインが返す問題は絞らない。
+    pub fn check_changed(
+        &self,
+        root: &Path,
+        ws: Arc<Workspace>,
+        code: Arc<CodeRefs>,
+        changed: Option<&[String]>,
+    ) -> Result<Vec<PluginFinding>, Error> {
         if !self.manifests().any(|m| m.implements("check")) {
             return Ok(vec![]);
         }
@@ -227,8 +240,11 @@ impl PluginHost {
             if !plugin.manifest.implements("check") {
                 continue;
             }
-            let changed = ctx.in_scope(&plugin.manifest);
-            if changed.is_empty() {
+            let mut changed_files = ctx.in_scope(&plugin.manifest);
+            if let Some(only) = changed {
+                changed_files.retain(|f| only.contains(f));
+            }
+            if changed_files.is_empty() {
                 continue;
             }
             let mut store = Store::new(&self.engine, host::State::new(ctx.clone()));
@@ -245,7 +261,7 @@ impl PluginHost {
                 .load(&mut store, &instance)
                 .map_err(|e| Error::plugin(name, e))?;
             let result = guest
-                .call_check(&mut store, &changed)
+                .call_check(&mut store, &changed_files)
                 .map_err(|e| Error::plugin(name, format!("検査が止まった: {e}")))?;
             let findings =
                 result.map_err(|m| Error::plugin(name, format!("検査を続けられない: {m}")))?;

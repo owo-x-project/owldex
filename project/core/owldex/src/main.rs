@@ -1,7 +1,7 @@
 //! owldex の実行ファイル。
 
 use std::{
-    io::Write,
+    io::{Read, Write},
     path::{Path, PathBuf},
     process::ExitCode,
     sync::Arc,
@@ -32,6 +32,13 @@ enum Command {
         #[arg(long)]
         fix: bool,
     },
+    /// ノードや文書を参照ごと移す
+    Mv {
+        /// 移す元のノードか文書
+        from: PathBuf,
+        /// 移す先
+        to: PathBuf,
+    },
     /// Claude Code のフックから呼ぶ
     #[command(hide = true)]
     Hook {
@@ -44,6 +51,8 @@ enum Command {
 enum Hook {
     /// 起動時に、宣言されたプラグインの取得とコンパイルを済ませる
     SessionStart,
+    /// AI が編集した直後に、編集されたファイルにかかる問題を返す
+    PostEdit,
 }
 
 #[derive(Serialize)]
@@ -81,18 +90,7 @@ fn run() -> Result<ExitCode> {
             findings.extend(
                 host.check(&root, Arc::new(ws), code)?
                     .into_iter()
-                    .map(|f| Finding {
-                        path: f.path,
-                        line: f.line,
-                        column: f.column,
-                        severity: if f.error {
-                            Severity::Error
-                        } else {
-                            Severity::Suggestion
-                        },
-                        rule: f.rule,
-                        message: f.message,
-                    }),
+                    .map(plugin_finding),
             );
             findings.sort();
             findings.dedup();
@@ -118,16 +116,158 @@ fn run() -> Result<ExitCode> {
                 ExitCode::SUCCESS
             })
         }
-        Command::Hook {
-            hook: Hook::SessionStart,
-        } => {
+        Command::Mv { from, to } => {
+            let cwd = std::env::current_dir().context("今のディレクトリが分からない")?;
+            let root = find_root(&cwd)?;
+            let from = from_root(&root, &cwd, &from)?;
+            let to = from_root(&root, &cwd, &to)?;
+            let code = CodeRefs::scan(&root)?;
+            let outcome = owldex_check::move_path(&root, &code, &from, &to)?;
+            let findings = findings_for(&root, &outcome.changed())?;
+            let mut out = std::io::stdout().lock();
+            writeln!(out, "moved: {} -> {}", outcome.from, outcome.to)?;
+            for path in &outcome.rewritten {
+                writeln!(out, "rewritten: {path}")?;
+            }
+            for f in &findings {
+                writeln!(out, "{}", line(f))?;
+            }
+            let failed = findings.iter().any(|f| f.severity == Severity::Error);
+            Ok(if failed {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            })
+        }
+        Command::Hook { hook } => {
             // フックはセッションを止めない。
-            if let Err(e) = session_start() {
+            let result = match hook {
+                Hook::SessionStart => session_start(),
+                Hook::PostEdit => post_edit(),
+            };
+            if let Err(e) = result {
                 eprintln!("owldex: {e:#}");
             }
             Ok(ExitCode::SUCCESS)
         }
     }
+}
+
+/// `changed`（リポジトリの直下からのパス）のファイルと、それを参照するファイルの本体の問題に、
+/// 見る範囲に `changed` がかかるプラグインの問題を絞らずに加える。
+fn findings_for(root: &Path, changed: &[String]) -> Result<Vec<Finding>> {
+    let host = PluginHost::load(root)?;
+    let registry = registry(&host);
+    let code = Arc::new(CodeRefs::scan(root)?);
+    let ws = Workspace::load(root)?;
+    let all = owldex_check::check(&ws, &code, &registry);
+    let mut findings = owldex_check::related(&ws, &code, &all, changed);
+    findings.extend(
+        host.check_changed(root, Arc::new(ws), code, Some(changed))?
+            .into_iter()
+            .map(plugin_finding),
+    );
+    findings.sort();
+    findings.dedup();
+    Ok(findings)
+}
+
+fn plugin_finding(f: owldex_plugin_host::PluginFinding) -> Finding {
+    Finding {
+        path: f.path,
+        line: f.line,
+        column: f.column,
+        severity: if f.error {
+            Severity::Error
+        } else {
+            Severity::Suggestion
+        },
+        rule: f.rule,
+        message: f.message,
+    }
+}
+
+/// 編集されたファイルが worktree の `docs/` の配下なら検査し、問題を `additionalContext` で返す。
+/// 問題がなければ何も出さない。直さない。
+fn post_edit() -> Result<()> {
+    let mut input = String::new();
+    std::io::stdin().read_to_string(&mut input)?;
+    let Ok(json) = serde_json::from_str::<serde_json::Value>(&input) else {
+        return Ok(());
+    };
+    let Some(file) = json["tool_input"]["file_path"].as_str() else {
+        return Ok(());
+    };
+    let cwd = std::env::current_dir().context("今のディレクトリが分からない")?;
+    let file = lexical(&cwd.join(file));
+    // シンボリックリンクをたどった形にそろえる。編集されたファイルの親はある。
+    let (Some(dir), Some(name)) = (file.parent(), file.file_name()) else {
+        return Ok(());
+    };
+    let Ok(dir) = dir.canonicalize() else {
+        return Ok(());
+    };
+    let file = dir.join(name);
+    let Ok(root) = find_root(&dir) else {
+        return Ok(());
+    };
+    let Ok(rel) = file.strip_prefix(root.join("docs")) else {
+        return Ok(());
+    };
+    let rel = format!("docs/{}", slash(rel));
+    let findings = findings_for(&root, &[rel])?;
+    if findings.is_empty() {
+        return Ok(());
+    }
+    let context: Vec<String> = findings.iter().map(line).collect();
+    let mut out = std::io::stdout().lock();
+    serde_json::to_writer(
+        &mut out,
+        &serde_json::json!({
+            "hookSpecificOutput": {
+                "hookEventName": "PostToolUse",
+                "additionalContext": context.join("\n"),
+            }
+        }),
+    )?;
+    writeln!(out)?;
+    Ok(())
+}
+
+/// 人が打ったパスを、リポジトリの直下からのパスにする。
+fn from_root(root: &Path, cwd: &Path, path: &Path) -> Result<String> {
+    let full = lexical(&cwd.join(path));
+    let root = lexical(root);
+    match full.strip_prefix(&root) {
+        Ok(rel) => Ok(slash(rel)),
+        Err(_) => bail!(
+            "`docs/specs/` の中のノードか文書しか移せない: {}",
+            path.display()
+        ),
+    }
+}
+
+/// `.` と `..` を、ファイルを見ずに取り除く。
+fn lexical(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in path.components() {
+        match c {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// 区切りを `/` にしたパス。
+fn slash(path: &Path) -> String {
+    path.components()
+        .map(|c| c.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 /// 宣言されたプラグインの取得とコンパイルを済ませる。失敗してもセッションは止めず、

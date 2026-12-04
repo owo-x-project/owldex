@@ -1,0 +1,14 @@
+= A
+:description: A
+:toc: left
+
+A のノード。
+
+== 要件
+
+[[a.one]]一つめ::
+同じ文書の <<a.one>> と、xref:../b/index.adoc#b.two[B の二つめ] を指す。
+
+== ノード
+
+* xref:c/index.adoc[C]

@@ -43,7 +43,7 @@ git で管理するもののうち、リポジトリの直下に置くのは次�
 |本体。Cargo のワークスペースで、GitHub Releases から配る実行ファイルを作る
 
 |`claude-code/`
-|Claude Code プラグイン（起動スクリプトのある `bin/`、フック、skill など）。marketplace から配る
+|Claude Code プラグイン（起動スクリプトのある `bin/`、フック、MCP サーバーの宣言など）。marketplace から配る
 
 |`plugins/`
 |公式プラグイン。`wit/` にプラグインのインターフェース `owldex:plugin` を置き、本体と公式プラグインがこれを共有する。プラグインごとに `plugins/<名前>/` を置き、GitHub Releases から wasm を配る

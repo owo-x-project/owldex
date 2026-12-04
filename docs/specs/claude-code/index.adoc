@@ -2,7 +2,7 @@
 :description: Claude Code プラグインとして AI の作業に owldex を組み込む方法
 :toc: left
 
-フック、MCP サーバー、人が打つコマンド、skill によって、Claude Code での作業に owldex を組み込む。
+フック、MCP サーバー、人が打つコマンドによって、Claude Code での作業に owldex を組み込む。
 実行ファイルをどう取得し、どこに置くかは含まない（xref:../distribution/index.adoc[配布] にある）。
 
 == 文書

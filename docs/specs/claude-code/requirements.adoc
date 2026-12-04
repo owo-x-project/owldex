@@ -11,6 +11,7 @@ Claude Code が起動したら、実行ファイルを取得し、MCP サーバ�
 
 [[claude-code.check-after-edit]]編集の直後に検査を返す::
 AI が `docs/` の配下を編集したら、その直後に検査し、見つけた問題を AI に返す。直すのは AI が行う。
+問題を返すときは、問題を出した本体かプラグインの書き方をどこで読めるかを添える。
 関連する要件: xref:../check/index.adoc#check.after-edit[AI が編集した直後に検査する]。
 
 == MCP サーバー
@@ -29,9 +30,14 @@ AI はメモリ上の文書モデルを使って問い合わせられる。
 MCP のツールが書くのは、書き出しのツールが書き出し先に書くときと、移すツールがノードや文書を移し、正本とコードの中の参照を書き換えるときだけとする。
 正本と `docs/` の配下のファイルの中身は、AI が Edit と Write で書く。
 
-[[claude-code.mcp-instructions]]有効なプラグインに応じた指示を渡す::
-MCP サーバーは、そのリポジトリで有効なプラグインの AI 向けの指示をまとめて、サーバーの指示文として渡す。
-関連する要件: xref:../plugin-host/requirements.adoc#plugin-host.ai-instructions[AI 向けの指示を足せる]。
+[[claude-code.mcp-instructions]]有効なプラグインに応じた案内を渡す::
+MCP サーバーは、本体とそのリポジトリで有効なプラグインの要約と、何をするときにどの書き方を読むかを、サーバーの指示文として渡す。
+書き方の中身は、MCP のリソースとして渡す。
+関連する要件: xref:../plugin-host/requirements.adoc#plugin-host.ai-instructions[AI 向けの案内を足せる]。
+
+[[claude-code.restart-on-plugin-change]]有効なプラグインの変更は起動し直して反映する::
+AI に見せるツールの一覧、指示文、リソースの一覧は、MCP サーバーがつないだときに有効なプラグインで決まり、つないでいる間は変わらない。
+有効なプラグインを変えたら、Claude Code を起動し直す。
 
 == 人が打つコマンド
 
@@ -39,10 +45,10 @@ MCP サーバーは、そのリポジトリで有効なプラグインの AI 向
 人が直接使う機能だけをコマンドとして用意し、人は Claude Code の中で `! owldex <コマンド>` と打って使う。
 owldex は人の `PATH` を書き換えない。
 
-== skill
+== AI への案内
 
 [[claude-code.writing-rules]]正本の書き方を AI に教える::
-skill は、xref:../conventions/index.adoc[正本の規約] と、今の事実だけを自然な日本語で書く決まりを AI に示す。
+MCP サーバーは、xref:../conventions/index.adoc[正本の規約] の文書をそのままリソースとして渡し、正本を書くときに読むよう指示文で示す。
 
 [[claude-code.no-ids-in-conversation]]会話では人向けでない識別子を使わない::
 AI がユーザーに伝えるときは、要件の ID、取捨選択の記録の ID、作業計画のフェーズの番号などの人向けでない識別子を使わない。
@@ -54,4 +60,4 @@ AI がユーザーに伝えるときは、要件の ID、取捨選択の記録�
 * ユーザーが自分から識別子を挙げたときと、Edit やツールの引数として道具に渡すときは、使ってよい
 --
 +
-このルールは skill の必須のルールとする。
+このルールは、リソースに回さず、本体の要約に直接書く。

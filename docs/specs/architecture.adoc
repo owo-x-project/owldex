@@ -29,7 +29,7 @@ owldex は、Rust で作る 1 つの実行ファイルと、それを Claude Cod
 |wasm プラグインを読み込み、検査、表示、書き出しなどを拡張させる。xref:plugin-host/requirements.adoc[プラグインホストの要件] を参照。
 
 |Claude Code プラグイン
-|起動スクリプト、フック、MCP サーバー、skill からなり、Claude Code の作業に owldex を組み込む。xref:claude-code/requirements.adoc[Claude Code との統合の要件] を参照。
+|起動スクリプト、フック、MCP サーバーからなり、Claude Code の作業に owldex を組み込む。xref:claude-code/requirements.adoc[Claude Code との統合の要件] を参照。
 |===
 
 == 技術の選定

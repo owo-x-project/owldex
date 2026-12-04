@@ -38,10 +38,13 @@
 |パス |働き
 
 |`/events`
-|SSE。開いている間を MCP サーバーか UI の接続とする。ファイルが変わったこと（`changed`）、MCP のツールの一覧が変わったこと（`tools`）、worktree が加わったか消えたこと（`worktrees`）を知らせる
+|SSE。開いている間を MCP サーバーか UI の接続とする。ファイルが変わったこと（`changed`）と、worktree が加わったか消えたこと（`worktrees`）を知らせる
 
 |`/api/tools`
-|MCP のツールの一覧と、サーバーの指示文を返す
+|MCP のツールの一覧、サーバーの指示文、リソースの一覧を返す
+
+|`/api/resource`
+|MCP のリソースの中身を返す
 
 |`/api/call`
 |MCP のツールを呼ぶ
@@ -88,7 +91,7 @@ git が無視するディレクトリ（ビルドの出力や依存のパッケ�
 |ファイル |扱い
 
 |`docs/owldex.toml`
-|プラグインを読み直し、MCP のツールの一覧を作り直す（xref:../claude-code/design.adoc[Claude Code との統合の設計] を参照）
+|プラグインを読み直す。つないでいる MCP サーバーのツールの一覧、指示文、リソースの一覧は変えない（xref:../claude-code/design.adoc[Claude Code との統合の設計] を参照）
 
 |`docs/` の配下のほかのファイル
 |文書モデルの中でそのファイルを読み直すか消し、検査し直す（xref:../check/index.adoc#check.speed[すぐに結果を返す] を参照）

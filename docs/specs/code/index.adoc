@@ -63,7 +63,7 @@ git で管理するもののうち、リポジトリの直下に置くのは次�
 
 |`model/`
 |`owldex-model`
-|文書モデル
+|文書モデルと、コードからの参照
 
 |`check/`
 |`owldex-check`

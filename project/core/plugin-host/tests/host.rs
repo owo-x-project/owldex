@@ -178,10 +178,7 @@ fn テストのコードのコメントを一覧で渡し_それがあるファ�
 
 /// このリポジトリの worktree の直下。
 fn this_repo() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../..")
-        .canonicalize()
-        .unwrap()
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
 }
 
 // owldex-test: conventions.code-reference

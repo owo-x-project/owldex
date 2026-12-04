@@ -169,9 +169,22 @@ fn in_docs(path: &str) -> bool {
 /// 1 つのファイルを読んで調べる。読めないファイル、バイナリのファイル、
 /// UTF-8 として読めないファイルは、コメントがないものとする。
 pub fn scan_file(root: &Path, path: &str) -> Vec<CodeRef> {
-    let Ok(bytes) = std::fs::read(root.join(path)) else {
+    use std::io::Read;
+    let Ok(file) = std::fs::File::open(root.join(path)) else {
         return vec![];
     };
+    // バイナリのファイルを全部読まないよう、先頭を読んで NUL がないときだけ残りを読む。
+    let mut bytes = vec![];
+    let mut file = file;
+    if (&mut file)
+        .take(BINARY_PROBE as u64)
+        .read_to_end(&mut bytes)
+        .is_err()
+        || bytes.contains(&0)
+        || file.read_to_end(&mut bytes).is_err()
+    {
+        return vec![];
+    }
     scan_bytes(path, &bytes)
 }
 

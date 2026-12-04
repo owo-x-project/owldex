@@ -74,7 +74,7 @@ git が無視するディレクトリ（ビルドの出力や依存のパッケ�
 |worktree の直下とメインの worktree の場所
 |`git rev-parse --path-format=absolute --show-toplevel --git-common-dir`
 
-|プラグインが読めるファイルと、見張るディレクトリ（git が無視していないファイル）
+|プラグインが読めるファイル、見張るディレクトリ、コードからの参照を拾うファイル（git が無視していないファイル）
 |`git ls-files --cached --others --exclude-standard`
 
 |新しくできたファイルやディレクトリを扱うか

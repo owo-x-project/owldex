@@ -85,6 +85,7 @@ git で管理するもののうち、リポジトリの直下に置くのは次�
 Rust で作るプラグインは、それぞれが独立した Cargo のプロジェクトとし、`wasm32-wasip2` 向けにビルドしてコンポーネントにする。
 バインディングは、`base` を `include` した自分の world から wit-bindgen の `generate!` で作り、依存する `owldex:plugin` の分も作るよう `generate_all` を指定する。
 Go で作るプラグインは、componentize-go でバインディングとコンポーネントを作る。
+Rust で作るプラグインが JSON を読むときは、本体と同じ `serde_json` を使う。
 
 [[code.build-output]]ビルドの結果は git で管理しない::
 `target/` などのビルドの結果は、それを作るプロジェクトの中に出し、`.gitignore` に入れる。

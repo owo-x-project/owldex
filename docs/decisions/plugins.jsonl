@@ -18,3 +18,6 @@
 {"id": "pdf-cjk-full-font", "about": "architecture.adoc", "rejected": "Noto Sans CJK の全体を PDF のプラグインに同梱する", "reason": "ウェイトが 1 つしかなく、日本語の見出しが太字にならない"}
 {"id": "plan-unknown-headings", "about": "plugins/plan/index.adoc#plugins.plan.check", "rejected": "決まった 5 つの見出しのほかの ## の節を、すべて持ち越しを溜める節とする", "reason": "フェーズに要る補足の節まで誤りになる"}
 {"id": "plan-ls-with-check", "about": "plugins/plan/index.adoc#plugins.plan.derived-status", "rejected": "plan プラグインを作るときに plan_ls のコマンドもあわせて作る", "reason": "呼び出す MCP サーバーがまだなく、確かめられない"}
+{"id": "reference-check-cli-test", "about": "plugins/decisions/index.adoc#plugins.decisions.check", "rejected": "本体の実行ファイルを起動するテストに、作業計画と取捨選択の記録のプラグインで壊れた参照を指摘するテストを足す", "reason": "プラグインの単体テストと、写した docs/ を壊して確かめた手作業で足りる"}
+{"id": "decisions-handwritten-json", "about": "code/index.adoc#code.plugin-projects", "rejected": "取捨選択の記録のプラグインで、about の値だけを自前で読み出す", "reason": "エスケープなどの JSON の細部を自前で扱うことになる。本体と同じ serde_json で足りる"}
+{"id": "reference-check-requirement-ids-only", "about": "plugins/plan/index.adoc#plugins.plan.check", "rejected": "リンクと about の # の後ろの ID を、要件の ID だけで確かめる", "reason": "節などに付けた ID を指す正しい参照まで誤りになる"}

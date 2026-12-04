@@ -121,9 +121,11 @@ fn run() -> Result<ExitCode> {
             let root = find_root(&cwd)?;
             let from = from_root(&root, &cwd, &from)?;
             let to = from_root(&root, &cwd, &to)?;
+            // プラグインを読めないときに移したあとで止まらないよう、移す前に読む。
+            let host = PluginHost::load(&root)?;
             let code = CodeRefs::scan(&root)?;
             let outcome = owldex_check::move_path(&root, &code, &from, &to)?;
-            let findings = findings_for(&root, &outcome.changed())?;
+            let findings = findings_for(&root, &host, &outcome.changed())?;
             let mut out = std::io::stdout().lock();
             writeln!(out, "moved: {} -> {}", outcome.from, outcome.to)?;
             for path in &outcome.rewritten {
@@ -155,9 +157,8 @@ fn run() -> Result<ExitCode> {
 
 /// `changed`（リポジトリの直下からのパス）のファイルと、それを参照するファイルの本体の問題に、
 /// 見る範囲に `changed` がかかるプラグインの問題を絞らずに加える。
-fn findings_for(root: &Path, changed: &[String]) -> Result<Vec<Finding>> {
-    let host = PluginHost::load(root)?;
-    let registry = registry(&host);
+fn findings_for(root: &Path, host: &PluginHost, changed: &[String]) -> Result<Vec<Finding>> {
+    let registry = registry(host);
     let code = Arc::new(CodeRefs::scan(root)?);
     let ws = Workspace::load(root)?;
     let all = owldex_check::check(&ws, &code, &registry);
@@ -204,18 +205,20 @@ fn post_edit() -> Result<()> {
     let (Some(dir), Some(name)) = (file.parent(), file.file_name()) else {
         return Ok(());
     };
-    let Ok(dir) = dir.canonicalize() else {
+    let (Ok(dir), Ok(cwd)) = (dir.canonicalize(), cwd.canonicalize()) else {
         return Ok(());
     };
     let file = dir.join(name);
-    let Ok(root) = find_root(&dir) else {
+    // worktree は今のディレクトリから探す。編集されたファイルがその `docs/` の配下になければ何もしない。
+    let Ok(root) = find_root(&cwd) else {
         return Ok(());
     };
     let Ok(rel) = file.strip_prefix(root.join("docs")) else {
         return Ok(());
     };
     let rel = format!("docs/{}", slash(rel));
-    let findings = findings_for(&root, &[rel])?;
+    let host = PluginHost::load(&root)?;
+    let findings = findings_for(&root, &host, &[rel])?;
     if findings.is_empty() {
         return Ok(());
     }

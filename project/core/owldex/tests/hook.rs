@@ -138,8 +138,13 @@ fn 編集の直後のフックは_問題がなければ何も返さない() {
     let out = post_edit(&root, &a);
     assert_eq!(out.status.code(), Some(0));
     assert_eq!(stdout(&out), "");
-    // `docs/` の外のファイルでも何も返さない。
+    // `docs/` の外のファイルでも、その中に入れ子になった `docs/specs/` のファイルでも何も返さない。
     let out = post_edit(&root, &root.join("README.md"));
+    assert_eq!(stdout(&out), "");
+    let nested = root.join("tests/fixtures/broken/docs/specs");
+    std::fs::create_dir_all(&nested).unwrap();
+    std::fs::write(nested.join("index.adoc"), "xref:nothing.adoc[]\n").unwrap();
+    let out = post_edit(&root, &nested.join("index.adoc"));
     assert_eq!(stdout(&out), "");
     // 標準入力が JSON でなくても止めない。
     let mut child = Command::new(env!("CARGO_BIN_EXE_owldex"))

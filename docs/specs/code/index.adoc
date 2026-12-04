@@ -67,7 +67,7 @@ git で管理するもののうち、リポジトリの直下に置くのは次�
 
 |`check/`
 |`owldex-check`
-|検査
+|検査と、ノードと文書を参照ごと移す処理
 
 |`search/`
 |`owldex-search`

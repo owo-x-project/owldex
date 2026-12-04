@@ -1,0 +1,16 @@
+= 設計のないノード
+:description: 説明
+:toc: left
+
+設計のないノード。
+
+== 要件
+
+[[b.tested]]テストがある::
+本文。
+
+[[b.untested]]テストがない::
+本文。
+
+[[b.unimplemented]]実装がない::
+本文。

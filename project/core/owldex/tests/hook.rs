@@ -195,7 +195,8 @@ fn 常駐プロセスが動いていれば_編集の直後の検査を常駐プ�
     let out = post_edit(&root, &a);
     assert_eq!(out.status.code(), Some(0));
     let expected = "docs/specs/b/index.adoc:10:1: error[broken-anchor]: アンカー `a.one` が `docs/specs/a/index.adoc` にない\n\
-         src/main.rs:1:17: error[broken-code-reference]: `owldex-impl:` が指す要件 `a.one` がない";
+         src/main.rs:1:17: error[broken-code-reference]: `owldex-impl:` が指す要件 `a.one` がない\n\
+         tests/main.rs:1:17: error[broken-code-reference]: `owldex-test:` が指す要件 `a.one` がない";
     assert_eq!(
         additional_context(&out),
         format!("{expected}\n\n- 正本を書く・直すとき: owldex://guide/conventions を読む")

@@ -39,6 +39,9 @@
 インターフェースの名前は、WIT の予約語の `export` を避けて、書き出しを `exporter` とする。
 WIT の本文は `project/plugins/wit/plugin.wit` に置く。
 
+1 つのコンポーネントが、対応するすべての OS の本体で同じように動く。
+これで xref:requirements.adoc#plugin-host.portable[一度ビルドすれば全 OS で動くこと] を満たす。
+
 プラグインは `manifest` と、使う機能のインターフェースだけを実装する。
 パッケージは、`host` を受け取り `manifest` を出す world の `base` だけを用意する。
 プラグインは自分の world で `base` を `include` し、使う機能のインターフェースを `export` に足す。
@@ -172,6 +175,7 @@ worktree の外を指すパスと、git が無視するファイルは `out-of-s
 プラグインを読み込めないときと、`check` が誤りを返したときは、検査を続けられないものとして終了コードを 2 にする。
 
 有効なプラグインの `manifest` の付随ファイルの形と文書の属性は、本体の検査に渡し、配置と構文の検査で受け付ける。
+これで xref:requirements.adoc#plugin-host.attached-files[付随ファイルの形を登録できること] と xref:requirements.adoc#plugin-host.attributes[文書の属性を宣言できること] を満たす。
 
 `check` には変わったファイルの一覧を渡し、プラグインは範囲の中の結果を全部返す。
 本体は、前回の結果をそのプラグインの分だけ差し替える。
@@ -206,6 +210,7 @@ owldex のない所では、`image::` の代わりの文が出る。
 |===
 
 標準の部品は、表（`table`）、拡大と移動のできる図（`diagram`）、タブ（`tabs`）とし、名前とデータの形を本体が決めて、WIT と同じ版の番号で管理する。
+これで xref:../ui/requirements.adoc#ui.plugin-tiers[プラグインが 3 つの段階で表示を拡張できること] を満たす。
 
 独自の部品の JS と CSS は wasm の中に入れ、`manifest` の `assets` で返させる。
 本体はそれを `/plugins/<プラグインの名前>/` の下で配る。
@@ -229,22 +234,26 @@ HTML では、その段落の出力を、マクロを登録したプラグイン
 プラグインはファイルを書かない。
 プラグインの検査で見つけた問題は、AI か人が直す。
 判断のいらない問題を自動で直すのは、本体の `owldex check --fix` と、AI が編集した直後の検査だけとする。
+これで xref:requirements.adoc#plugin-host.no-writes[プラグインはファイルを書き換えないこと] を満たす。
 
 == 書き出し
 
 書き出しは、人が打つ `owldex export <プラグインの名前> [<形式>] [--out <ディレクトリ>]`、MCP の `export` のツール、UI のどれからも同じものを呼ぶ。
 プラグインは書き出す中身を返し、本体が書き出し先に書く。
 書き出し先を指定しなければ `.owldex/out/<プラグインの名前>/` に書く。
+これで xref:requirements.adoc#plugin-host.export-destination[書き出し先を選べること] を満たす。
 
 == コマンドと AI 向けの案内
 
 `command` で定義した 1 つのコマンドを、MCP のツール（`plan_ls`）として出す。人が打つコマンドには出さない。
 コマンドはファイルを書かない。
+これで xref:requirements.adoc#plugin-host.subcommands[コマンドを足せること] を満たす。
 
 `manifest` の AI 向けの案内は、要約と、書き方の並びからなる。書き方は、何をするときに読むか、名前、中身を持つ。
 本体は、有効なプラグインの要約と、何をするときにどの書き方を読むかを MCP サーバーの指示文にまとめ、書き方の中身を MCP のリソースとして出す（xref:../claude-code/design.adoc[Claude Code との統合の設計] の「指示文とリソース」を参照）。
 書き方の名前は、小文字の英字と数字をハイフンでつないだ形にし、プラグインの中で重ねない。
 要約が空のとき、書き方の名前が形に合わないか重なるとき、指示文に載せる見出し、要約、インデクスが合わせて 300 文字を超えるときは、そのプラグインの読み込みで誤りにする。
+これで xref:requirements.adoc#plugin-host.ai-instructions[AI 向けの案内を足せること] を満たす。
 
 == 宣言
 
@@ -279,6 +288,9 @@ path = "tools/local-lint.wasm"
 プラグインの名前は、小文字の英字と数字をハイフンでつないだ形とし、`manifest` が返す名前と同じにする。違えば読み込みの誤りにする。
 
 プラグインどうしで、ブロックのマクロの名前、`docs/` の直下のディレクトリ、付随ファイルの形がぶつかったら、読み込みの誤りにする。
+`docs/` の直下のディレクトリは、`manifest` で 1 つまで申告する。
+
+この宣言で xref:requirements.adoc#plugin-host.declaration[使うプラグインを docs/owldex.toml で宣言すること]、xref:requirements.adoc#plugin-host.custom[自作のプラグインを使えること]、xref:requirements.adoc#plugin-host.docs-directory[docs/ の直下にディレクトリを 1 つ持てること] を満たす。
 
 == 取得
 
@@ -301,6 +313,8 @@ path = "tools/local-lint.wasm"
 取得をやり直さない。
 誤りの文面には、プラグインの名前、URL、原因を入れる。
 取得した中身はメモリに読み切ってから置き場に書くので、途中まで取ったファイルは残らない。
+
+これで xref:requirements.adoc#plugin-host.official-fetch[公式のプラグインを宣言から自動で取得すること] を満たす。
 
 == WIT の版
 
@@ -330,4 +344,6 @@ WIT のパッケージは `owldex:plugin@<版>` とし、semver に従う。
 記録した取得元が宣言と違うときと、パスの宣言の先の wasm が置いたものと違うときと、owldex の版が変わったときは、コンパイルし直す。キャッシュを wasmtime が読めないときも、コンパイルし直す。
 ファイルは別の名前に書いてから置き換え、途中で止まっても壊れたファイルを残さない。
 置き換えるときは `<名前>.manifest.json` を先に消して最後に書き、古い記録が新しい wasm と組にならないようにする。
+
+これで xref:requirements.adoc#plugin-host.storage[wasm の実体をメインの worktree に 1 組だけ置くこと] を満たす。
 

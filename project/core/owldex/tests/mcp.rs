@@ -25,7 +25,7 @@ fn search_と_refs_がメモリの上の索引から結果を返す() {
     let out = mcp.text("refs", json!({ "target": "a.one" }));
     assert_eq!(
         out,
-        "docs/specs/b/index.adoc:10:1: spec\nsrc/main.rs:1:17: impl a.one"
+        "docs/specs/b/index.adoc:10:1: spec\nsrc/main.rs:1:17: impl a.one\ntests/main.rs:1:17: test a.one"
     );
 
     // 条件の誤りはツールの誤りとして返す。
@@ -47,7 +47,7 @@ fn mv_はノードを移して参照を書き換え_見張りを待たずに索�
     );
     assert_eq!(
         out,
-        "moved: docs/specs/a -> docs/specs/c\nrewritten: docs/specs/b/index.adoc\nrewritten: docs/specs/c/index.adoc\nrewritten: docs/specs/index.adoc\nrewritten: src/main.rs"
+        "moved: docs/specs/a -> docs/specs/c\nrewritten: docs/specs/b/index.adoc\nrewritten: docs/specs/c/index.adoc\nrewritten: docs/specs/index.adoc\nrewritten: src/main.rs\nrewritten: tests/main.rs"
     );
     assert!(main.join("docs/specs/c/index.adoc").is_file());
     assert_eq!(
@@ -57,7 +57,7 @@ fn mv_はノードを移して参照を書き換え_見張りを待たずに索�
     // 呼んだ直後から、移した先で探せる。
     assert_eq!(
         mcp.text("refs", json!({ "target": "c.one" })),
-        "docs/specs/b/index.adoc:10:1: spec\nsrc/main.rs:1:17: impl c.one"
+        "docs/specs/b/index.adoc:10:1: spec\nsrc/main.rs:1:17: impl c.one\ntests/main.rs:1:17: test c.one"
     );
     assert_eq!(
         mcp.text("refs", json!({ "target": "a.one" })),

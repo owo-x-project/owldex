@@ -1,0 +1,7 @@
+= 全体の作り
+:description: 説明
+:toc: left
+
+== 全体
+
+xref:a/requirements.adoc#a.by-architecture[全体の作りで満たす] を満たす。

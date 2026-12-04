@@ -2,3 +2,7 @@
 :description: 説明
 :toc: left
 
+
+== 支払いの作り
+
+xref:index.adoc#shop.pay[払える] を満たす。

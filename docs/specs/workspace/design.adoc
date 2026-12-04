@@ -68,6 +68,8 @@
 
 worktree の名前は、その worktree の `.git` のファイルが指す `<git の共通ディレクトリ>/worktrees/<名前>` の名前とする。
 worktree ごとに、文書モデル、コードからの参照、検索の索引、検査の結果を持つ。
+加わった worktree のファイルも、次の「ファイルの見張り」のとおりに見張る。
+これで xref:requirements.adoc#workspace.all-worktrees[すべての worktree を受け持つこと] を満たす。
 
 == ファイルの見張り
 
@@ -139,3 +141,6 @@ git が無視するディレクトリ（ビルドの出力や依存のパッケ�
 |push していない変更
 |`git rev-list @{u}..HEAD` と `git diff @{u}...HEAD -- docs/`
 |===
+
+リポジトリを書き換える git のコマンドは使わない。
+これで xref:requirements.adoc#workspace.git-read-only[git を読み取りだけに使うこと] を満たす。

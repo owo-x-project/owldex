@@ -54,6 +54,7 @@ fn ノードを移すと_下のものと_要件の_id_と_参照と_コードの
             "fn f() {}\r\n",
             "// owldex-test: a.c.deep\r\n",
             "/* owldex-impl: a.one */\r\n",
+            "// owldex-test: a.one\r\n",
             "// owldex-test: b.two\r\n",
         ),
     );
@@ -157,6 +158,7 @@ xref:a/index.adoc#b.a.one[A の一つめ] と xref:a/c/index.adoc#b.a.c.deep[C �
             "fn f() {}\r\n",
             "// owldex-test: b.a.c.deep\r\n",
             "/* owldex-impl: b.a.one */\r\n",
+            "// owldex-test: b.a.one\r\n",
             "// owldex-test: b.two\r\n",
         )
     );
@@ -195,7 +197,7 @@ fn 文書だけをほかのノードに移すと_参照のパスと両方の親�
 :description: D の設計
 :toc: left
 
-xref:../d/requirements.adoc#d.x[エックス] を満たす。
+xref:../d/requirements.adoc#d.x[エックス] と xref:../e/requirements.adoc#e.y[ワイ] を満たす。
 
 .流れ
 image::../d/design.flow.d2[]

@@ -4,4 +4,4 @@
 
 == 支払いの作り
 
-xref:index.adoc#shop.refund[返金できる] を満たす。
+xref:index.adoc#shop.pay[払える] と xref:index.adoc#shop.refund[返金できる] を満たす。

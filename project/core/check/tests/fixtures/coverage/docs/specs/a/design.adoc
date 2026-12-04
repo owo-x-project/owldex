@@ -1,0 +1,13 @@
+= A の設計
+:description: 説明
+:toc: left
+
+== 作り
+
+xref:requirements.adoc#a.designed[設計で満たす] を満たす。
+
+== 要件のとおりに作るもの
+
+次の要件は、要件に書いたとおりに作り、設計で足すことはない。
+
+* xref:requirements.adoc#a.as-written[要件のとおりに作る]

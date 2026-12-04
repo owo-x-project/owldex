@@ -8,6 +8,10 @@
 正本の本文の HTML は asciidoc-html5 が作り、その外側（画面の枠、目次、要件の見出しなど）は `maud` で作る。
 これで xref:requirements.adoc#ui.server-rendered[HTML をサーバー側で作ること] を満たす。
 
+UI の CSS と JS は、手で書いたファイルと同梱したライブラリを、そのまま実行ファイルに埋め込んで配る。
+部品は素の JavaScript の Web Components で書き、npm とビルドの工程を持たない。
+これで xref:requirements.adoc#ui.no-build-step[UI の部品をビルド工程なしで作ること] を満たす。
+
 === URL
 
 どの worktree を見ているかを URL に含め、ブラウザの戻る・進むとリンクの共有がそのまま使えるようにする。

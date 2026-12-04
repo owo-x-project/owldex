@@ -133,6 +133,12 @@ pub fn git_repo(scene: &str, name: &str) -> PathBuf {
             "// owldex-impl: a.one\nfn main() {}\n",
         )
         .unwrap();
+        std::fs::create_dir_all(root.join("tests")).unwrap();
+        std::fs::write(
+            root.join("tests/main.rs"),
+            "// owldex-test: a.one\n#[test]\nfn one() {}\n",
+        )
+        .unwrap();
     }
     git(&root, &["init", "-q", "-b", "main"]);
     git(&root, &["add", "-A"]);

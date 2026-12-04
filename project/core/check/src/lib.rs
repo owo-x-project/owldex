@@ -1,5 +1,6 @@
 //! 正本の形式と参照を確かめる検査。中身の正しさは確かめない。
 
+mod coverage;
 mod fix;
 mod ids;
 mod mv;
@@ -73,6 +74,13 @@ impl Finding {
             message,
         }
     }
+
+    pub(crate) fn suggestion(path: String, pos: Pos, rule: &str, message: String) -> Self {
+        Self {
+            severity: Severity::Suggestion,
+            ..Self::error(path, pos, rule, message)
+        }
+    }
 }
 
 /// 付随ファイルの形（`<名前>.<種類>.<拡張子>` の種類と拡張子）。
@@ -119,6 +127,7 @@ pub fn check(ws: &Workspace, code: &CodeRefs, registry: &Registry) -> Vec<Findin
         refs::check(ws, registry, &mut findings);
         refs::check_code(ws, code, &mut findings);
         ids::check(ws, &mut findings);
+        coverage::check(ws, code, &mut findings);
     }
     findings.sort();
     findings.dedup();

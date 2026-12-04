@@ -1,0 +1,14 @@
+= 例
+:description: 説明
+:toc: left
+
+反映の検査の例。
+
+== 文書
+
+* xref:architecture.adoc[全体の作り]
+
+== ノード
+
+* xref:a/index.adoc[設計のあるノード]
+* xref:b/index.adoc[設計のないノード]

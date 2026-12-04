@@ -1,0 +1,15 @@
+= A の要件
+:description: 説明
+:toc: left
+
+[[a.designed]]設計で満たす::
+本文。
+
+[[a.as-written]]要件のとおりに作る::
+本文。
+
+[[a.by-architecture]]全体の作りで満たす::
+本文。
+
+[[a.forgotten]]設計で扱い忘れた::
+本文。

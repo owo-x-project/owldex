@@ -95,6 +95,12 @@ MCP サーバーは、JSON-RPC と、常駐プロセスへの HTTP を、標準�
 ツールの説明には引数の細部を書き、いつ使うかは指示文に書く。
 Claude Code は、ツールの説明を、AI がそのツールを探したときに初めて読ませるからである。
 
+ツールは常駐プロセスのメモリ上の文書モデルで答える。
+これで xref:requirements.adoc#claude-code.mcp-server[AI が owldex を MCP サーバーとして使うこと] を満たす。
+
+ファイルを書くツールは `export` と `mv` だけとし、ほかのツールとプラグインのコマンドは読むだけとする。
+これで xref:requirements.adoc#claude-code.mcp-read-only[MCP のツールが書くものを限ること] を満たす。
+
 == 指示文とリソース
 
 サーバーの指示文には、本体と有効なプラグインの要約とインデクスを載せる。
@@ -204,3 +210,6 @@ Claude Code はサーバーの指示文を 4,096 文字で打ち切るので、�
 
 プラグインのコマンドは MCP のツールにだけ出し、人が打つコマンドにはしない。
 人はプラグインの表示を UI で見る。
+
+人が打つ `owldex` は、Claude Code が Bash の `PATH` に足すプラグインの `bin/` の起動スクリプトで動き、owldex は人の `PATH` を書き換えない。
+これで xref:requirements.adoc#claude-code.human-cli[人が Claude Code の中から owldex を打てること] を満たす。

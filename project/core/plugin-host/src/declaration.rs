@@ -6,11 +6,21 @@ use serde::{Deserialize, Serialize};
 
 use crate::Error;
 
-/// プラグインの取得元。置き場の記録には `{"version": ...}` のように宣言と同じ欄の名前で書く。
+/// 公式のプラグインの名前と、この本体と組になる版。リリースのときに更新する。
+pub const OFFICIAL_PLUGINS: [(&str, &str); 5] = [
+    ("decisions", "0.1.0"),
+    ("diagram", "0.1.0"),
+    ("estimate", "0.1.0"),
+    ("pdf", "0.1.0"),
+    ("plan", "0.1.0"),
+];
+
+/// プラグインの取得元。置き場の記録には `{"url": ...}` のように宣言と同じ欄の名前で書き、
+/// 公式のプラグインは組になる版を `{"version": ...}` で書く。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Source {
-    /// 公式のプラグインの版
+    /// 公式のプラグインの、本体と組になる版
     #[serde(rename = "version")]
     Official(String),
     Url(String),
@@ -64,19 +74,34 @@ fn parse(text: &str) -> Result<Vec<Declaration>, String> {
                     .ok_or_else(|| format!("`plugins.{name}.{field}` は文字列にする"))?
                     .to_string();
                 sources.push(match field.as_str() {
-                    "version" => Source::Official(value),
                     "url" => Source::Url(value),
                     "path" => Source::Path(value),
                     _ => {
                         return Err(format!(
-                            "`plugins.{name}.{field}` は知らない欄。書けるのは `version`、`url`、`path` のどれか 1 つ"
+                            "`plugins.{name}.{field}` は知らない欄。書けるのは `url` か `path` のどちらか 1 つ。公式のプラグインには何も書かない"
                         ));
                     }
                 });
             }
-            let [source] = <[Source; 1]>::try_from(sources).map_err(|_| {
-                format!("`plugins.{name}` には `version`、`url`、`path` のどれか 1 つを書く")
-            })?;
+            let source = match <[Source; 1]>::try_from(sources) {
+                Ok([source]) => source,
+                Err(sources) if sources.is_empty() => {
+                    let (_, version) = OFFICIAL_PLUGINS
+                        .iter()
+                        .find(|(official, _)| official == name)
+                        .ok_or_else(|| {
+                            format!(
+                                "`plugins.{name}` は公式のプラグインではない。自作のプラグインには `url` か `path` を書く"
+                            )
+                        })?;
+                    Source::Official((*version).to_string())
+                }
+                Err(_) => {
+                    return Err(format!(
+                        "`plugins.{name}` には `url` と `path` を両方は書けない"
+                    ));
+                }
+            };
             if let Source::Path(p) = &source
                 && !is_inside(p)
             {
@@ -132,10 +157,19 @@ fn is_inside(p: &str) -> bool {
 mod tests {
     use super::*;
 
+    fn official_version(name: &str) -> String {
+        OFFICIAL_PLUGINS
+            .iter()
+            .find(|(n, _)| *n == name)
+            .unwrap()
+            .1
+            .to_string()
+    }
+
     #[test]
     fn 三つの取得元を読む() {
         let decls = parse(
-            "[plugins.plan]\nversion = \"0.3.0\"\n[plugins.my-check]\nurl = \"https://example.com/a.wasm\"\n[plugins.local-lint]\npath = \"tools/local-lint.wasm\"\n",
+            "[plugins.plan]\n[plugins.my-check]\nurl = \"https://example.com/a.wasm\"\n[plugins.local-lint]\npath = \"tools/local-lint.wasm\"\n",
         )
         .unwrap();
         assert_eq!(
@@ -151,7 +185,7 @@ mod tests {
                 },
                 Declaration {
                     name: "plan".into(),
-                    source: Source::Official("0.3.0".into())
+                    source: Source::Official(official_version("plan"))
                 },
             ]
         );
@@ -161,7 +195,11 @@ mod tests {
     fn 誤った宣言を拒む() {
         assert!(parse("[plugins.a]\npath = \"../x.wasm\"\n").is_err());
         assert!(parse("[plugins.a]\npath = \"/x.wasm\"\n").is_err());
-        assert!(parse("[plugins.a]\npath = \"x.wasm\"\nversion = \"1\"\n").is_err());
+        assert!(
+            parse("[plugins.a]\npath = \"x.wasm\"\nurl = \"https://example.com/a.wasm\"\n")
+                .is_err()
+        );
+        assert!(parse("[plugins.plan]\nversion = \"0.1.0\"\n").is_err());
         assert!(parse("[plugins.a]\n").is_err());
         assert!(parse("[plugins.A]\npath = \"x.wasm\"\n").is_err());
         assert!(parse("[other]\n").is_err());

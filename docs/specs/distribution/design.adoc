@@ -177,25 +177,37 @@ Windows では、引数の配列を使う形で `.cmd` を起動できない。
 ビルドと GitHub Releases への載せ方は GitHub Actions が行い、版の番号とチェックサムの書き込みは手元の mise のタスクで行う。
 リリースは次の順に進める。
 
-. 中身の変わった公式のプラグインの版を上げ、`plugin-<名前>-v<版>` のタグを付ける。Actions が wasm をビルドし、そのタグのリリースに `<名前>.wasm` を載せる。
-. 本体が持つ公式のプラグインの組の版（xref:../plugin-host/design.adoc[プラグインホストの設計] の「公式のプラグインの組」）を更新し、本体の版を上げて `v<版>` のタグを付ける。Actions が「公開の場所」の表のターゲットをそれぞれの OS のランナーでビルドし、そのタグのリリースに載せる。
-. mise のタスクが、リリースに載せた実行ファイルのチェックサムを取り、版の番号と一緒に、起動スクリプト（`owldex` の `version=` と `sha256_<ターゲット>=`、`owldex.cmd` の `OWLDEX_VERSION` と `OWLDEX_SHA256`）、`plugin.json` の `version`、`.mcp.json` の `command` の版に書き込む。人が確かめ、main とは別のブランチにコミットする。
-. そのブランチで「リリースの確認」を通し、通ったら main に入れる。
+. 中身の変わった公式のプラグインの版を上げ、`plugin-<名前>-v<版>` のタグを付ける。版は、Rust で作るプラグインでは `Cargo.toml` の `version`、図のプラグインでは `manifest` が返す版の定数に書く。Actions がタグの版をソースの版と比べ、wasm をビルドし、そのタグのリリースに `<名前>.wasm` を載せる。このリリースは GitHub の最新のリリースにしない。
+. 本体が持つ公式のプラグインの組の版（xref:../plugin-host/design.adoc[プラグインホストの設計] の「公式のプラグインの組」）を更新し、本体の版（`core/Cargo.toml` の `workspace.package` の `version`）を上げて `v<版>` のタグを付ける。Actions がタグの版を本体の版と比べてからリリースを作り、「公開の場所」の表のターゲットをそれぞれの OS のランナーでビルドして、そのリリースに載せる。macOS の 2 つのターゲットは、Apple シリコンのランナーでビルドする。
+. `mise run release-write <版>` が、リリースに載せた実行ファイルを取得してチェックサムを取り、版の番号と一緒に、起動スクリプト（`owldex` の `version=` と `sha256_<ターゲット>=`、`owldex.cmd` の `OWLDEX_VERSION` と `OWLDEX_SHA256`）、`plugin.json` の `version`、`.mcp.json` の `command` の版に書き込む。人が確かめ、`release/v<版>` のブランチにコミットする。
+. そのブランチを push すると「リリースの確認」が動く。通ったら main に入れる。
 
 Claude Code は、`plugin.json` の `version` が変わったときだけプラグインの更新を届ける。
 書き込みは実行ファイルを載せて確かめた後に main に入るので、実行ファイルのない版や確かめていない版の起動スクリプトは届かない。
 確認に失敗したら、リリースとタグを消し、直してから付け直す。
 
-依存のライセンスの一覧は、ビルドのときに Actions が作り、本体と各プラグインのリリースに添える。
+依存のライセンスの一覧は、ビルドのときに Actions が `mise run licenses <core か公式のプラグインの名前> <ファイル>` で作り、本体のリリースには `owldex-licenses.txt`、公式のプラグインのリリースには `<名前>-licenses.txt` として添える。
+
+[cols="1,3"]
+|===
+|対象 |一覧に入れるもの
+
+|本体と、Rust で作る公式のプラグイン
+|`cargo-about` が集めた crate のライセンス。設定は `core/about.toml` と `core/about.hbs` に置き、どれも共有する。本体には UI に同梱した書体とスクリプト（`core/owldex/ui/vendor/`）の、PDF のプラグインには埋め込んだ書体の、ライセンスの文面を足す
+
+|図のプラグイン
+|`go-licenses` が wasm 向けの依存から集めた Go のモジュールのライセンスと、Go 自身のライセンス。`go-licenses` は `go.mod` の `tool` に版を固定して足す
+|===
 これで xref:requirements.adoc#distribution.license-notice[同梱したもののライセンスを示すこと] を満たす。
 
 == リリースの確認
 
-Actions が、Linux、macOS、Windows（Git Bash のあるときと、ないとき）のランナーで、次を確かめる。
+`release/v<版>` のブランチを push すると、Actions が、Linux（x86_64 と aarch64）、macOS（Intel と Apple シリコン）、Windows（Git Bash のあるときと、ないとき）のランナーで、次を確かめる。
+Claude Code は npm で入れ、ログインせずに使う。
 
-. `claude plugin validate --strict` で、Claude Code プラグインの宣言を確かめる。
+. リポジトリの直下で `claude plugin validate --strict` を動かし、marketplace と Claude Code プラグインの宣言を確かめる。
 . 書き込みのブランチを指した marketplace（`owo-x-project/owldex#<ブランチ>`）から、`claude plugin install` でプラグインを入れる。
-. 入った場所から、フックと MCP サーバーの宣言のコマンドを直接起動し、実行ファイルと公式のプラグインを GitHub Releases から取得できることと、MCP サーバーがツールの一覧を返すことを確かめる。
+. 入った場所から、起動時のフックと MCP サーバーの宣言のコマンドを、宣言の中の変数を置き換えて直接起動する。公式のプラグインをすべて宣言したリポジトリで、実行ファイルと公式のプラグインを GitHub Releases から取得できることと、MCP サーバーがツールの一覧を返すことを確かめる。Git Bash のない Windows では、`PATH` から Git を外した PowerShell で起動時のフックを起動する。
 
 Claude Code にモデルを呼ばせる確認はしない。
 Windows で Claude Code がフックのコマンドをどのシェルで解釈するかは、「フックからの起動」のとおりに作り、この確認では確かめない。

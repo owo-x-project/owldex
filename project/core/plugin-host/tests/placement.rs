@@ -422,3 +422,25 @@ fn ai_向けの案内の要約と書き方を読み_指示文の見出しとイ�
         "[probe] probe の要約\n- probe を試すときは、owldex://guide/probe/usage を読んでから進める\n- probe の記録を見るときは、docs/probe/ の記録を読んでから進める"
     );
 }
+
+// owldex-test: plugin-host.official-paired
+// owldex-test: plugin-host.official-fetch
+#[test]
+fn 公式のプラグインは版を書かずに宣言し_記録が本体の組の版と合えば通信しない() {
+    let root = plans_repo();
+    PluginHost::load(&root).unwrap();
+    let (_, version) = owldex_plugin_host::OFFICIAL_PLUGINS
+        .iter()
+        .find(|(name, _)| *name == "plan")
+        .unwrap();
+    let path = cache(&root, ".manifest.json");
+    let mut saved: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    saved["source"] = serde_json::json!({ "version": version });
+    std::fs::write(&path, serde_json::to_vec(&saved).unwrap()).unwrap();
+    std::fs::write(root.join("docs/owldex.toml"), "[plugins.plan]\n").unwrap();
+
+    // 取得していれば、まだリリースのない版の URL で誤りになる。
+    let host = PluginHost::load(&root).unwrap();
+    assert_eq!(host.manifests().next().unwrap().name, "plan");
+}

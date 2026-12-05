@@ -11,7 +11,7 @@ Claude Code プラグインは `project/claude-code/` に置き、リポジト�
 |ファイル |中身
 
 |`.claude-plugin/plugin.json`
-|プラグインの名前（`owldex`）と版。版はリリースのときに起動スクリプトと同じ番号を書き込む
+|プラグインの名前（`owldex`）、版、作者、ライセンス。版はリリースのときに起動スクリプトと同じ番号を書き込む
 
 |`bin/owldex`、`bin/owldex.cmd`
 |起動スクリプト（xref:../distribution/design.adoc[配布の設計] を参照）。Claude Code は `bin/` を Bash の `PATH` に足すので、人は `! owldex <コマンド>` と打てる

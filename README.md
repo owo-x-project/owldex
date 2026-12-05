@@ -1,0 +1,76 @@
+# owldex
+
+owldex は、リポジトリの正本（今の事実を書いた仕様）を `docs/specs/` に AsciiDoc で置き、検査、検索、専用の UI での閲覧と差分の確認をできるようにする Claude Code のプラグインです。
+AI は普段の作業と同じく grep と Edit で正本を読み書きし、owldex は書いた直後に規約と参照の誤りを知らせます。
+人は UI から正本を調べ、worktree ごとの違いを見比べられます。
+
+## 必要なもの
+
+Claude Code だけです。owldex の実行ファイルは、初めて使うときに自分の OS の分だけを GitHub Releases から取得します。
+
+| OS | CPU |
+|---|---|
+| Linux | x86_64、aarch64 |
+| macOS | Intel、Apple シリコン |
+| Windows | x64（Arm の Windows でも x64 のエミュレーションで動きます） |
+
+## 入れ方と更新
+
+Claude Code の中で、marketplace を足してからプラグインを入れます。
+
+```text
+/plugin marketplace add owo-x-project/owldex
+/plugin install owldex@owldex
+```
+
+公式のもの以外の marketplace は、既定では自動で更新されません。
+`/plugin` の Marketplaces のタブで owldex の marketplace を選んで自動更新を有効にするか、新しい版が出たときに次のコマンドで上げてください。
+
+```sh
+claude plugin marketplace update owldex
+claude plugin update owldex@owldex
+```
+
+## 始め方
+
+使うリポジトリに `docs/owldex.toml` を置き、使う公式のプラグインを宣言します。
+公式のプラグインは名前だけを書き、版は書きません。owldex の本体が自分と組になる版を取得します。
+
+```toml
+[plugins.plan]
+
+[plugins.decisions]
+
+[plugins.diagram]
+```
+
+正本は `docs/specs/` に置きます。
+`docs/` の直下には、owldex が扱うもの（`specs/`、`owldex.toml`、宣言したプラグインのディレクトリ）しか置けません。
+ほかのものは `docs/` の外に置いてください。
+
+## 公式のプラグイン
+
+| 名前 | できること |
+|---|---|
+| `plan` | AI に書かせる作業計画を `docs/plans/` で管理する |
+| `decisions` | 検討して採らなかった案を `docs/decisions/` に積み重ねる |
+| `estimate` | 要件ごとの工数を見積もり、見積もり表を書き出す |
+| `diagram` | D2 で描いた図を正本の中に表示する |
+| `pdf` | 正本を PDF に書き出す |
+
+見積もりのプラグインは、使わないなら宣言しないでください。宣言すると、すべての要件に内訳の提案が出ます。
+
+## UI の開き方
+
+Claude Code を使っている間は、ステータスラインに UI の URL が出ます。
+Claude Code の外からは、リポジトリの中で `owldex webui` を打つとブラウザーで開きます。
+
+## 版を上げたとき
+
+`/reload-plugins` を打つか Claude Code を起動し直すと、新しい版の owldex が使われます。
+古い版の常駐プロセスが動いていれば、新しい版のものに入れ替わります。
+
+## ライセンス
+
+`MIT OR Apache-2.0`（[MIT](LICENSE-MIT) と [Apache-2.0](LICENSE-APACHE) のどちらかを選べます）。
+実行ファイルと公式のプラグインに入れた依存のライセンスの一覧は、それぞれのリリースに添えています。

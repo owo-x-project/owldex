@@ -1,0 +1,98 @@
+name: リリースの確認
+
+on:
+  push:
+    branches: ["release/v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux（x86_64）, os: ubuntu-24.04 }
+          - { name: Linux（aarch64）, os: ubuntu-24.04-arm }
+          - { name: macOS（Intel）, os: macos-15-intel }
+          - { name: macOS（Apple シリコン）, os: macos-15 }
+          - { name: Windows（Git Bash あり）, os: windows-2025 }
+          - { name: Windows（Git Bash なし）, os: windows-2025, no_git_bash: true }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: 置き場を決める
+        run: |
+          {
+            echo "CLAUDE_CONFIG_DIR=$RUNNER_TEMP/claude"
+            echo "CLAUDE_PLUGIN_DATA=$RUNNER_TEMP/plugin-data"
+            echo "CLAUDE_PROJECT_DIR=$RUNNER_TEMP/repo"
+          } >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v7
+      - name: Claude Code を入れる
+        run: npm install -g @anthropic-ai/claude-code
+      - name: プラグインの宣言を確かめる
+        run: claude plugin validate --strict .
+      - name: 書き込みのブランチの marketplace からプラグインを入れる
+        run: |
+          claude plugin marketplace add "owo-x-project/owldex#${GITHUB_REF_NAME}"
+          claude plugin install owldex@owldex
+          version=$(jq -r .version project/claude-code/.claude-plugin/plugin.json)
+          root="$CLAUDE_CONFIG_DIR/plugins/cache/owldex/owldex/$version"
+          test -f "$root/.claude-plugin/plugin.json"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "CLAUDE_PLUGIN_ROOT=$root" >> "$GITHUB_ENV"
+      - name: 公式のプラグインをすべて宣言したリポジトリを作る
+        run: |
+          mkdir -p "$CLAUDE_PROJECT_DIR/docs"
+          git init -q "$CLAUDE_PROJECT_DIR"
+          printf '[plugins.%s]\n\n' plan decisions estimate diagram pdf > "$CLAUDE_PROJECT_DIR/docs/owldex.toml"
+
+      - name: 起動時のフックを sh か Git Bash で起動する
+        if: ${{ !matrix.no_git_bash }}
+        run: |
+          # Claude Code と同じく、宣言の中の変数を置き換える。
+          hook=$(jq -r '.hooks.SessionStart[0].hooks[0].command' "$CLAUDE_PLUGIN_ROOT/hooks/hooks.json")
+          # shellcheck disable=SC2016
+          hook="${hook//'${CLAUDE_PLUGIN_ROOT}'/$CLAUDE_PLUGIN_ROOT}"
+          (cd "$CLAUDE_PROJECT_DIR" && sh -c "$hook")
+      - name: 起動時のフックを Git のない PowerShell で起動する
+        if: ${{ matrix.no_git_bash }}
+        shell: pwsh
+        run: |
+          $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -notmatch '\\Git\\' }) -join ';'
+          if (Get-Command sh -ErrorAction SilentlyContinue) { throw "sh が見つかる" }
+          if (Get-Command curl.exe -ErrorAction SilentlyContinue | Where-Object { $_.Source -match '\\Git\\' }) { throw "Git の curl が見つかる" }
+          $hook = (Get-Content "$env:CLAUDE_PLUGIN_ROOT/hooks/hooks.json" -Raw | ConvertFrom-Json).hooks.SessionStart[0].hooks[0].command
+          $hook = $hook.Replace('${CLAUDE_PLUGIN_ROOT}', $env:CLAUDE_PLUGIN_ROOT)
+          Set-Location $env:CLAUDE_PROJECT_DIR
+          Invoke-Expression $hook
+
+      - name: 実行ファイルと公式のプラグインを取得できている
+        run: |
+          exe=owldex
+          [ "$RUNNER_OS" = Windows ] && exe=owldex.exe
+          ls -la "$CLAUDE_PLUGIN_DATA/$VERSION"
+          test -f "$CLAUDE_PLUGIN_DATA/$VERSION/$exe"
+          ls -la "$CLAUDE_PROJECT_DIR/.owldex/plugins"
+          for p in plan decisions estimate diagram pdf; do
+            test -f "$CLAUDE_PROJECT_DIR/.owldex/plugins/$p.wasm"
+          done
+      - name: MCP サーバーの宣言のコマンドがツールの一覧を返す
+        run: |
+          command=$(jq -r '.mcpServers.owldex.command' "$CLAUDE_PLUGIN_ROOT/.mcp.json")
+          # shellcheck disable=SC2016
+          command="${command//'${CLAUDE_PLUGIN_DATA}'/$CLAUDE_PLUGIN_DATA}"
+          mapfile -t args < <(jq -r '.mcpServers.owldex.args[]' "$CLAUDE_PLUGIN_ROOT/.mcp.json")
+          reply=$(cd "$CLAUDE_PROJECT_DIR" && printf '%s\n' \
+            '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"release-check","version":"0"}}}' \
+            '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+            '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
+            | "$command" "${args[@]}")
+          echo "$reply"
+          echo "$reply" | jq -e 'select(.id == 2) | .result.tools | map(.name) | index("check") != null'

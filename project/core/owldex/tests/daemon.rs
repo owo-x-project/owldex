@@ -226,3 +226,84 @@ fn worktree_の追加と削除に追従し_それぞれの正本を受け持つ(
     assert!(wait_until(10, || mcp.text("search", query.clone()) == "見つからない"));
     mcp.close();
 }
+
+fn daemon_json(main: &Path) -> serde_json::Value {
+    serde_json::from_slice(&std::fs::read(common::state_dir(main).join("daemon.json")).unwrap())
+        .unwrap()
+}
+
+// owldex-test: workspace.newest-version
+#[test]
+fn 古い版の常駐プロセスは新しい版の_mcp_がつなぐと入れ替わる() {
+    let main = git_repo("daemon", "newest-version");
+    let (mut old, _) = Mcp::start(&main);
+    let pid = daemon_pid(&main).unwrap();
+    assert_eq!(daemon_json(&main)["version"], env!("CARGO_PKG_VERSION"));
+
+    // 動いている常駐プロセスを古い版に見せる。
+    let mut info = daemon_json(&main);
+    info["version"] = json!("0.0.1");
+    std::fs::write(
+        common::state_dir(&main).join("daemon.json"),
+        serde_json::to_vec(&info).unwrap(),
+    )
+    .unwrap();
+
+    let (mut new, _) = Mcp::start(&main);
+    let swapped = daemon_pid(&main).unwrap();
+    assert_ne!(swapped, pid);
+    assert_eq!(daemon_json(&main)["version"], env!("CARGO_PKG_VERSION"));
+    assert!(!common::state_dir(&main).join("next-version").exists());
+    assert_eq!(new.text("check", json!({})), "問題はない");
+
+    // つないでいた MCP サーバーは、つなぎ直して入れ替わった常駐プロセスを使う。
+    assert!(wait_until(20, || old.call("check", json!({}))
+        == ("問題はない".to_string(), false)));
+    assert_eq!(daemon_pid(&main), Some(swapped));
+
+    old.close();
+    new.close();
+    assert!(wait_stopped(&main));
+}
+
+// owldex-test: workspace.newest-version
+#[test]
+fn 止めるよう頼まれた常駐プロセスは頼んだ版を残し_それより古い常駐プロセスは立たない() {
+    let main = git_repo("daemon", "next-version");
+    let (mcp, _) = Mcp::start(&main);
+    let port = daemon_json(&main)["port"].as_u64().unwrap();
+    let next = common::state_dir(&main).join("next-version");
+
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port as u16)).unwrap();
+    let body = r#"{"version":"99.0.0"}"#;
+    std::io::Write::write_all(
+        &mut stream,
+        format!(
+            "POST /api/shutdown HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+        .as_bytes(),
+    )
+    .unwrap();
+    let mut reply = String::new();
+    std::io::Read::read_to_string(&mut stream, &mut reply).unwrap();
+    assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
+    assert!(daemon_pid(&main).is_none());
+    assert_eq!(std::fs::read_to_string(&next).unwrap(), "99.0.0");
+    mcp.kill();
+    assert!(wait_stopped(&main));
+
+    // `next-version` より古い常駐プロセスは、`daemon.json` を書かずに終わる。
+    let out = common::owldex(&main, &["daemon", main.to_str().unwrap()]);
+    assert!(out.status.success());
+    assert!(daemon_pid(&main).is_none());
+    assert_eq!(std::fs::read_to_string(&next).unwrap(), "99.0.0");
+
+    // 新しい版の常駐プロセスが止まって `next-version` が古くなれば、版を下げても起動できる。
+    std::fs::write(&next, "0.0.1").unwrap();
+    let (mut mcp, _) = Mcp::start(&main);
+    assert_eq!(mcp.text("check", json!({})), "問題はない");
+    assert!(!next.exists());
+    mcp.close();
+    assert!(wait_stopped(&main));
+}

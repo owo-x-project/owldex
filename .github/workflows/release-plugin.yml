@@ -1,0 +1,47 @@
+name: 公式プラグインのリリース
+
+on:
+  push:
+    tags: ["plugin-*-v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - name: タグからプラグインの名前と版を読み、ソースの版と比べる
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          name="${tag#plugin-}"
+          name="${name%-v*}"
+          version="${tag##*-v}"
+          case "$name" in
+            diagram) source=$(sed -n 's/^const Version = "\(.*\)"$/\1/p' project/plugins/diagram/export_owldex_plugin_manifest/manifest.go) ;;
+            *) source=$(sed -n 's/^version = "\(.*\)"$/\1/p' "project/plugins/$name/Cargo.toml" | head -n 1) ;;
+          esac
+          if [ "$version" != "$source" ]; then
+            echo "タグの版 $version が、$name のソースの版 $source と違う" >&2
+            exit 1
+          fi
+          echo "NAME=$name" >> "$GITHUB_ENV"
+      - name: wasm をビルドする
+        run: |
+          mkdir -p dist
+          cd "project/plugins/$NAME"
+          if [ "$NAME" = diagram ]; then
+            go tool componentize-go -d wit -w diagram bindings
+            go tool componentize-go -d wit -w diagram build -o "$GITHUB_WORKSPACE/dist/diagram.wasm"
+          else
+            cargo build --release --target wasm32-wasip2
+            cp "target/wasm32-wasip2/release/owldex_plugin_$NAME.wasm" "$GITHUB_WORKSPACE/dist/$NAME.wasm"
+          fi
+      - name: 依存のライセンスの一覧を作る
+        run: mise run licenses "$NAME" "dist/$NAME-licenses.txt"
+      - name: リリースに載せる
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes "" --latest=false

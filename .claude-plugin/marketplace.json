@@ -3,6 +3,7 @@
   "owner": {
     "name": "owo-x-project"
   },
+  "description": "owldex の Claude Code プラグインを配る",
   "plugins": [
     {
       "name": "owldex",

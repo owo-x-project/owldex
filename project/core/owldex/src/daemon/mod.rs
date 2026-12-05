@@ -187,6 +187,10 @@ pub fn run(root: &Path) -> Result<()> {
     let Some(_lock) = lock else {
         return Ok(());
     };
+    // 新しい版に入れ替わる途中なら、古い版は立たない。
+    if !instance::may_start(&dir) {
+        return Ok(());
+    }
     // 異常終了した常駐プロセスが残した `daemon.json` を、つなぐ側が読まないよう先に消す。
     instance::remove_stale_info(&dir);
 
@@ -237,7 +241,14 @@ pub fn run(root: &Path) -> Result<()> {
             })
             .await
     });
-    instance::write_info(&dir, &instance::DaemonInfo { port, pid })?;
+    instance::write_info(
+        &dir,
+        &instance::DaemonInfo {
+            port,
+            pid,
+            version: instance::VERSION.to_string(),
+        },
+    )?;
 
     state.reload_plugins(&main);
     for w in worktrees {
@@ -257,6 +268,9 @@ pub fn run(root: &Path) -> Result<()> {
         loop {
             tokio::time::sleep(Duration::from_millis(200)).await;
             let mut c = daemon.conns();
+            if c.stopping {
+                break;
+            }
             if c.idle_since.is_some_and(|t| t.elapsed() >= IDLE) {
                 c.stopping = true;
                 break;
@@ -276,6 +290,7 @@ fn router(daemon: Arc<Daemon>) -> Router {
         .route("/api/tools", post(api_tools))
         .route("/api/call", post(api_call))
         .route("/api/check", post(api_check))
+        .route("/api/shutdown", post(api_shutdown))
         .fallback(get(crate::ui::handle))
         .with_state(daemon)
 }
@@ -379,6 +394,31 @@ fn with_worktree<T>(
 }
 
 /// MCP のツールの一覧、指示文、リソースの一覧と中身。
+#[derive(Deserialize)]
+struct ShutdownReq {
+    /// 止めるよう頼んだ owldex の版
+    version: String,
+}
+
+/// 新しい版の owldex に頼まれて止まる。新しい接続を受けず、頼んだ側の版を `next-version` に残し、
+/// `daemon.json` を消す。止まるのは待ち受けの見張りが行う。
+// owldex-impl: workspace.newest-version
+async fn api_shutdown(
+    AxState(daemon): AxState<Arc<Daemon>>,
+    Json(req): Json<ShutdownReq>,
+) -> Response {
+    let mut c = daemon.conns();
+    if !c.stopping {
+        c.stopping = true;
+        let dir = instance::state_dir(&daemon.common);
+        if let Err(e) = instance::write_next_version(&dir, &req.version) {
+            eprintln!("owldex: {e:#}");
+        }
+        instance::remove_info(&dir, std::process::id());
+    }
+    Json(serde_json::json!({})).into_response()
+}
+
 async fn api_tools(AxState(daemon): AxState<Arc<Daemon>>, Json(req): Json<RootReq>) -> ApiResult {
     blocking(daemon, move |d| {
         with_worktree(d, &req.root, |state, _| {

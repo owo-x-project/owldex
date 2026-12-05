@@ -22,7 +22,7 @@ use wasmtime::{
     component::{Component, HasSelf, Linker},
 };
 
-pub use declaration::{Declaration, PLUGIN_LIMIT, Source, read_declarations};
+pub use declaration::{Declaration, OFFICIAL_PLUGINS, PLUGIN_LIMIT, Source, read_declarations};
 pub use host::{Opened, Others};
 pub use manifest::{
     AttachedForm, CheckScope, Command, ExportFormat, Guide, INSTRUCTIONS_LIMIT, Instructions,

@@ -112,10 +112,11 @@ Rust は `profile = "minimal"` とし、`rustfmt` と `clippy` を加え、プ�
 `rust-toolchain.toml` は置かない。
 ビルド、テスト、リント、書式の整形はタスクにし、リポジトリの直下から `mise run <タスク>` で動かす。
 タスクは本体と公式プラグインの両方を受け持つ。公式プラグインの wasm のビルドは `build-plugins` とし、このリポジトリの検査（`check`）はその後に動かす。
+リリースに使う、依存のライセンスの一覧づくり（`licenses`）と、版の番号とチェックサムの書き込み（`release-write`）もタスクにする（xref:../distribution/design.adoc[配布の設計] の「リリース」を参照）。
 
 [[code.ci]]main に push するたびに CI を動かす::
 GitHub Actions で、Linux では書式とリントのタスクと、本体と公式プラグインのテストのタスクを動かす。
-macOS と Windows では本体のテストを動かす。公式プラグインは wasm で、どの OS でも同じものが動くので、Linux だけで確かめる。
+macOS と Windows では本体のテストを動かす。本体のテストは公式プラグインをビルドするので、mise で入れるのは Rust と Go だけとする。公式プラグインは wasm で、どの OS でも同じものが動くので、Linux だけで確かめる。
 
 [[code.try-official-plugins]]出す前の公式プラグインはパスで宣言して試す::
 このリポジトリの `docs/owldex.toml` は、公式プラグインを、手元でビルドした wasm へのパスで宣言する。

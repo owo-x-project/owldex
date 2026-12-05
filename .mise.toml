@@ -1,6 +1,7 @@
 [tools]
 rust = { version = "1.98.1", profile = "minimal", components = "rustfmt,clippy", targets = "wasm32-wasip2" }
 go = "1.27.4"
+"github:EmbarkStudios/cargo-about" = "0.9.3"
 
 [tasks.build]
 description = "本体をビルドする"
@@ -70,3 +71,96 @@ description = "このリポジトリの docs/ を検査する"
 depends = ["build-plugins"]
 dir = "project/core"
 run = "cargo run --release --quiet -- check"
+
+[tasks.release-write]
+description = "リリースに載せた本体の実行ファイルのチェックサムを取り、版の番号と一緒に Claude Code プラグインに書き込む"
+usage = 'arg "<version>" help="本体の版（例: 0.1.0）"'
+dir = "project/claude-code"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+v="${usage_version}"
+workspace=$(sed -n 's/^version = "\(.*\)"$/\1/p' ../core/Cargo.toml | head -n 1)
+if [ "$v" != "$workspace" ]; then
+  echo "本体の版は $workspace で、$v ではない" >&2
+  exit 1
+fi
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+base="https://github.com/owo-x-project/owldex/releases/download/v$v"
+for target in x86_64-unknown-linux-musl aarch64-unknown-linux-musl x86_64-apple-darwin aarch64-apple-darwin x86_64-pc-windows-msvc; do
+  file="owldex-$target"
+  [ "$target" = x86_64-pc-windows-msvc ] && file="$file.exe"
+  curl -fsSL -o "$tmp/$file" "$base/$file"
+  sum=$(sha256sum "$tmp/$file" | cut -d " " -f 1)
+  key="sha256_${target//-/_}"
+  sed -i "s/^$key=\".*\"$/$key=\"$sum\"/" bin/owldex
+  if [ "$target" = x86_64-pc-windows-msvc ]; then
+    # owldex.cmd の改行は CRLF なので、行末の CR を残す。
+    sed -i "s/^set \"OWLDEX_SHA256=[^\"]*\"/set \"OWLDEX_SHA256=$sum\"/" bin/owldex.cmd
+  fi
+done
+sed -i "s/^version=\".*\"$/version=\"$v\"/" bin/owldex
+sed -i "s/^set \"OWLDEX_VERSION=[^\"]*\"/set \"OWLDEX_VERSION=$v\"/" bin/owldex.cmd
+sed -i "s/^  \"version\": \".*\",$/  \"version\": \"$v\",/" .claude-plugin/plugin.json
+sed -i "s|\${CLAUDE_PLUGIN_DATA}/[^/]*/owldex|\${CLAUDE_PLUGIN_DATA}/$v/owldex|" .mcp.json
+git diff --stat -- .
+'''
+
+[tasks.licenses]
+description = "本体か公式プラグインに入れた依存のライセンスの一覧を作る"
+usage = '''
+arg "<part>" help="core か、公式プラグインの名前"
+arg "<out>" help="書き出すファイル"
+'''
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+part="${usage_part}"
+out=$(realpath -m "${usage_out}")
+about() {
+  (cd "$1" && cargo about generate -c "$OLDPWD/project/core/about.toml" "$OLDPWD/project/core/about.hbs" -o "$out")
+}
+# git で管理している同梱物のライセンスの文面を足す。
+append() {
+  for f in "$@"; do
+    printf '\n================================================================================\n%s\n\n' "${f#project/}" >> "$out"
+    cat "$f" >> "$out"
+  done
+}
+case "$part" in
+  core)
+    about project/core
+    append project/core/owldex/ui/vendor/*/LICENSE
+    ;;
+  plan | decisions | estimate)
+    about "project/plugins/$part"
+    ;;
+  pdf)
+    about project/plugins/pdf
+    append project/plugins/pdf/fonts/LICENSE-*
+    ;;
+  diagram)
+    cd project/plugins/diagram
+    go tool componentize-go -d wit -w diagram bindings > /dev/null
+    # go-licenses を wasm 向けにビルドしないよう、手元向けにビルドしてから wasm の依存を調べる。
+    bin=$(go tool -n go-licenses)
+    tmpl=$(mktemp)
+    trap 'rm -f "$tmpl"' EXIT
+    # mise がタスクを Tera のテンプレートとして読むので、Go のテンプレートを raw で囲む。
+    {% raw %}printf '{{range .}}{{.Name}} {{.Version}}\t{{.LicenseName}}\t{{.LicensePath}}\n{{end}}' > "$tmpl"{% endraw %}
+    : > "$out"
+    GOOS=wasip1 GOARCH=wasm "$bin" report . --ignore wit_component --template "$tmpl" 2> /dev/null |
+      while IFS=$'\t' read -r module license path; do
+        printf '\n================================================================================\n%s (%s)\n\n' "$module" "$license" >> "$out"
+        cat "$path" >> "$out"
+      done
+    printf '\n================================================================================\nGo %s\n\n' "$(go env GOVERSION)" >> "$out"
+    cat "$(go env GOROOT)/LICENSE" >> "$out"
+    ;;
+  *)
+    echo "$part は core でも公式プラグインの名前でもない" >&2
+    exit 1
+    ;;
+esac
+'''

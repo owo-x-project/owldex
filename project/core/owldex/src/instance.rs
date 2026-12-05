@@ -2,7 +2,8 @@
 //!
 //! 置き場は `<git の共通ディレクトリ>/owldex/`。錠（`daemon.lock`）は常駐プロセスが持ち続け、
 //! 持てるのは 1 プロセスだけとする。錠が持たれていれば常駐プロセスが動いている。
-//! `daemon.json` には待ち受けのポートとプロセス ID を書く。
+//! `daemon.json` には待ち受けのポート、プロセス ID、owldex の版を書く。
+//! `next-version` は、入れ替わる先の版。入れ替わりの間だけ置く。
 
 use std::{
     fs::{File, OpenOptions},
@@ -20,6 +21,18 @@ use serde::{Deserialize, Serialize};
 pub struct DaemonInfo {
     pub port: u16,
     pub pid: u32,
+    /// 版を書かない古い常駐プロセスは、どの版よりも古いものとして扱う
+    #[serde(default)]
+    pub version: String,
+}
+
+/// この owldex の版。
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// 版 `a` が `b` より古いか。番号の大小だけで比べる。
+pub fn older(a: &str, b: &str) -> bool {
+    let parse = |v: &str| -> Vec<u64> { v.split('.').map(|n| n.parse().unwrap_or(0)).collect() };
+    parse(a) < parse(b)
 }
 
 /// `<git の共通ディレクトリ>/owldex/`。
@@ -85,6 +98,29 @@ pub fn remove_stale_info(dir: &Path) {
     let _ = std::fs::remove_file(info_path(dir));
 }
 
+fn next_version_path(dir: &Path) -> PathBuf {
+    dir.join("next-version")
+}
+
+/// 止めるよう頼まれた常駐プロセスが、入れ替わる先の版を残す。
+pub fn write_next_version(dir: &Path, version: &str) -> Result<()> {
+    let path = next_version_path(dir);
+    std::fs::write(&path, version).with_context(|| format!("{} を書けない", path.display()))
+}
+
+/// 錠を取った常駐プロセスが、動き始めてよいかを決める。`next-version` より古ければ `false`。
+/// 動き始めるなら `next-version` を消す。
+pub fn may_start(dir: &Path) -> bool {
+    let path = next_version_path(dir);
+    if let Ok(next) = std::fs::read_to_string(&path)
+        && older(VERSION, next.trim())
+    {
+        return false;
+    }
+    let _ = std::fs::remove_file(&path);
+    true
+}
+
 fn read_info(dir: &Path) -> Option<DaemonInfo> {
     let text = std::fs::read(info_path(dir)).ok()?;
     serde_json::from_slice(&text).ok()
@@ -100,10 +136,12 @@ pub fn running(common: &Path) -> Option<DaemonInfo> {
 }
 
 /// 常駐プロセスが動いていなければ起動し、つなげるようになるまで待つ。
+/// 動いている常駐プロセスがこの owldex より古い版なら、止めるよう頼み、止まってから起動し直す。
 /// `root` は常駐プロセスに渡す worktree の直下。
+// owldex-impl: workspace.newest-version
 pub fn ensure_running(root: &Path, common: &Path) -> Result<DaemonInfo> {
     let dir = state_dir(common);
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let deadline = Instant::now() + Duration::from_secs(30);
     let mut last_spawn: Option<Instant> = None;
     loop {
         if locked(&dir)? {
@@ -114,7 +152,17 @@ pub fn ensure_running(root: &Path, common: &Path) -> Result<DaemonInfo> {
                 )
                 .is_ok()
             {
-                return Ok(info);
+                if !older(&info.version, VERSION) {
+                    return Ok(info);
+                }
+                // 頼まれた常駐プロセスは `daemon.json` を消してから止まるので、頼むのは一度で済む。
+                // 頼めなければ、次の回でまた頼む。
+                let _ = crate::http::post_json(
+                    info.port,
+                    "/api/shutdown",
+                    &serde_json::json!({ "version": VERSION }),
+                    Some(Duration::from_secs(5)),
+                );
             }
         } else if last_spawn.is_none_or(|t| t.elapsed() > Duration::from_secs(3)) {
             // 錠が取れる、つまり動いていない。起動した常駐プロセスが錠を取る。
@@ -162,3 +210,17 @@ fn detach(cmd: &mut Command) {
 
 #[cfg(not(any(unix, windows)))]
 fn detach(_cmd: &mut Command) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 版は番号の大小で比べる() {
+        assert!(older("0.9.0", "0.10.0"));
+        assert!(older("0.1.0", "0.1.1"));
+        assert!(older("", "0.1.0"));
+        assert!(!older("0.1.0", "0.1.0"));
+        assert!(!older("1.0.0", "0.99.99"));
+    }
+}

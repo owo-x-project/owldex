@@ -12,11 +12,11 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "Edit|Write",
+        "matcher": "Edit|Write|Read|Bash",
         "hooks": [
           {
             "type": "command",
-            "command": "cd \"${CLAUDE_PLUGIN_ROOT}/bin\"; ./owldex.cmd hook post-edit"
+            "command": "cd \"${CLAUDE_PLUGIN_ROOT}/bin\"; ./owldex.cmd hook post-tool"
           }
         ]
       }

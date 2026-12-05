@@ -88,8 +88,8 @@ enum Command {
 enum Hook {
     /// 起動時に、実行ファイルを MCP サーバー用の置き場に置き、宣言されたプラグインの取得とコンパイルを済ませる
     SessionStart,
-    /// AI が編集した直後に、編集されたファイルにかかる問題を返す
-    PostEdit,
+    /// AI がツールで `docs/` の配下を書いたか読んだ直後に、そのファイルにかかる問題を返す
+    PostTool,
 }
 
 #[derive(Serialize)]
@@ -230,7 +230,7 @@ fn run() -> Result<ExitCode> {
             // フックはセッションを止めない。
             let result = match hook {
                 Hook::SessionStart => session_start(),
-                Hook::PostEdit => post_edit(),
+                Hook::PostTool => post_tool(),
             };
             if let Err(e) = result {
                 eprintln!("owldex: {e:#}");
@@ -263,36 +263,28 @@ fn others(root: &Path) -> owldex_plugin_host::Others {
 
 /// 編集されたファイルが worktree の `docs/` の配下なら検査し、問題を `additionalContext` で返す。
 /// 問題がなければ何も出さない。直さない。
-fn post_edit() -> Result<()> {
+fn post_tool() -> Result<()> {
     let Some(json) = hook_input() else {
         return Ok(());
     };
-    let Some(file) = json["tool_input"]["file_path"].as_str() else {
+    let Ok(cwd) = hook_dir(&json)?.canonicalize() else {
         return Ok(());
     };
-    let cwd = hook_dir(&json)?;
-    let file = lexical(&cwd.join(file));
-    // シンボリックリンクをたどった形にそろえる。編集されたファイルの親はある。
-    let (Some(dir), Some(name)) = (file.parent(), file.file_name()) else {
-        return Ok(());
-    };
-    let (Ok(dir), Ok(cwd)) = (dir.canonicalize(), cwd.canonicalize()) else {
-        return Ok(());
-    };
-    let file = dir.join(name);
-    // worktree は今のディレクトリから探す。編集されたファイルがその `docs/` の配下になければ何もしない。
+    // worktree は今のディレクトリから探す。対象のファイルがその `docs/` の配下になければ何もしない。
     let Ok(root) = find_root(&cwd) else {
         return Ok(());
     };
-    let Ok(rel) = file.strip_prefix(root.join("docs")) else {
+    let (written, read) = touched(&json, &cwd, &root);
+    if written.is_empty() && read.is_empty() {
         return Ok(());
-    };
-    let rel = format!("docs/{}", slash(rel));
-    let (lines, index) = match from_daemon(&root, &rel) {
+    }
+    let (lines, index) = match from_daemon(&root, &written, &read) {
         Some(found) => found,
         None => {
             let host = PluginHost::load(&root)?;
-            let findings = findings_for(&root, &host, &[rel])?;
+            let findings = report::hook_findings(&written, &read, |changed| {
+                findings_for(&root, &host, changed)
+            })?;
             let index =
                 guide::index_for(findings.iter().map(|f| f.rule.as_str()), host.manifests());
             (findings.iter().map(line).collect(), index)
@@ -321,16 +313,135 @@ fn post_edit() -> Result<()> {
     Ok(())
 }
 
-/// 常駐プロセスが動いていれば、編集されたファイル `rel` の検査を頼み、問題の行を返す。
+/// ツールが書いた `docs/` の配下のファイルと、読んだファイル（`docs/` から始まるパス）。
+/// Edit と Write は `file_path` のファイルを書き、Read は読む。Bash は、動いていた間に更新されたファイルと
+/// 消されたファイルを書き、コマンドに書かれたパスのうち残りのファイルを読んだとみなす。
+fn touched(json: &serde_json::Value, cwd: &Path, root: &Path) -> (Vec<String>, Vec<String>) {
+    let mut written = std::collections::BTreeSet::new();
+    let mut read = std::collections::BTreeSet::new();
+    if let Some(file) = json["tool_input"]["file_path"].as_str() {
+        let target = if json["tool_name"] == "Read" {
+            &mut read
+        } else {
+            &mut written
+        };
+        target.extend(docs_rel(root, &cwd.join(file)));
+    }
+    if let Some(command) = json["tool_input"]["command"].as_str() {
+        // 時計の粗さと、フックが動くまでの間の分だけ、少し前から数える。
+        let ms = json["duration_ms"].as_u64().unwrap_or(0) + 2000;
+        if let Some(since) =
+            std::time::SystemTime::now().checked_sub(std::time::Duration::from_millis(ms))
+        {
+            modified_since(&root.join("docs"), since, &mut |p| {
+                written.extend(docs_rel(root, p));
+            });
+        }
+        for word in command.split(|c: char| !is_path_char(c)) {
+            if !word.contains("docs") {
+                continue;
+            }
+            for path in expand(&cwd.join(word)) {
+                let Some(rel) = docs_rel(root, &path) else {
+                    continue;
+                };
+                if !path.exists() {
+                    written.insert(rel);
+                } else if !written.contains(&rel) {
+                    read.insert(rel);
+                }
+            }
+        }
+    }
+    (written.into_iter().collect(), read.into_iter().collect())
+}
+
+fn is_path_char(c: char) -> bool {
+    !c.is_ascii() || c.is_ascii_alphanumeric() || "/._-*~+@,".contains(c)
+}
+
+/// 最後の要素の `*` だけを展開する。`*` がなければそのまま返す。
+fn expand(path: &Path) -> Vec<PathBuf> {
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        return vec![path.to_path_buf()];
+    };
+    if !name.contains('*') {
+        return vec![path.to_path_buf()];
+    }
+    let parts: Vec<&str> = name.split('*').collect();
+    let Some(dir) = path.parent() else {
+        return vec![];
+    };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return vec![];
+    };
+    entries
+        .flatten()
+        .filter(|e| e.file_name().to_str().is_some_and(|n| wildcard(&parts, n)))
+        .map(|e| e.path())
+        .collect()
+}
+
+fn wildcard(parts: &[&str], name: &str) -> bool {
+    let (first, rest) = (parts[0], &parts[1..]);
+    let Some(mut tail) = name.strip_prefix(first) else {
+        return false;
+    };
+    for (i, part) in rest.iter().enumerate() {
+        if i == rest.len() - 1 {
+            return tail.ends_with(part);
+        }
+        match tail.find(part) {
+            Some(at) => tail = &tail[at + part.len()..],
+            None => return false,
+        }
+    }
+    true
+}
+
+fn modified_since(dir: &Path, since: std::time::SystemTime, f: &mut dyn FnMut(&Path)) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for e in entries.flatten() {
+        let path = e.path();
+        let Ok(meta) = e.metadata() else { continue };
+        if meta.is_dir() {
+            modified_since(&path, since, f);
+        } else if meta.modified().is_ok_and(|m| m >= since) {
+            f(&path);
+        }
+    }
+}
+
+/// `path` が worktree の `docs/` の配下のファイルなら、`docs/` から始まるパス。
+/// 消されたファイルも、親のディレクトリがあれば返す。
+fn docs_rel(root: &Path, path: &Path) -> Option<String> {
+    let path = lexical(path);
+    if path.is_dir() {
+        return None;
+    }
+    // シンボリックリンクをたどった形にそろえる。消されたファイルは、空になった親も消えていることがあるので、
+    // あるところまで上ってそろえる。
+    let base = path.ancestors().skip(1).find(|a| a.exists())?;
+    let file = base
+        .canonicalize()
+        .ok()?
+        .join(path.strip_prefix(base).ok()?);
+    let rel = file.strip_prefix(root.join("docs")).ok()?;
+    Some(format!("docs/{}", slash(rel)))
+}
+
+/// 常駐プロセスが動いていれば、書いたファイル `written` と読んだファイル `read` の検査を頼む。
 /// 問題の行と、問題を出した本体かプラグインのインデクスを返す。
 /// 動いていないか、頼めなければ `None`。常駐プロセスを起動はしない。
-fn from_daemon(root: &Path, rel: &str) -> Option<(Vec<String>, String)> {
+fn from_daemon(root: &Path, written: &[String], read: &[String]) -> Option<(Vec<String>, String)> {
     let found = repo::locate(root).ok()?;
     let info = instance::running(&found.common)?;
     let reply = http::post_json(
         info.port,
         "/api/check",
-        &serde_json::json!({ "root": root, "path": rel }),
+        &serde_json::json!({ "root": root, "paths": written, "read": read }),
         Some(std::time::Duration::from_secs(30)),
     )
     .ok()?;

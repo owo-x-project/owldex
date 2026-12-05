@@ -70,11 +70,11 @@ fn 起動時のフックは_docs_がなければ何もしない() {
     assert!(!dir.join(".owldex").exists());
 }
 
-/// `owldex hook post-edit` に、編集したファイルのパスと、セッションのディレクトリ `dir` を
+/// `owldex hook post-tool` に、ツールの名前 `tool`、その入力 `tool_input`、セッションのディレクトリ `dir` を
 /// 標準入力の JSON で渡す。フックのコマンドと同じく、起動スクリプトのディレクトリで動かす。
-fn post_edit(dir: &Path, file: &Path) -> Output {
+fn post_tool(dir: &Path, tool: &str, tool_input: serde_json::Value) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_owldex"))
-        .args(["hook", "post-edit"])
+        .args(["hook", "post-tool"])
         .current_dir(std::env::temp_dir())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -83,9 +83,10 @@ fn post_edit(dir: &Path, file: &Path) -> Output {
         .unwrap();
     let input = serde_json::json!({
         "hook_event_name": "PostToolUse",
-        "tool_name": "Edit",
+        "tool_name": tool,
         "cwd": dir,
-        "tool_input": { "file_path": file },
+        "tool_input": tool_input,
+        "duration_ms": 10,
     });
     child
         .stdin
@@ -94,6 +95,11 @@ fn post_edit(dir: &Path, file: &Path) -> Output {
         .write_all(input.to_string().as_bytes())
         .unwrap();
     child.wait_with_output().unwrap()
+}
+
+/// Edit で `file` を編集した直後の `owldex hook post-tool`。
+fn post_edit(dir: &Path, file: &Path) -> Output {
+    post_tool(dir, "Edit", serde_json::json!({ "file_path": file }))
 }
 
 fn additional_context(out: &Output) -> String {
@@ -153,7 +159,7 @@ fn 編集の直後のフックは_問題がなければ何も返さない() {
     assert_eq!(stdout(&out), "");
     // 標準入力が JSON でなくても止めない。
     let mut child = Command::new(env!("CARGO_BIN_EXE_owldex"))
-        .args(["hook", "post-edit"])
+        .args(["hook", "post-tool"])
         .current_dir(&root)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -163,6 +169,78 @@ fn 編集の直後のフックは_問題がなければ何も返さない() {
     let out = child.wait_with_output().unwrap();
     assert_eq!(out.status.code(), Some(0));
     assert_eq!(stdout(&out), "");
+}
+
+// owldex-test: check.after-edit
+#[test]
+fn シェルのコマンドの直後のフックは_その間に書かれたファイルと消されたファイルの問題を返す() {
+    let root = copy_fixture("move", "post-tool-bash");
+    let a = root.join("docs/specs/a/index.adoc");
+    let text = std::fs::read_to_string(&a)
+        .unwrap()
+        .replace("[[a.one]]", "[[a.uno]]");
+    std::fs::write(&a, text).unwrap();
+    // コマンドにパスが書かれていなくても、更新されたファイルを見つける。
+    let out = post_tool(
+        &root,
+        "Bash",
+        serde_json::json!({ "command": "python3 fix.py" }),
+    );
+    let context = additional_context(&out);
+    assert!(
+        context.contains("docs/specs/b/index.adoc:10:1: error[broken-anchor]: アンカー `a.one`"),
+        "{context}"
+    );
+
+    let root = copy_fixture("move", "post-tool-bash-rm");
+    std::fs::remove_dir_all(root.join("docs/specs/b")).unwrap();
+    let out = post_tool(
+        &root,
+        "Bash",
+        serde_json::json!({ "command": "git rm -q docs/specs/b/index.adoc" }),
+    );
+    let context = additional_context(&out);
+    assert!(
+        context.contains(
+            "docs/specs/index.adoc:10:3: error[broken-reference]: 参照の先 `b/index.adoc` がない"
+        ),
+        "{context}"
+    );
+}
+
+// owldex-test: check.after-edit
+#[test]
+fn 読んだ直後のフックは_読んだファイルそのものの問題だけを返す() {
+    let root = copy_fixture("plugin-plan", "post-tool-read");
+    std::fs::copy(common::plan_wasm(), root.join("plan.wasm")).unwrap();
+    let plan = "docs/plans/main/phase-01-later-a.md";
+    let expected = format!(
+        "{plan}:1:1: error[plan/file-name]: 種類 `later` は `auto`、`discussion`、`review` のどれかにする\n\
+         \n\
+         [plan]\n\
+         - 作業計画を書く・直すときと、フェーズに着手する・閉じるときは、owldex://guide/plan/writing を読んでから進める"
+    );
+    // 作業計画に問題があっても、正本を読んだだけでは返さない。
+    let out = post_tool(
+        &root,
+        "Read",
+        serde_json::json!({ "file_path": root.join("docs/specs/index.adoc") }),
+    );
+    assert_eq!(stdout(&out), "");
+    let out = post_tool(
+        &root,
+        "Read",
+        serde_json::json!({ "file_path": root.join(plan) }),
+    );
+    assert_eq!(additional_context(&out), expected);
+    // シェルで読んだファイルも、コマンドに書かれたパスから見つける。`*` は展開する。
+    std::thread::sleep(std::time::Duration::from_millis(2100));
+    let out = post_tool(
+        &root,
+        "Bash",
+        serde_json::json!({ "command": "cat docs/plans/main/*.md" }),
+    );
+    assert_eq!(additional_context(&out), expected);
 }
 
 // owldex-test: check.after-edit

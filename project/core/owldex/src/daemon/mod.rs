@@ -328,7 +328,12 @@ struct CallReq {
 #[derive(Deserialize)]
 struct CheckReq {
     root: PathBuf,
-    path: String,
+    /// AI が書いたファイル
+    #[serde(default)]
+    paths: Vec<String>,
+    /// AI が読んだファイル
+    #[serde(default)]
+    read: Vec<String>,
 }
 
 type ApiResult = Result<Json<serde_json::Value>, (StatusCode, String)>;
@@ -413,13 +418,14 @@ async fn api_check(AxState(daemon): AxState<Arc<Daemon>>, Json(req): Json<CheckR
                 ..
             } = state;
             let wt = worktrees.get_mut(name).expect("見つけた worktree");
-            let changed = vec![req.path.clone()];
-            let ran = wt.apply(&changed, host.as_deref(), registry);
-            let mut findings =
-                owldex_check::related(&wt.ws, &wt.code, wt.core_findings(), &changed);
-            findings.extend(ran.into_iter().flat_map(|(_, f)| f));
-            findings.sort();
-            findings.dedup();
+            let findings = report::hook_findings(&req.paths, &req.read, |changed| {
+                let ran = wt.apply(changed, host.as_deref(), registry);
+                let mut findings =
+                    owldex_check::related(&wt.ws, &wt.code, wt.core_findings(), changed);
+                findings.extend(ran.into_iter().flat_map(|(_, f)| f));
+                Ok(findings)
+            })
+            .expect("常駐プロセスの検査は失敗しない");
             let lines: Vec<String> = findings.iter().map(report::line).collect();
             let index = crate::guide::index_for(
                 findings.iter().map(|f| f.rule.as_str()),
@@ -429,7 +435,7 @@ async fn api_check(AxState(daemon): AxState<Arc<Daemon>>, Json(req): Json<CheckR
         })?;
         d.notify(Notice::Changed {
             worktree: name,
-            paths: vec![req.path],
+            paths: req.paths.into_iter().chain(req.read).collect(),
         });
         Ok(serde_json::json!({ "findings": lines, "index": index }))
     })

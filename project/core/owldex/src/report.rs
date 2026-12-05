@@ -54,6 +54,25 @@ pub fn line(f: &Finding) -> String {
     )
 }
 
+/// AI が書いたファイル `written` を `check` で検査した問題に、読んだファイル `read` を検査した問題のうち、
+/// そのファイルそのものの問題を加える。読んだだけで、関係のないファイルの問題をくり返し返さないため。
+pub fn hook_findings(
+    written: &[String],
+    read: &[String],
+    mut check: impl FnMut(&[String]) -> Result<Vec<Finding>>,
+) -> Result<Vec<Finding>> {
+    let mut out = vec![];
+    if !written.is_empty() {
+        out.extend(check(written)?);
+    }
+    if !read.is_empty() {
+        out.extend(check(read)?.into_iter().filter(|f| read.contains(&f.path)));
+    }
+    out.sort();
+    out.dedup();
+    Ok(out)
+}
+
 /// `changed`（リポジトリの直下からのパス）のファイルと、それを参照するファイルの本体の問題に、
 /// 見る範囲に `changed` がかかるプラグインの問題を絞らずに加える。ファイルを読み直して検査する。
 pub fn findings_for(root: &Path, host: &PluginHost, changed: &[String]) -> Result<Vec<Finding>> {

@@ -192,7 +192,7 @@ pub fn check(
                 error: false,
                 rule: "missing-breakdown",
                 message: format!(
-                    "要件 `{}` の内訳が `{BREAKDOWNS_DIR}/{}.toml` にない",
+                    "要件 `{}` の内訳が `{BREAKDOWNS_DIR}/{}.toml` にない。要件と設計を読んで内訳を下書きする",
                     r.id,
                     top_node(&r.path)
                 ),

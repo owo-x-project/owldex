@@ -25,6 +25,10 @@ screen = 1
 note = "D2 の付随ファイルの形を登録する"
 format = 1
 
+["plugins.diagram.kinds"]
+note = "図の種類の語を決め、付随ファイルの形に並べる。語の一覧だけなので小さい"
+small-mechanism = 1
+
 ["plugins.diagram.embed"]
 note = "image:: の位置に図を描く"
 screen = 1

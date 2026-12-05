@@ -10,7 +10,7 @@ Claude Code が起動したら、実行ファイルを取得し、MCP サーバ�
 関連する要件: xref:../distribution/requirements.adoc#distribution.fetch-on-start[使う前に取得を済ませる]。
 
 [[claude-code.check-after-edit]]編集の直後に検査を返す::
-AI が `docs/` の配下を編集したら、その直後に検査し、見つけた問題を AI に返す。直すのは AI が行う。
+AI が `docs/` の配下を書いたら、Edit と Write で書いたときもシェルのコマンドで書いたときも、その直後に検査し、見つけた問題を AI に返す。読んだときは、読んだファイルそのものの問題を返す。直すのは AI が行う。
 問題を返すときは、問題を出した本体かプラグインの書き方をどこで読めるかを添える。
 関連する要件: xref:../check/index.adoc#check.after-edit[AI が編集した直後に検査する]。
 

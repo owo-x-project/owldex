@@ -25,21 +25,29 @@ screen = 1
 note = "D2 の付随ファイルの形を登録する"
 format = 1
 
-["plugins.diagram.kinds"]
-note = "図の種類の語を確かめる規則"
-rule = 1
-
 ["plugins.diagram.embed"]
 note = "image:: の位置に図を描く"
 screen = 1
 
-["plugins.diagram.suggest"]
-note = "足りない図を提案する規則"
+["plugins.diagram.imports"]
+note = "取り込みと手元の画像を host から読み、画像を埋め込む"
+mechanism = 1
+
+["plugins.diagram.errors"]
+note = "D2 の誤りを検査で示し、図の位置に説明を出す"
 rule = 1
+
+["plugins.diagram.suggest"]
+note = "component と context の図を提案する 2 つの規則"
+rule = 2
 
 ["plugins.diagram.layout"]
 note = "本家の D2 と同じ出力にする組み込み"
 large-mechanism = 1
+
+["plugins.diagram.dark"]
+note = "dark-theme-id がなければ暗いテーマを足す"
+small-mechanism = 1
 
 ["plugins.diagram.export"]
 note = "SVG に書き出す"

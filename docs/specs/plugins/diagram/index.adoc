@@ -45,13 +45,46 @@ D2 のファイルは、それを使う正本と同じノードに置き、`<名
 [[plugins.diagram.embed]]正本の中に図を描く::
 正本から `image::` で D2 のファイルを指すと、UI はその位置に図を描き、拡大と移動ができる。
 
+[[plugins.diagram.imports]]取り込みと画像は D2 の CLI と同じに扱う::
+D2 のファイルが `@import` で取り込むファイルと、アイコンなどに使う手元の画像は、同じ worktree の中から読み、画像は図に埋め込む。
+URL で指した画像は、プラグインが通信できないので、URL のまま図に残し、表示するブラウザーに読ませる。
+worktree の外と git が無視するファイルは読めず、図を描けない誤りにする。
++
+取り込むだけの D2 のファイルと画像は `docs/specs/` の外に置き、相対パスで指す。
+関連する要件: xref:../../conventions/index.adoc#conventions.attached-files[付随ファイルは <名前>.<種類>.<拡張子> とする]。
+
+[[plugins.diagram.errors]]描けない図を検査と図の位置で示す::
+D2 の構文の誤りなどで図を描けないときは、検査が D2 のファイルの行と桁を添えて誤りとして示し、UI は図の位置に同じ説明を出す。
+
 [[plugins.diagram.suggest]]足りない図を提案する::
-正本の構成と中身から、足りない図を提案する（例: architecture があるのに component の図がない）。
+構成の文書に次の図がないとき、検査が提案として示す。
+図があるとは、その文書が `image::` でその種類の D2 のファイルを指していることをいう。
++
+[cols="1,1"]
+|===
+|文書 |提案する図
+
+|すべての `architecture.adoc`
+|`component`
+
+|ルートの `architecture.adoc`
+|`context`
+|===
++
+`design.adoc` には、要る図が中身で変わるので提案しない。
 
 [[plugins.diagram.layout]]本家の D2 と同じ図を描く::
-図は本家の D2 の CLI と同じ出力になる。
+図は、暗い表示の色のほかは、本家の D2 の CLI と同じ出力になる。
 配置の処理は D2 と同じく dagre を既定とし、ELK と TALA は D2 のファイルの中の D2 自身の設定で選ぶ。
 owldex は配置の処理を選ぶ独自の設定を持たない。
 
-[[plugins.diagram.export]]図を書き出せる::
-図を SVG などに書き出せる。
+[[plugins.diagram.dark]]OS が暗い設定のときは図も暗い色で描く::
+D2 のファイルが `dark-theme-id` を書いていなければ、D2 の暗いテーマの Dark Mauve（`200`）を足す。
+図の SVG は、OS が暗い設定のときにその色に切り替わる。
+関連する要件: xref:../../ui/requirements.adoc#ui.standard-diagram[標準の部品の図を拡大し、動かせる]。
+
+[[plugins.diagram.export]]図を SVG に書き出せる::
+正本の中の D2 のファイルを、1 つずつ SVG に書き出す。
+書き出し先の下に、`docs/specs/` からのパスのまま `<名前>.<図の種類>.svg` として置く。
++
+PNG と PDF には書き出さない。

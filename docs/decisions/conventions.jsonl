@@ -8,3 +8,4 @@
 {"id": "code-ref-tree-sitter", "about": "search/design.adoc", "rejected": "tree-sitter で構文を解析してコメントを見分ける", "reason": "依存が重く、文法を同梱した言語にしか効かない"}
 {"id": "single-code-marker", "about": "conventions/index.adoc#conventions.code-reference", "rejected": "テストと実装を同じ `owldex:` で指し、どちらかは `rules` のルールの対象で決める", "reason": "テストか実装かを確実に知っているのは書く人だけで、パスや言語の慣習では区別しきれない"}
 {"id": "contracts-document", "about": "conventions/index.adoc#conventions.file-kinds", "rejected": "設計の要らない決まり（上限の数など）を contracts.adoc という別の種類の文書に書く", "reason": "決まりと要件の境目がはっきりせず、書くたびにどちらに入れるか迷う。後から設計が要るようになると文書を移して ID を変えることになり、設計の漏れの検査の抜け道にもなる"}
+{"id": "agreed-text-in-text-file", "about": "conventions/index.adoc#conventions.code-text", "rejected": "コードと正本の両方で使う文面を、専用のテキストファイルに分けて置く", "reason": "ユーザーは、文面をコードの中に置いたまま、タグで囲んだ範囲を正本から include で示す形を選んだ"}

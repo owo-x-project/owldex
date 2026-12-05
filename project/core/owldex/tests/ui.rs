@@ -581,7 +581,7 @@ fn 作業計画のページに早見表を標準の部品の表で出す() {
     )
     .unwrap();
     std::fs::write(
-        main.join("docs/plans/main/phase-02-review-next.md"),
+        main.join("docs/plans/main/phase-02-discussion-next.md"),
         "# 次\n",
     )
     .unwrap();

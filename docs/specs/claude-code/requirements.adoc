@@ -48,7 +48,7 @@ owldex は人の `PATH` を書き換えない。
 == AI への案内
 
 [[claude-code.writing-rules]]正本の書き方を AI に教える::
-MCP サーバーは、xref:../conventions/index.adoc[正本の規約] の文書をそのままリソースとして渡し、正本を書くときに読むよう指示文で示す。
+MCP サーバーは、xref:../conventions/index.adoc[正本の規約] の要点を AI 向けに書いたリソースを渡し、正本を書くときに読むよう指示文で示す。
 
 [[claude-code.no-ids-in-conversation]]会話では人向けでない識別子を使わない::
 AI がユーザーに伝えるときは、要件の ID、取捨選択の記録の ID、作業計画のフェーズの番号などの人向けでない識別子を使わない。

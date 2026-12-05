@@ -165,7 +165,7 @@ UI、`estimate_show`、Markdown の書き出しでは、次の形で表の前に
 ----
 
 [[plugins.estimate.export]]CSV と Markdown に書き出せる::
-形式は `csv`（既定）と `markdown` とし、`.owldex/out/estimate/estimate.csv` か `estimate.md` に書く。
+形式は `estimate-csv` と `estimate-markdown` とし、書き出し先に `estimate.csv` か `estimate.md` を書く。
 比べる worktree を指定すると差分の見積もりを書き出し、ファイルの名前を `estimate-against-<worktree の名前>` とする。
 +
 CSV は、1 行を「要件の中の 1 つの作業の種類」とし、次の列を並べる。
@@ -227,3 +227,11 @@ AI 向けの案内に、最初の工数の表をファンクションポイン�
 作業の種類は、5 つの型（外部入力、外部出力、外部照会、内部論理ファイル、外部インターフェースファイル）と複雑さ（低、中、高）の組み合わせとし、型と複雑さごとの標準の重みを使う。
 AI は、1 FP あたりの工数、工程ごとの割合、改修の率を人に聞き、種類ごとの工数を計算して書く。
 本体とプラグインは、ファンクションポイントの計算を持たない。ファンクションポイントが合わないプロジェクトでは、チームが自分で種類を決める。
+
+[[plugins.estimate.ai-guide]]AI に内訳の書き方と工数の表の作り方を案内する::
+AI 向けの案内として、次の要約、インデクス、書き方を渡す。
++
+[source,rust]
+----
+include::../../../../project/plugins/estimate/src/guide.rs[tag=instructions]
+----

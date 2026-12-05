@@ -96,6 +96,13 @@ fn tool_names(mcp: &mut Mcp) -> Vec<String> {
         .collect()
 }
 
+/// 本体のリソース。
+const CORE_RESOURCES: [&str; 3] = [
+    "owldex://guide/conventions",
+    "owldex://guide/code",
+    "owldex://guide/conversation",
+];
+
 // owldex-test: claude-code.mcp-instructions
 // owldex-test: claude-code.writing-rules
 // owldex-test: claude-code.no-ids-in-conversation
@@ -120,20 +127,26 @@ fn 指示文に本体の要約とインデクスを載せ_正本の規約をリ�
         "{instructions}"
     );
     assert!(
-        instructions.ends_with("\n- 正本を書く・直すとき: owldex://guide/conventions を読む"),
+        instructions.contains("必ず owldex://guide/conversation を読む"),
+        "{instructions}"
+    );
+    assert!(
+        instructions.ends_with(
+            "\n- 正本を書く・直すときは、owldex://guide/conventions を読んでから進める\n- 要件を実装する・テストを書くときは、owldex://guide/code を読んでから進める"
+        ),
         "{instructions}"
     );
 
-    assert_eq!(resource_uris(&mut mcp), ["owldex://guide/conventions"]);
-    let conventions = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../docs/specs/conventions/index.adoc"),
-    )
-    .unwrap();
-    assert_eq!(
-        read_resource(&mut mcp, "owldex://guide/conventions"),
-        conventions
+    assert_eq!(resource_uris(&mut mcp), CORE_RESOURCES);
+    assert!(
+        read_resource(&mut mcp, "owldex://guide/conventions")
+            .starts_with("正本は `docs/specs/` に AsciiDoc で書く。")
     );
+    assert!(
+        read_resource(&mut mcp, "owldex://guide/conversation")
+            .starts_with("ユーザーに伝えるときは、人が読んでも中身の分からない識別子を使わない")
+    );
+    assert!(read_resource(&mut mcp, "owldex://guide/code").contains("`owldex-impl: <要件の ID>`"));
     // ないリソースは誤りとして返す。
     let reply = mcp.request_raw("resources/read", json!({ "uri": "owldex://guide/nothing" }));
     assert!(reply.get("error").is_some(), "{reply}");
@@ -174,7 +187,7 @@ fn 有効なプラグインの指示文とコマンドとリソースは_つな�
         tool_names(&mut mcp),
         ["check", "search", "refs", "export", "mv"]
     );
-    assert_eq!(resource_uris(&mut mcp), ["owldex://guide/conventions"]);
+    assert_eq!(resource_uris(&mut mcp), CORE_RESOURCES);
     assert!(
         !mcp.notifications.iter().any(|n| n.contains("list_changed")),
         "{:?}",
@@ -198,12 +211,17 @@ fn 有効なプラグインの指示文とコマンドとリソースは_つな�
     assert_eq!(
         init["instructions"].as_str().unwrap(),
         format!(
-            "{core_instructions}\n\n[probe] probe の要約\n- probe を試すとき: owldex://guide/probe/usage を読む"
+            "{core_instructions}\n\n[probe] probe の要約\n- probe を試すときは、owldex://guide/probe/usage を読んでから進める\n- probe の記録を見るときは、docs/probe/ の記録を読んでから進める"
         )
     );
     assert_eq!(
         resource_uris(&mut other),
-        ["owldex://guide/conventions", "owldex://guide/probe/usage"]
+        [
+            "owldex://guide/conventions",
+            "owldex://guide/code",
+            "owldex://guide/conversation",
+            "owldex://guide/probe/usage"
+        ]
     );
     assert_eq!(
         read_resource(&mut other, "owldex://guide/probe/usage"),
@@ -215,11 +233,24 @@ fn 有効なプラグインの指示文とコマンドとリソースは_つな�
     assert!(is_error);
     assert_eq!(out, "echo failed");
 
-    // 書き出しは、既定の書き出し先に書く。
-    let out = other.text("export", json!({ "plugin": "probe", "format": "count" }));
-    assert_eq!(out, "wrote: .owldex/out/probe/count.txt");
+    // 書き出しは形式で呼び、既定の書き出し先に書く。形式は引数で選べる値とその説明で示す。
+    let tools = other.request("tools/list", json!({}));
+    let format = tools["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "export")
+        .unwrap()["inputSchema"]["properties"]["format"]
+        .clone();
+    assert_eq!(format["enum"], json!(["list", "count", "views"]));
     assert_eq!(
-        std::fs::read_to_string(main.join(".owldex/out/probe/count.txt")).unwrap(),
+        format["description"],
+        "書き出しの形式\n- list: 文書のパスの一覧\n- count: 文書の数\n- views: ほかのプラグインの表示"
+    );
+    let out = other.text("export", json!({ "format": "count" }));
+    assert_eq!(out, "wrote: .owldex/out/count/count.txt");
+    assert_eq!(
+        std::fs::read_to_string(main.join(".owldex/out/count/count.txt")).unwrap(),
         "3"
     );
     other.close();
@@ -270,8 +301,8 @@ fn plan_ls_は早見表を_ui_と同じ形の_markdown_の表で返す() {
     .unwrap();
     for (assignee, file, text) in [
         ("main", "phase-01-auto-first.md", "# 最初 | 一つ目\n"),
-        ("main", "phase-02-review-next.md", "# 次\n"),
-        ("sub", "phase-01-built-x--after-main-02.md", "# 別の担当\n"),
+        ("main", "phase-02-discussion-next.md", "# 次\n"),
+        ("sub", "phase-01-review-x--after-main-02.md", "# 別の担当\n"),
     ] {
         std::fs::create_dir_all(main.join("docs/plans").join(assignee)).unwrap();
         std::fs::write(main.join("docs/plans").join(assignee).join(file), text).unwrap();
@@ -285,9 +316,9 @@ fn plan_ls_は早見表を_ui_と同じ形の_markdown_の表で返す() {
 | --- | --- | --- | --- | --- |
 | **main** |  |  |  |  |
 | 01 | auto | 最初 \\| 一つ目 | 着手できる |  |
-| 02 | review | 次 | 待ち | 01 |
+| 02 | discussion | 次 | 待ち | 01 |
 | **sub** |  |  |  |  |
-| 01 | built | 別の担当 | 待ち | main-02 |
+| 01 | review | 別の担当 | 待ち | main-02 |
 "
     );
     mcp.close();

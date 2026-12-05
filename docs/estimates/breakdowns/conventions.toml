@@ -66,5 +66,12 @@ note = "docs/ の外のファイルからコメントを拾う仕組みと、指
 mechanism = 1
 rule = 1
 
+["conventions.spec-or-code"]
+note = "書き方の方針で、検査しない"
+
+["conventions.code-text"]
+note = "include で worktree の中のファイルを読めるようにし、タグの範囲を取り出す"
+small-mechanism = 1
+
 ["conventions.writing"]
 note = "文の書き方の方針で、検査しない"

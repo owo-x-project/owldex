@@ -1,10 +1,14 @@
 //! asciidoc-parser で 1 つの文書を読み、文書モデルの形にする。
 
+use std::path::{Path, PathBuf};
+
 use asciidoc_parser::{
-    Document as AdocDocument, HasSpan, Parser, Span,
+    Document as AdocDocument, HasSpan, Parser, SafeMode, Span,
+    attributes::Attrlist,
     blocks::{Block, FindBlocks, IsBlock, ListItemMarker, TableCellContent},
     content::Content,
     inlines::{InlineNode, RefVariant},
+    parser::{IncludeContent, IncludeFileHandler, IncludeResolution},
     warnings::{WarningSeverity, WarningType},
 };
 
@@ -13,8 +17,73 @@ use crate::{
     WarningKind,
 };
 
-/// 1 つの文書を読む。`path` は `docs/specs/` からの相対パス。
+/// 1 つの文書を読む。`path` は `docs/specs/` からの相対パス。include は展開しない。
 pub fn parse_document(path: &str, source: String) -> Document {
+    parse(path, source, None)
+}
+
+/// 1 つの文書を、`root`（worktree の直下）の中のファイルの include を展開して読む。
+pub fn parse_document_in(root: &Path, path: &str, source: String) -> Document {
+    parse(path, source, Some(root))
+}
+
+/// include を、文書のディレクトリからの相対で読む。読める範囲は worktree の中に限る。
+#[derive(Debug)]
+struct Includes {
+    root: PathBuf,
+    /// 文書のディレクトリ
+    dir: PathBuf,
+}
+
+impl IncludeFileHandler for Includes {
+    fn resolve_target<'src>(
+        &self,
+        source: Option<&str>,
+        target: &str,
+        _attrlist: &Attrlist<'src>,
+        _parser: &Parser,
+    ) -> IncludeResolution {
+        // 入れ子の include は、取り込んだファイルのディレクトリからの相対で読む。
+        let base = match source.map(Path::new) {
+            Some(s) if s.is_absolute() => s.parent().map_or(self.dir.clone(), Path::to_path_buf),
+            Some(s) => self.dir.join(s.parent().unwrap_or(Path::new(""))),
+            None => self.dir.clone(),
+        };
+        let Ok(path) = base.join(target).canonicalize() else {
+            return IncludeResolution::NotFound;
+        };
+        if !path.starts_with(&self.root) {
+            return IncludeResolution::NotFound;
+        }
+        match std::fs::read(&path) {
+            Ok(bytes) => match String::from_utf8(bytes) {
+                Ok(text) => {
+                    IncludeResolution::Found(IncludeContent::new(text.replace("\r\n", "\n")))
+                }
+                Err(_) => IncludeResolution::NotDecodable,
+            },
+            Err(_) => IncludeResolution::NotReadable,
+        }
+    }
+}
+
+/// 文書 `path` を読むパーサー。`root` を渡せば、その worktree の中のファイルの include を展開する。
+pub(crate) fn parser(path: &str, root: Option<&Path>) -> Parser {
+    let parser = Parser::default();
+    let Some(root) = root.and_then(|r| r.canonicalize().ok()) else {
+        return parser;
+    };
+    let dir = root
+        .join("docs/specs")
+        .join(path)
+        .parent()
+        .map_or(root.clone(), Path::to_path_buf);
+    parser
+        .with_safe_mode(SafeMode::Safe)
+        .with_include_file_handler(Includes { root, dir })
+}
+
+fn parse(path: &str, source: String, root: Option<&Path>) -> Document {
     // パーサーは CRLF の説明リストを読めないので、LF にそろえてから読む。
     let crlf = source.contains("\r\n");
     let source = if crlf {
@@ -22,12 +91,13 @@ pub fn parse_document(path: &str, source: String) -> Document {
     } else {
         source
     };
-    let mut parser = Parser::default();
+    let mut parser = parser(path, root);
     let adoc = parser.parse(&source);
     let mut doc = Document {
         path: path.to_string(),
         source,
         crlf,
+        include_root: root.map(Path::to_path_buf),
         ..Default::default()
     };
 

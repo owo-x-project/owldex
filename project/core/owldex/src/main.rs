@@ -51,19 +51,17 @@ enum Command {
         /// 移す先
         to: PathBuf,
     },
-    /// プラグインの書き出しを書き出し先に書く
+    /// 正本を指定した形式で書き出し先に書く
     Export {
-        /// プラグインの名前
-        plugin: String,
-        /// 書き出しの形式。省略するとプラグインの既定の形式
-        format: Option<String>,
-        /// 書き出し先のディレクトリ。省略すると `.owldex/out/<プラグインの名前>/`
+        /// 書き出しの形式
+        format: String,
+        /// 書き出し先のディレクトリ。省略すると `.owldex/out/<形式>/`
         #[arg(long)]
         out: Option<PathBuf>,
-        /// 書き出す対象の、worktree の直下からのパス。対象を使わないプラグインは無視する
+        /// 書き出す対象の、worktree の直下からのパス。使わない形式では無視する
         #[arg(long)]
         target: Option<String>,
-        /// 比べる相手の worktree の名前。メインの worktree は `main`。差分を書き出すプラグインだけが使う
+        /// 比べる相手の worktree の名前。メインの worktree は `main`。差分を書き出す形式だけが使う
         #[arg(long)]
         against: Option<String>,
     },
@@ -181,7 +179,6 @@ fn run() -> Result<ExitCode> {
             })
         }
         Command::Export {
-            plugin,
             format,
             out,
             target,
@@ -199,13 +196,12 @@ fn run() -> Result<ExitCode> {
                 ws,
                 code,
                 others(&root),
-                &plugin,
-                format.as_deref(),
+                &format,
                 target.as_deref(),
                 against.as_deref(),
             )?;
             let out = out.map(|o| lexical(&cwd.join(o)));
-            let written = report::write_export(&root, &plugin, out.as_deref(), produced)?;
+            let written = report::write_export(&root, &format, out.as_deref(), produced)?;
             let mut stdout = std::io::stdout().lock();
             for path in written {
                 let shown = path.strip_prefix(&root).unwrap_or(&path);
@@ -427,6 +423,11 @@ fn hook_dir(input: &serde_json::Value) -> Result<PathBuf> {
     std::env::current_dir().context("今のディレクトリが分からない")
 }
 
+/// MCP サーバーの実行ファイルを新しく置いたときに、AI に返す文面。
+// tag::session-start[]
+const SESSION_START_CONTEXT: &str = "owldex の MCP サーバーを今用意した。owldex のツールが使えなければ、/mcp で owldex を選んで Reconnect するようユーザーに伝える。起動し直すだけでは 15 分はつながらない";
+// end::session-start[]
+
 /// 実行ファイルを MCP サーバー用の置き場に置き、宣言されたプラグインの取得とコンパイルを済ませる。
 /// 新しく置いたときは、ユーザーと AI に、MCP サーバーにつなぎ直すよう示す。
 /// 失敗してもセッションは止めず、`systemMessage` でユーザーに示す。
@@ -441,9 +442,7 @@ fn session_start() -> Result<()> {
                     "owldex: MCP サーバーの実行ファイルを用意した。owldex の MCP サーバーにつながっていなければ、/mcp で owldex を選んで Reconnect する。Claude Code は失敗した MCP サーバーに 15 分は接続し直さないので、起動し直すだけではつながらない。"
                         .to_string(),
                 );
-                context = Some(
-                    "owldex の MCP サーバーの実行ファイルを、このセッションの起動と同時に用意した。owldex のツールが使えなければ、/mcp で owldex を選んで Reconnect するよう、ユーザーに伝える。起動し直すだけでは 15 分はつながらない。",
-                );
+                context = Some(SESSION_START_CONTEXT);
             }
             Ok(false) => {}
             Err(e) => messages.push(format!(

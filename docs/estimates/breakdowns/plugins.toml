@@ -171,3 +171,19 @@ guide = 1
 ["plugins.plan.check"]
 note = "file-name から spec-link までの 8 つの規則"
 rule = 8
+
+["plugins.decisions.ai-guide"]
+note = "要約、インデクス、記録の書き方の案内"
+guide = 1
+
+["plugins.plan.ai-guide"]
+note = "要約、インデクス、作業計画の書き方の案内"
+guide = 1
+
+["plugins.estimate.ai-guide"]
+note = "要約とインデクス。中身は内訳の書き方と工数の表の作り方の案内で数える"
+guide = 0
+
+["plugins.diagram.ai-guide"]
+note = "要約、インデクス、図の書き方の案内"
+guide = 1

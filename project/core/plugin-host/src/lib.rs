@@ -26,7 +26,7 @@ pub use declaration::{Declaration, PLUGIN_LIMIT, Source, read_declarations};
 pub use host::{Opened, Others};
 pub use manifest::{
     AttachedForm, CheckScope, Command, Guide, INSTRUCTIONS_LIMIT, Instructions, Manifest, Named,
-    Page, Ui, guide_uri, index_line,
+    Page, Read, Ui, guide_uri, index_line, read_line,
 };
 
 /// プラグインの表示を置く位置。
@@ -123,6 +123,8 @@ pub enum Error {
     Declaration { path: PathBuf, message: String },
     #[error("プラグイン `{name}`: {message}")]
     Plugin { name: String, message: String },
+    #[error("{0}")]
+    Format(String),
 }
 
 impl Error {
@@ -327,6 +329,14 @@ impl PluginHost {
         self.plugins.iter().map(|p| &p.manifest)
     }
 
+    /// 有効なプラグインの書き出しの形式。プラグインの並びの順。
+    pub fn export_formats(&self) -> impl Iterator<Item = &Named> {
+        self.plugins
+            .iter()
+            .filter(|p| p.manifest.implements("exporter"))
+            .flat_map(|p| &p.manifest.export_formats)
+    }
+
     /// wasm を読み込んで、版を確かめ、`manifest` を呼ぶ。
     pub(crate) fn inspect(&self, name: &str, component: &Component) -> Result<Manifest, Error> {
         let interfaces = interfaces(name, component, &self.engine)?;
@@ -466,9 +476,9 @@ impl PluginHost {
         Ok(out)
     }
 
-    /// プラグイン `plugin` の書き出しを呼び、書き出し先からの相対パスと中身の組を返す。
-    /// `format` を指定しなければ、プラグインの先頭の形式とする。`target` は書き出す対象の worktree の直下からのパス、
-    /// `against` は比べる相手の worktree の名前で、どちらもプラグインに渡すだけで本体は確かめない。ファイルは書かない。
+    /// 書き出しの形式 `format` を持つプラグインの書き出しを呼び、書き出し先からの相対パスと中身の組を返す。
+    /// `target` は書き出す対象の worktree の直下からのパス、`against` は比べる相手の worktree の名前で、
+    /// どちらもプラグインに渡すだけで本体は確かめない。ファイルは書かない。
     #[allow(clippy::too_many_arguments)]
     pub fn export(
         &self,
@@ -477,37 +487,29 @@ impl PluginHost {
         ws: Arc<Workspace>,
         code: Arc<CodeRefs>,
         others: Others,
-        plugin: &str,
-        format: Option<&str>,
+        format: &str,
         target: Option<&str>,
         against: Option<&str>,
     ) -> Result<Vec<(String, Vec<u8>)>, Error> {
-        let p = self.plugin(plugin)?;
-        if !p.manifest.implements("exporter") {
-            return Err(Error::plugin(plugin, "書き出しを持たない"));
-        }
-        let formats: Vec<&str> = p
-            .manifest
-            .export_formats
+        let p = self
+            .plugins
             .iter()
-            .map(|f| f.name.as_str())
-            .collect();
-        let format = match format {
-            Some(f) if formats.contains(&f) => f,
-            Some(f) => {
-                return Err(Error::plugin(
-                    plugin,
+            .find(|p| {
+                p.manifest.implements("exporter")
+                    && p.manifest.export_formats.iter().any(|f| f.name == format)
+            })
+            .ok_or_else(|| {
+                let formats: Vec<&str> = self.export_formats().map(|f| f.name.as_str()).collect();
+                Error::Format(if formats.is_empty() {
+                    format!("書き出しの形式 `{format}` はない。書き出せる形式はない")
+                } else {
                     format!(
-                        "書き出しの形式 `{f}` を持たない。持つのは {}",
+                        "書き出しの形式 `{format}` はない。書き出せるのは {}",
                         list(&formats)
-                    ),
-                ));
-            }
-            None => formats
-                .first()
-                .copied()
-                .ok_or_else(|| Error::plugin(plugin, "書き出しの形式を申告していない"))?,
-        };
+                    )
+                })
+            })?;
+        let plugin = p.manifest.name.as_str();
         let ctx = self.context(root, files, ws, code, others);
         let (mut store, pre) = self.instance_pre(p, &ctx)?;
         let indices = wit_exporter::GuestIndices::new(&pre)
@@ -788,6 +790,19 @@ fn check_conflicts<'a>(manifests: impl Iterator<Item = &'a Manifest>) -> Result<
                 ));
             }
             if let Some(f) = a
+                .export_formats
+                .iter()
+                .find(|f| b.export_formats.iter().any(|g| g.name == f.name))
+            {
+                return Err(Error::plugin(
+                    &b.name,
+                    format!(
+                        "書き出しの形式 `{}` がプラグイン `{}` とぶつかる",
+                        f.name, a.name
+                    ),
+                ));
+            }
+            if let Some(f) = a
                 .attached_forms
                 .iter()
                 .find(|f| b.attached_forms.contains(f))
@@ -896,5 +911,27 @@ mod tests {
         a.attached_forms = vec![form.clone()];
         b.attached_forms = vec![form];
         assert!(check_conflicts([&a, &b].into_iter()).is_err());
+    }
+
+    // owldex-test: plugin-host.export-destination
+    #[test]
+    fn 書き出しの形式の名前がぶつかれば誤りにする() {
+        let mut a = manifest("a");
+        let mut b = manifest("b");
+        let format = |name: &str| Named {
+            name: name.to_string(),
+            description: String::new(),
+        };
+        a.export_formats = vec![format("pdf")];
+        b.export_formats = vec![format("svg")];
+        assert!(check_conflicts([&a, &b].into_iter()).is_ok());
+        b.export_formats.push(format("pdf"));
+        let e = check_conflicts([&a, &b].into_iter())
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.contains("書き出しの形式 `pdf` がプラグイン `a` とぶつかる"),
+            "{e}"
+        );
     }
 }

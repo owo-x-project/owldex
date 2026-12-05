@@ -33,10 +33,13 @@ impl manifest::Guest for Pdf {
             check_scope: manifest::CheckScope::empty(),
             rules: vec![],
             block_macros: vec![],
+            // tag::tools[]
             export_formats: vec![manifest::ExportFormat {
                 name: "pdf".to_string(),
-                description: "正本の全体か、ノードか、文書を 1 つの PDF にする".to_string(),
+                description: "正本の全体か、指定したディレクトリか文書を、1 つの PDF にする"
+                    .to_string(),
             }],
+            // end::tools[]
             commands: vec![],
             ui: manifest::Ui {
                 beside_document: false,

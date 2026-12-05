@@ -6,7 +6,7 @@ use common::{copy_fixture_outside_git as copy_fixture, owldex, stdout};
 
 // owldex-test: plugin-host.export-destination
 #[test]
-fn export_はプラグインの書き出しを既定か指定した書き出し先に書く() {
+fn export_は形式の書き出しを既定か指定した書き出し先に書く() {
     let root = copy_fixture("daemon", "export");
     std::fs::copy(common::probe_wasm(), root.join("probe.wasm")).unwrap();
     std::fs::write(
@@ -15,23 +15,20 @@ fn export_はプラグインの書き出しを既定か指定した書き出し�
     )
     .unwrap();
 
-    let out = owldex(&root, &["export", "probe"]);
-    assert_eq!(stdout(&out), "wrote: .owldex/out/probe/list.txt\n");
+    let out = owldex(&root, &["export", "list"]);
+    assert_eq!(stdout(&out), "wrote: .owldex/out/list/list.txt\n");
     assert_eq!(
-        std::fs::read_to_string(root.join(".owldex/out/probe/list.txt")).unwrap(),
+        std::fs::read_to_string(root.join(".owldex/out/list/list.txt")).unwrap(),
         "docs/specs/a/index.adoc\ndocs/specs/b/index.adoc\ndocs/specs/index.adoc"
     );
 
-    let out = owldex(
-        &root.join("docs"),
-        &["export", "probe", "count", "--out", "../dist"],
-    );
+    let out = owldex(&root.join("docs"), &["export", "count", "--out", "../dist"]);
     assert_eq!(stdout(&out), "wrote: dist/count.txt\n");
     assert_eq!(
         std::fs::read_to_string(root.join("dist/count.txt")).unwrap(),
         "3"
     );
 
-    let out = owldex(&root, &["export", "probe", "pdf"]);
+    let out = owldex(&root, &["export", "pdf"]);
     assert_eq!(out.status.code(), Some(2));
 }

@@ -62,10 +62,13 @@ fn estimate_show_は見積もり表を返し_against_で比べる_worktree_を�
 fn csv_と_markdown_に書き出し_差分は比べる_worktree_を指定して書き出す() {
     let (main, wt, _) = estimate_repo("estimate-export");
 
-    let out = owldex(&main, &["export", "estimate"]);
+    let out = owldex(&main, &["export", "estimate-csv"]);
     assert!(out.status.success(), "{out:?}");
-    assert_eq!(stdout(&out), "wrote: .owldex/out/estimate/estimate.csv\n");
-    let csv = std::fs::read_to_string(main.join(".owldex/out/estimate/estimate.csv")).unwrap();
+    assert_eq!(
+        stdout(&out),
+        "wrote: .owldex/out/estimate-csv/estimate.csv\n"
+    );
+    let csv = std::fs::read_to_string(main.join(".owldex/out/estimate-csv/estimate.csv")).unwrap();
     let lines: Vec<&str> = csv.trim_start_matches('\u{feff}').lines().collect();
     assert_eq!(
         lines,
@@ -76,9 +79,10 @@ fn csv_と_markdown_に書き出し_差分は比べる_worktree_を指定して�
         ]
     );
 
-    let out = owldex(&main, &["export", "estimate", "markdown"]);
+    let out = owldex(&main, &["export", "estimate-markdown"]);
     assert!(out.status.success(), "{out:?}");
-    let md = std::fs::read_to_string(main.join(".owldex/out/estimate/estimate.md")).unwrap();
+    let md =
+        std::fs::read_to_string(main.join(".owldex/out/estimate-markdown/estimate.md")).unwrap();
     assert!(
         md.starts_with(
             "見積もり（単位: 人日）\n\n残り 8.4 / 全体 13.7\n\n実装ありで補正した全体 11.9\n\n"
@@ -87,10 +91,11 @@ fn csv_と_markdown_に書き出し_差分は比べる_worktree_を指定して�
     );
     assert!(md.contains("| 合計 |"), "{md}");
 
-    let out = owldex(&wt, &["export", "estimate", "--against", "main"]);
+    let out = owldex(&wt, &["export", "estimate-csv", "--against", "main"]);
     assert!(out.status.success(), "{out:?}");
     let csv =
-        std::fs::read_to_string(wt.join(".owldex/out/estimate/estimate-against-main.csv")).unwrap();
+        std::fs::read_to_string(wt.join(".owldex/out/estimate-csv/estimate-against-main.csv"))
+            .unwrap();
     let lines: Vec<&str> = csv.trim_start_matches('\u{feff}').lines().collect();
     assert_eq!(
         lines,
@@ -105,7 +110,7 @@ fn csv_と_markdown_に書き出し_差分は比べる_worktree_を指定して�
         ]
     );
 
-    let out = owldex(&wt, &["export", "estimate", "--against", "nothing"]);
+    let out = owldex(&wt, &["export", "estimate-csv", "--against", "nothing"]);
     assert!(!out.status.success());
     assert!(
         String::from_utf8_lossy(&out.stderr).contains("worktree `nothing` がない"),

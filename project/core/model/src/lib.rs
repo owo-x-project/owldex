@@ -7,7 +7,7 @@ pub mod tree;
 
 use std::path::{Path, PathBuf};
 
-pub use parse::parse_document;
+pub use parse::{parse_document, parse_document_in};
 
 /// 文書モデルを作れなかったときの誤り。
 #[derive(Debug, thiserror::Error)]
@@ -191,6 +191,8 @@ pub struct Document {
     pub references: Vec<Reference>,
     /// 参照の先として使える ID（明示した ID とセクションの ID）。
     pub anchors: Vec<String>,
+    /// include を読む worktree の直下。`None` なら include を展開しない。
+    pub include_root: Option<std::path::PathBuf>,
 }
 
 impl Document {
@@ -229,7 +231,7 @@ impl Workspace {
     pub fn load(root: &Path) -> Result<Self, Error> {
         let mut ws = Self::scan(root)?;
         let paths = ws.document_paths();
-        ws.documents = parse_all(&ws.specs_dir(), &paths)?;
+        ws.documents = parse_all(root, &ws.specs_dir(), &paths)?;
         Ok(ws)
     }
 
@@ -272,7 +274,7 @@ impl Workspace {
             }
         }
         let mut out: Vec<String> = old.into_keys().collect();
-        let parsed = parse_all(&next.specs_dir(), &reread)?;
+        let parsed = parse_all(&next.root, &next.specs_dir(), &reread)?;
         out.extend(reread);
         kept.extend(parsed);
         kept.sort_by(|a, b| a.path.cmp(&b.path));
@@ -380,7 +382,7 @@ fn read_dir_sorted(dir: &Path) -> Result<Vec<(String, bool)>, Error> {
 }
 
 /// 文書を並列に読む。
-fn parse_all(specs: &Path, paths: &[String]) -> Result<Vec<Document>, Error> {
+fn parse_all(root: &Path, specs: &Path, paths: &[String]) -> Result<Vec<Document>, Error> {
     let threads = std::thread::available_parallelism()
         .map_or(1, |n| n.get())
         .min(paths.len().max(1));
@@ -398,7 +400,7 @@ fn parse_all(specs: &Path, paths: &[String]) -> Result<Vec<Document>, Error> {
                                     path: full.clone(),
                                     source,
                                 })?;
-                            Ok(parse_document(p, source))
+                            Ok(parse_document_in(root, p, source))
                         })
                         .collect()
                 })

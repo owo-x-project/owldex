@@ -14,8 +14,11 @@ fn 担当ごとにファイル名の順で並べ_番号と_after_から状態と
             "docs/plans/main/phase-02-auto-b.md",
             Some("# 二つ目\n\n本文\n"),
         ),
-        file("docs/plans/main/phase-01-review-a.md", Some("# 一つ目\n")),
-        file("docs/plans/main/phase-01a-built-c.md", None),
+        file(
+            "docs/plans/main/phase-01-discussion-a.md",
+            Some("# 一つ目\n"),
+        ),
+        file("docs/plans/main/phase-01a-review-c.md", None),
         file(
             "docs/plans/sub/phase-01-auto-x--after-main-02.md",
             Some("本文だけ\n"),
@@ -38,8 +41,8 @@ fn 担当ごとにファイル名の順で並べ_番号と_after_から状態と
     assert_eq!(
         all["main"],
         [
-            e("main", "01", "review", "一つ目", &[]),
-            e("main", "01a", "built", "c", &["01"]),
+            e("main", "01", "discussion", "一つ目", &[]),
+            e("main", "01a", "review", "c", &["01"]),
             e("main", "02", "auto", "二つ目", &["01a"]),
         ]
     );

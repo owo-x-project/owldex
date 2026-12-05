@@ -3,7 +3,7 @@
 ## 開始時の指示
 
 ```text
-docs/plans/main/phase-15i-built-other-repository.md を読み、使うリポジトリをユーザーと決めてから、owldex を入れて最初から通して使い、見つけたことを直して、フェーズを閉じる。
+docs/plans/main/phase-15i-review-other-repository.md を読み、使うリポジトリをユーザーと決めてから、owldex を入れて最初から通して使い、見つけたことを直して、フェーズを閉じる。
 ```
 
 ## 目的と前提

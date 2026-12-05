@@ -63,3 +63,11 @@ JSON として読めない行と、`about` を文字列で書いていない行�
 
 [[plugins.decisions.show-beside-specs]]正本の横に示す::
 UI では、記録を `about` の指す正本の横に示す。
+
+[[plugins.decisions.ai-guide]]AI に記録の書き方を案内する::
+AI 向けの案内として、次の要約、インデクス、書き方を渡す。
++
+[source,rust]
+----
+include::../../../../project/plugins/decisions/src/lib.rs[tag=instructions]
+----

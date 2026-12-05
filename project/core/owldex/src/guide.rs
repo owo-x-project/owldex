@@ -4,27 +4,106 @@
 use owldex_plugin_host::{Manifest, guide_uri, index_line};
 use serde_json::{Value, json};
 
-/// 本体の要約。
-const SUMMARY: &str = "\
-owldex は、このリポジトリの `docs/` にある正本（`docs/specs/`）、取捨選択の記録、作業計画を管理する。
-- 正本と `docs/` の配下のファイルは Edit と Write で書く。書いた直後に検査の結果が返るので、見つかった問題を直す
-- 正本を探すときは `search`、要件や文書を参照している箇所を探すときは `refs`、全体を検査するときは `check` を使う
-- ノードや文書を移すときは、要件の ID と参照をまとめて書き換える `mv` を使う
-- プラグインの形式で書き出すときは `export` を使う
-- ユーザーに伝えるときは、要件の ID、取捨選択の記録の ID、作業計画のフェーズの番号などの人向けでない識別子を使わない。要件はノードの名前と見出しで、フェーズは内容で伝え、根拠はファイルへのリンクで示す。ユーザーが自分から挙げたときと、道具の引数に渡すときは使ってよい";
+// 本体の要約。owldex の概要と、どの作業でも守るルールだけを書く。インデクスは GUIDES から作る。
+// tag::summary[]
+const SUMMARY: &str = r#"owldex は、このリポジトリの `docs/` にある正本と、それにまつわる文書を管理する。
+- `docs/` の配下は Edit と Write で書く。書いた直後に検査の結果が返るので、見つかった問題を直す
+- `docs/` を探す・読むときは、owldex のツールを優先する
+- ユーザーに伝えるときは、人向けでない識別子を使わない。必ず owldex://guide/conversation を読む"#;
+// end::summary[]
 
-/// 本体の書き方。何をするときに読むか、名前、中身。
-const GUIDES: [(&str, &str, &str); 1] = [(
-    "正本を書く・直すとき",
-    "conventions",
-    include_str!("../../../../docs/specs/conventions/index.adoc"),
-)];
+/// 本体の書き方。
+struct Guide {
+    /// 何をするときに読むか
+    when: &'static str,
+    name: &'static str,
+    content: &'static str,
+    /// インデクスに載せるか。載せないものは、要約のルールから指す
+    indexed: bool,
+}
+
+// tag::guides[]
+const GUIDES: [Guide; 3] = [
+    Guide {
+        when: "正本を書く・直すとき",
+        name: "conventions",
+        content: CONVENTIONS,
+        indexed: true,
+    },
+    Guide {
+        when: "要件を実装する・テストを書くとき",
+        name: "code",
+        content: CODE,
+        indexed: true,
+    },
+    Guide {
+        when: "ユーザーに伝えるとき",
+        name: "conversation",
+        content: CONVERSATION,
+        indexed: false,
+    },
+];
+// end::guides[]
+
+// tag::conventions[]
+const CONVENTIONS: &str = r#"正本は `docs/specs/` に AsciiDoc で書く。今の事実だけを書き、訂正や変更の経緯、予定は書かない
+
+置き方
+- ディレクトリをノードとし、独自の要件を持つまとまり（ドメインやサブシステム）が現れたときに切る。長くなっただけでは切らない
+- ノードには `index.adoc` を必ず置き、必要なものだけ `requirements.adoc`、`architecture.adoc`、`design.adoc` を置く
+  - `index.adoc`: そのノードが何か、範囲、用語、同じノードの文書と子のノードへのリンク
+  - `requirements.adoc`: 外から見て満たすべきこと（振る舞い、制約、品質）。実現の方法は書かない
+  - `architecture.adoc`: 構成要素の分け方、境界、要素どうしの関係、横断する方針
+  - `design.adoc`: そのノードが要件をどう満たすか（データ、処理、インターフェース）
+- `index.adoc` しかないノードでは、要件を `index.adoc` の「== 要件」の節に書く。ほかのファイルを置いたら、要件を `requirements.adoc` に移す
+- `index.adoc` の末尾に「== 文書」と「== ノード」の節を置き、同じノードの文書と子のノードの `index.adoc` を xref で並べる
+- ノードとファイルの名前は、内容が分かる短い英語を小文字で書き、単語はハイフンでつなぐ
+- 図などの付随ファイルは、使う正本と同じノードに `<名前>.<種類>.<拡張子>` で置き、正本からは `image::` で指す
+- ルートの `index.adoc` からリンクをたどって、すべての文書と付随ファイルに届くようにする
+
+書き方
+- 文書の頭には `= タイトル`、`:description:`（1 行の説明）、`:toc: left` だけを書く
+- 要件は 1 つを説明リストの 1 項目で書く。行頭の `[[<ID>]]` に続けて見出しを書き、`::` の後に本文を書く。細部は `+` でつないだ open block に書く
+- 要件の ID は、ノードのパスをドットでつなぎ、最後に要件の名前を付ける（例: `commerce.checkout.card-payment`）。小文字の英字、数字、ハイフン、ドットだけを使い、連番は使わない
+- ほかの文書への参照は `xref:<相対パス>#<ID>[<見出し>]` で書く
+- `design.adoc` と `architecture.adoc` はセクションで自由に構成し、そのノードの要件をすべて xref で示す。設計で足すことがない要件は「要件のとおりに作るもの」の節に並べる
+- 正本には、コードを読まなくても知りたいことを書き、コードを読めば分かる細部は書かない。コードの細部を見せたいときは、書き写さず、コードの中のタグで囲んだ範囲を `include::<相対パス>[tag=<名前>]` で示す
+- 英語の語順を写した文、意味の伝わらない名詞の連結、独自の略語を使わない"#;
+// end::conventions[]
+
+// tag::conversation[]
+const CONVERSATION: &str = r#"ユーザーに伝えるときは、人が読んでも中身の分からない識別子を使わない
+- 要件は ID ではなく、置かれている文書の題と要件の見出しで伝える（例: 決済の「カードで支払える」要件）
+- ほかの識別子も、名前や中身で言い換える
+- 根拠は、識別子の代わりにファイルへのリンクで示す
+- ユーザーが自分から識別子を挙げたときと、ツールの引数に渡すときは使ってよい
+- 日本語で伝えるときは、英語を安直に直訳した言い回しを使わない"#;
+// end::conversation[]
+
+// tag::code[]
+const CODE: &str = r#"要件を実装するコードとテストのコードから、その要件をコメントで指す
+- 実装のコードには `owldex-impl: <要件の ID>`、テストのコードには `owldex-test: <要件の ID>` と書く
+- そのコードの言語のコメントで、1 行に 1 件だけを、単独の行で書く
+- 実装から指した要件をテストから指していなければ検査が示すので、テストを書いて指す
+- 要件の ID が分からなければ `search` で探す
+
+コードと正本に書くことを分ける
+- 正本には、コードを読まなくても知りたいことを書く。満たすべきこと、構成と境界、データや処理やインターフェースの形
+- コードには、その実現と、コードを読めば分かる細部を書き、細部を正本に書き写さない。正本で細部を見せたいときは、コードの範囲をタグで囲み、正本から include で示す
+
+コメントは、読んで勘違いしそうなことと、後から「なぜこうしたのか」と疑問になりそうなことだけを書く。コードで表せることは書かない
+
+`tag::<名前>[]` と `end::<名前>[]` のコメントで囲んだ範囲は、正本が include で表示している
+- タグは消さない
+- 中身を変えたら、`docs/specs/` を `tag=<名前>` で探し、include している文書の前後の記述が今の中身と合っているかを読んで確かめ、合わなければ正本を直す"#;
+// end::code[]
 
 /// 本体のインデクスの行。
 pub fn core_index() -> Vec<String> {
     GUIDES
         .iter()
-        .map(|(when, name, _)| index_line(when, &guide_uri(None, name)))
+        .filter(|g| g.indexed)
+        .map(|g| index_line(g.when, &guide_uri(None, g.name)))
         .collect()
 }
 
@@ -46,7 +125,7 @@ pub fn instructions<'a>(manifests: impl Iterator<Item = &'a Manifest>) -> String
 pub fn resources<'a>(manifests: impl Iterator<Item = &'a Manifest>) -> Vec<Value> {
     let mut out: Vec<Value> = GUIDES
         .iter()
-        .map(|(when, name, content)| resource(guide_uri(None, name), name, when, content))
+        .map(|g| resource(guide_uri(None, g.name), g.name, g.when, g.content))
         .collect();
     for m in manifests {
         for g in m.instructions.iter().flat_map(|i| &i.guides) {

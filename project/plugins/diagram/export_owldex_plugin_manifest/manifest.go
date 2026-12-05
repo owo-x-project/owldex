@@ -2,6 +2,8 @@
 package export_owldex_plugin_manifest
 
 import (
+	_ "embed"
+
 	"wit_component/d2doc"
 	m "wit_component/owldex_plugin_manifest"
 
@@ -10,6 +12,28 @@ import (
 
 // Version はプラグインの版。
 const Version = "0.1.0"
+
+// tag::instructions[]
+const summary = "D2 で描いた図を正本に付ける。"
+
+// writing.txt は書き方 writing の中身。Go の生の文字列はバッククォートを含められないので、ファイルにして埋め込む。
+//
+//go:embed writing.txt
+var writing string
+
+func instructions() m.Instructions {
+	return m.Instructions{
+		Summary: summary,
+		Guides: []m.Guide{{
+			When:    "図を描く・直すとき",
+			Name:    "writing",
+			Content: writing,
+		}},
+		Reads: []m.Read{},
+	}
+}
+
+// end::instructions[]
 
 func Get() m.Info {
 	forms := make([]m.AttachedForm, len(d2doc.Kinds))
@@ -30,13 +54,15 @@ func Get() m.Info {
 		CheckScope:  m.CheckScope_AttachedFiles | m.CheckScope_SpecDocuments,
 		Rules:       rules,
 		BlockMacros: []string{},
+		// tag::tools[]
 		ExportFormats: []m.ExportFormat{{
 			Name:        "svg",
 			Description: "D2 のファイルごとに、docs/specs/ からのパスのまま <名前>.<図の種類>.svg を書く",
 		}},
+		// end::tools[]
 		Commands:     []m.Command{},
 		Ui:           m.Ui{Pages: []m.Page{}, CustomElements: []string{}},
-		Instructions: witTypes.None[m.Instructions](),
+		Instructions: witTypes.Some(instructions()),
 	}
 }
 

@@ -95,7 +95,7 @@ fn コマンドに引数の_json_を渡し_結果の文字列を受け取る() {
 
 // owldex-test: plugin-host.export-destination
 #[test]
-fn 書き出しは形式を省くと先頭の形式で呼び_中身を返すだけでファイルを書かない() {
+fn 書き出しは形式で呼び_中身を返すだけでファイルを書かない() {
     let root = common::temp_repo("probe");
     let host = probe(&root);
     let (files, ws, code) = args(&root);
@@ -108,8 +108,7 @@ fn 書き出しは形式を省くと先頭の形式で呼び_中身を返すだ�
             ws.clone(),
             code.clone(),
             Others::none(),
-            "probe",
-            None,
+            "list",
             None,
             None,
         )
@@ -133,8 +132,7 @@ fn 書き出しは形式を省くと先頭の形式で呼び_中身を返すだ�
             ws.clone(),
             code.clone(),
             Others::none(),
-            "probe",
-            Some("count"),
+            "count",
             None,
             None,
         )
@@ -148,20 +146,11 @@ fn 書き出しは形式を省くと先頭の形式で呼び_中身を返すだ�
     );
 
     let err = host
-        .export(
-            &root,
-            files,
-            ws,
-            code,
-            Others::none(),
-            "probe",
-            Some("pdf"),
-            None,
-            None,
-        )
+        .export(&root, files, ws, code, Others::none(), "pdf", None, None)
         .unwrap_err();
     assert!(
-        err.to_string().contains("`list`、`count`、`views`"),
+        err.to_string()
+            .contains("形式 `pdf` はない。書き出せるのは `list`、`count`、`views`"),
         "{err}"
     );
     assert_eq!(tracked_files(&root).unwrap(), before);
@@ -215,8 +204,7 @@ fn ほかの_worktree_を名前で開き_正本の要件と参照とファイル
             ws.clone(),
             code.clone(),
             Others::none(),
-            "probe",
-            Some("count"),
+            "count",
             None,
             Some("main"),
         )
@@ -241,8 +229,7 @@ fn 書き出す対象をそのままプラグインに渡す() {
             ws,
             code,
             Others::none(),
-            "probe",
-            Some("count"),
+            "count",
             Some("docs/specs/../outside"),
             None,
         )
@@ -261,17 +248,7 @@ fn 書き出しの中から_受け持つプラグインに表示させ_呼ばれ
     let host = probe(&root);
     let (files, ws, code) = args(&root);
     let out = host
-        .export(
-            &root,
-            files,
-            ws,
-            code,
-            Others::none(),
-            "probe",
-            Some("views"),
-            None,
-            None,
-        )
+        .export(&root, files, ws, code, Others::none(), "views", None, None)
         .unwrap();
     let text = String::from_utf8(out[0].1.clone()).unwrap();
     let lines: Vec<&str> = text.lines().collect();

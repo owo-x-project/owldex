@@ -31,7 +31,7 @@ fn search_properties() -> serde_json::Map<String, Value> {
             "kind",
             "結果の単位。requirement、section、document のどれか。省略するとすべて",
         ),
-        ("under", "ノードのパスの前方一致（例: ui/）"),
+        ("under", "docs/specs/ からのパスの前方一致（例: ui/）"),
         ("refs", "この要件の ID か文書のパスを参照している"),
         (
             "has",
@@ -64,15 +64,28 @@ pub fn list(state: &State) -> Vec<Value> {
             "additionalProperties": false,
         }),
     );
+    let formats: Vec<_> = state.host.iter().flat_map(|h| h.export_formats()).collect();
+    let mut format = json!({ "type": "string" });
+    if formats.is_empty() {
+        format["description"] = json!("書き出しの形式。書き出せる形式はない");
+    } else {
+        format["enum"] = json!(formats.iter().map(|f| &f.name).collect::<Vec<_>>());
+        let lines: Vec<String> = formats
+            .iter()
+            .map(|f| format!("- {}: {}", f.name, f.description))
+            .collect();
+        format["description"] = json!(format!("書き出しの形式\n{}", lines.join("\n")));
+    }
+    // tag::tools[]
     let mut tools = vec![
         json!({
             "name": "check",
-            "description": "今の worktree の docs/ を検査し、見つけた問題を 1 行 1 件で返す。直さない",
+            "description": "今の worktree の docs/ を検査し、見つけた問題を 1 行 1 件で直さず返す",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
         }),
         json!({
             "name": "search",
-            "description": "条件を組み合わせて正本を探す。条件はすべて AND で組み合わせ、除く条件は not に書く",
+            "description": "語、場所、参照、テストや実装からの参照の条件すべてに合う正本の要件、節、文書を探し、除く条件は not に書く",
             "inputSchema": { "type": "object", "properties": search, "additionalProperties": false },
         }),
         json!({
@@ -92,23 +105,22 @@ pub fn list(state: &State) -> Vec<Value> {
         }),
         json!({
             "name": "export",
-            "description": "プラグインの書き出しを呼び、書き出し先に書く。書き出し先の既定は .owldex/out/<プラグインの名前>/",
+            "description": "正本を指定した形式で書き出し、書き出し先を指定しなければ .owldex/out/<形式>/ に書く",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "plugin": { "type": "string", "description": "プラグインの名前" },
-                    "format": { "type": "string", "description": "書き出しの形式。省略するとプラグインの既定の形式" },
+                    "format": format,
                     "out": { "type": "string", "description": "書き出し先のディレクトリ。worktree の直下からのパス" },
-                    "target": { "type": "string", "description": "書き出す対象。worktree の直下からのパス。対象を使わないプラグインは無視する" },
-                    "against": { "type": "string", "description": "比べる相手の worktree の名前。メインの worktree は main。差分を書き出すプラグインだけが使う" },
+                    "target": { "type": "string", "description": "書き出す対象。worktree の直下からのパス。使わない形式では無視する" },
+                    "against": { "type": "string", "description": "比べる相手の worktree の名前。メインの worktree は main。差分を書き出す形式だけが使う" },
                 },
-                "required": ["plugin"],
+                "required": ["format"],
                 "additionalProperties": false,
             },
         }),
         json!({
             "name": "mv",
-            "description": "docs/specs/ の中のノードや文書を移し、要件の ID と参照をまとめて書き換え、書き換えたファイルと検査の結果を返す",
+            "description": "docs/specs/ の中のディレクトリや文書を移し、要件の ID と参照をまとめて書き換え、書き換えたファイルと検査の結果を返す",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -120,6 +132,7 @@ pub fn list(state: &State) -> Vec<Value> {
             },
         }),
     ];
+    // end::tools[]
     if let Some(host) = &state.host {
         for m in host.manifests() {
             for c in &m.commands {
@@ -271,8 +284,7 @@ fn refs(state: &State, worktree: &str, args: &Value) -> Result<String, String> {
 }
 
 fn export(state: &State, worktree: &str, args: &Value) -> Result<String, String> {
-    let plugin = string_arg(args, "plugin")?;
-    let format = args.get("format").and_then(Value::as_str);
+    let format = string_arg(args, "format")?;
     let out = args.get("out").and_then(Value::as_str).map(PathBuf::from);
     let target = args.get("target").and_then(Value::as_str);
     let against = args.get("against").and_then(Value::as_str);
@@ -288,13 +300,12 @@ fn export(state: &State, worktree: &str, args: &Value) -> Result<String, String>
             wt.ws.clone(),
             wt.code.clone(),
             state.others(),
-            plugin,
             format,
             target,
             against,
         )
         .map_err(|e| e.to_string())?;
-    let written = report::write_export(&wt.root, plugin, out.as_deref(), files)
+    let written = report::write_export(&wt.root, format, out.as_deref(), files)
         .map_err(|e| format!("{e:#}"))?;
     let lines: Vec<String> = written
         .iter()

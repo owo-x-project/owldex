@@ -1,0 +1,33 @@
+図は D2 で書き、使う正本と同じディレクトリに `<名前>.<図の種類>.d2` で置き、正本から `image::` で指す
+- 図の種類は次のどれか
+  - `context`: システムと外部（利用者、外部のサービス）との関係。ルートの architecture.adoc に置く
+  - `component`: 構成要素とその依存の関係。すべての architecture.adoc に置く
+  - `deployment`: 配置（実行の環境、ネットワーク）
+  - `sequence`: やり取りの順序
+  - `flow`: 処理や業務の流れ
+  - `state`: 状態の移り変わり
+- 取り込むだけの D2 のファイルと、アイコンなどの画像は `docs/specs/` の外に置き、相対パスで指す。worktree の外と、git が無視するファイルは読めない
+- 配置の処理は TALA が既定で、線は直角に引かれる。`layout-engine` は、ほかの処理がどうしても要るときだけ書く
+- 色は直に書かない。OS が暗い設定のときに、図の色が切り替わらなくなる
+
+例
+
+`docs/specs/commerce/architecture.adoc` の中で図を示す
+
+```asciidoc
+image::commerce.component.d2[決済の構成]
+```
+
+`docs/specs/commerce/commerce.component.d2`
+
+```d2
+customer: 利用者 {shape: person}
+checkout: 決済 {
+  api: 決済の API
+  db: 注文 {shape: cylinder}
+  api -> db: 注文を書く
+}
+psp: 決済代行
+customer -> checkout.api: 注文を支払う
+checkout.api -> psp: 与信を取る
+```

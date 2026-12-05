@@ -58,11 +58,21 @@ pub struct Guide {
     pub content: String,
 }
 
+/// リソースでないものを読ませるインデクスの組。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Read {
+    /// 何をするときに読むか
+    pub when: String,
+    /// 読むもの
+    pub target: String,
+}
+
 /// AI 向けの案内。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Instructions {
     pub summary: String,
     pub guides: Vec<Guide>,
+    pub reads: Vec<Read>,
 }
 
 /// プラグイン 1 つの見出し、要約、インデクスの長さの上限（文字の数）。
@@ -76,9 +86,14 @@ pub fn guide_uri(plugin: Option<&str>, name: &str) -> String {
     }
 }
 
-/// インデクスの 1 行（`- <何をするとき>: <リソースの名前> を読む`）。
+/// リソースを読ませるインデクスの 1 行（`- <何をするとき>は、<リソースの名前> を読んでから進める`）。
 pub fn index_line(when: &str, uri: &str) -> String {
-    format!("- {when}: {uri} を読む")
+    format!("- {when}は、{uri} を読んでから進める")
+}
+
+/// リソースでないものを読ませるインデクスの 1 行（`- <何をするとき>は、<読むもの>を読んでから進める`）。
+pub fn read_line(when: &str, target: &str) -> String {
+    format!("- {when}は、{target}を読んでから進める")
 }
 
 /// プラグインが何をするか。
@@ -174,18 +189,30 @@ impl Manifest {
                         content: g.content,
                     })
                     .collect(),
+                reads: i
+                    .reads
+                    .into_iter()
+                    .map(|r| Read {
+                        when: r.when,
+                        target: r.target,
+                    })
+                    .collect(),
             }),
             interfaces,
         }
     }
 
-    /// インデクスの行。書き方がなければ空。
+    /// インデクスの行。書き方の組、リソースでないものの組の順。案内がなければ空。
     pub fn index(&self) -> Vec<String> {
-        self.instructions
+        let Some(i) = &self.instructions else {
+            return vec![];
+        };
+        let guides = i
+            .guides
             .iter()
-            .flat_map(|i| &i.guides)
-            .map(|g| index_line(&g.when, &guide_uri(Some(&self.name), &g.name)))
-            .collect()
+            .map(|g| index_line(&g.when, &guide_uri(Some(&self.name), &g.name)));
+        let reads = i.reads.iter().map(|r| read_line(&r.when, &r.target));
+        guides.chain(reads).collect()
     }
 
     /// サーバーの指示文に載せる、見出し、要約、インデクス。案内がなければ `None`。
@@ -253,6 +280,7 @@ mod tests {
                         content: "中身".to_string(),
                     })
                     .collect(),
+                reads: vec![],
             }),
             interfaces: vec![],
         }
@@ -269,6 +297,22 @@ mod tests {
             .instructions_error()
             .unwrap();
         assert!(e.contains("300 文字までにする"), "{e}");
+    }
+
+    #[test]
+    fn インデクスは書き方の組_リソースでないものの組の順に並べる() {
+        let mut m = with("要約", &[("書くとき", "writing")]);
+        m.instructions.as_mut().unwrap().reads.push(Read {
+            when: "案を出すとき".to_string(),
+            target: "docs/x/ の記録".to_string(),
+        });
+        assert_eq!(
+            m.index(),
+            vec![
+                "- 書くときは、owldex://guide/p/writing を読んでから進める",
+                "- 案を出すときは、docs/x/ の記録を読んでから進める",
+            ]
+        );
     }
 
     #[test]

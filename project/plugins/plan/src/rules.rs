@@ -38,12 +38,12 @@ pub trait Specs {
 }
 
 /// フェーズの種類。
-pub const KINDS: [&str; 3] = ["auto", "review", "built"];
+pub const KINDS: [&str; 3] = ["auto", "discussion", "review"];
 
 /// すべてのフェーズに要る見出し。
 const HEADINGS_ALWAYS: [&str; 3] = ["開始時の指示", "目的と前提", "完了条件"];
-/// `review` のほかのフェーズに要る見出し。
-const HEADINGS_UNLESS_REVIEW: [&str; 2] = ["作業", "受け持つ置き場"];
+/// `discussion` のほかのフェーズに要る見出し。
+const HEADINGS_UNLESS_DISCUSSION: [&str; 2] = ["作業", "受け持つ置き場"];
 /// 本文の並びの順。
 const HEADING_ORDER: [&str; 5] = [
     "開始時の指示",
@@ -145,7 +145,7 @@ pub fn parse_phase(assignee: &str, file: &str) -> Result<Phase, String> {
     }
     if !KINDS.contains(&kind) {
         return Err(format!(
-            "種類 `{kind}` は `auto`、`review`、`built` のどれかにする"
+            "種類 `{kind}` は `auto`、`discussion`、`review` のどれかにする"
         ));
     }
     if !is_name(content) {
@@ -386,10 +386,10 @@ pub fn check_body(path: &str, phase: &Phase, text: &str, out: &mut Vec<Finding>)
         .filter(|(_, level, _)| *level == 2)
         .map(|(_, _, t)| t.as_str())
         .collect();
-    let review = phase.kind == "review";
+    let discussion = phase.kind == "discussion";
     for name in HEADING_ORDER {
-        let required =
-            HEADINGS_ALWAYS.contains(&name) || (!review && HEADINGS_UNLESS_REVIEW.contains(&name));
+        let required = HEADINGS_ALWAYS.contains(&name)
+            || (!discussion && HEADINGS_UNLESS_DISCUSSION.contains(&name));
         if required && !h2.contains(name) {
             out.push(Finding::at(
                 path,

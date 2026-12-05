@@ -125,7 +125,8 @@ fn 編集の直後のフックは_編集したファイルとそれを参照す�
         "docs/specs/a/index.adoc:10:1: error[broken-reference]: 参照の先 `a/nothing.adoc` がない\n\
          docs/specs/b/index.adoc:10:1: error[broken-anchor]: アンカー `a.one` が `docs/specs/a/index.adoc` にない\n\
          \n\
-         - 正本を書く・直すとき: owldex://guide/conventions を読む"
+         - 正本を書く・直すときは、owldex://guide/conventions を読んでから進める\n\
+         - 要件を実装する・テストを書くときは、owldex://guide/code を読んでから進める"
     );
     assert_eq!(std::fs::read_to_string(&a).unwrap(), text);
 }
@@ -173,10 +174,10 @@ fn 編集の直後のフックは_見る範囲にかかるプラグインの問�
     let out = post_edit(&root, &root.join("docs/plans/main/phase-01-later-a.md"));
     assert_eq!(
         additional_context(&out),
-        "docs/plans/main/phase-01-later-a.md:1:1: error[plan/file-name]: 種類 `later` は `auto`、`review`、`built` のどれかにする\n\
+        "docs/plans/main/phase-01-later-a.md:1:1: error[plan/file-name]: 種類 `later` は `auto`、`discussion`、`review` のどれかにする\n\
          \n\
          [plan]\n\
-         - 作業計画を書く・直す・閉じるとき: owldex://guide/plan/writing を読む"
+         - 作業計画を書く・直すときと、フェーズに着手する・閉じるときは、owldex://guide/plan/writing を読んでから進める"
     );
 }
 
@@ -199,7 +200,9 @@ fn 常駐プロセスが動いていれば_編集の直後の検査を常駐プ�
          tests/main.rs:1:17: error[broken-code-reference]: `owldex-test:` が指す要件 `a.one` がない";
     assert_eq!(
         additional_context(&out),
-        format!("{expected}\n\n- 正本を書く・直すとき: owldex://guide/conventions を読む")
+        format!(
+            "{expected}\n\n- 正本を書く・直すときは、owldex://guide/conventions を読んでから進める\n- 要件を実装する・テストを書くときは、owldex://guide/code を読んでから進める"
+        )
     );
     // 常駐プロセスはもう読み直している。
     let check = mcp.text("check", serde_json::json!({}));

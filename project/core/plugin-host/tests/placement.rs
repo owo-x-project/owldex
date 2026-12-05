@@ -166,7 +166,7 @@ fn plan_の検査の結果に_plan_の規則の名前を付けて返す() {
     assert_eq!(
         host.check(&root, ws, Arc::default()).unwrap(),
         vec![PluginFinding {
-            path: "docs/plans/main/phase-02-review-b--after-side-01.md".to_string(),
+            path: "docs/plans/main/phase-02-discussion-b--after-side-01.md".to_string(),
             line: 1,
             column: 1,
             error: true,
@@ -216,7 +216,7 @@ fn ほかの_worktree_もメインの_worktree_の宣言と置き場を使う() 
     assert!(!linked.join(".owldex").exists());
 
     // 検査は、ほかの worktree のファイルを見る。
-    std::fs::remove_file(linked.join("docs/plans/main/phase-02-review-b--after-side-01.md"))
+    std::fs::remove_file(linked.join("docs/plans/main/phase-02-discussion-b--after-side-01.md"))
         .unwrap();
     let ws = Arc::new(Workspace::load(&linked).unwrap());
     assert_eq!(host.check(&linked, ws, Arc::default()).unwrap(), vec![]);
@@ -419,6 +419,6 @@ fn ai_向けの案内の要約と書き方を読み_指示文の見出しとイ�
     assert_eq!(guides[0].content, "probe の書き方");
     assert_eq!(
         probe.instructions_text().unwrap(),
-        "[probe] probe の要約\n- probe を試すとき: owldex://guide/probe/usage を読む"
+        "[probe] probe の要約\n- probe を試すときは、owldex://guide/probe/usage を読んでから進める\n- probe の記録を見るときは、docs/probe/ の記録を読んでから進める"
     );
 }

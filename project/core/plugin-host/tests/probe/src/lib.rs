@@ -75,6 +75,10 @@ impl manifest::Guest for Probe {
                     name: "usage".to_string(),
                     content: "probe の書き方".to_string(),
                 }],
+                reads: vec![manifest::Read {
+                    when: "probe の記録を見るとき".to_string(),
+                    target: "docs/probe/ の記録".to_string(),
+                }],
             }),
         }
     }

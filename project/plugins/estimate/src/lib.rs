@@ -32,6 +32,29 @@ struct Plugin;
 
 const AGAINST_SCHEMA: &str = r#"{"type":"object","properties":{"against":{"type":"string","description":"比べる worktree の名前。メインの worktree は main。指定すると、正本で追加、変更、削除された要件の新規分と改修分を出す"}},"additionalProperties":false}"#;
 
+// tag::tools[]
+fn export_formats() -> Vec<manifest::ExportFormat> {
+    vec![
+        manifest::ExportFormat {
+            name: "estimate-csv".to_string(),
+            description: "要件の中の作業の種類ごとに 1 行とした見積もりの CSV".to_string(),
+        },
+        manifest::ExportFormat {
+            name: "estimate-markdown".to_string(),
+            description: "UI と同じ形の見積もり表の Markdown".to_string(),
+        },
+    ]
+}
+
+fn commands() -> Vec<manifest::Command> {
+    vec![manifest::Command {
+        name: "show".to_string(),
+        description: "要件ごとの工数と小計と合計の見積もり表を docs/specs/ の直下のディレクトリごとに返し、against で比べる worktree を指定すると差分の見積もりを返す".to_string(),
+        input_schema: AGAINST_SCHEMA.to_string(),
+    }]
+}
+// end::tools[]
+
 impl manifest::Guest for Plugin {
     fn get() -> manifest::Info {
         manifest::Info {
@@ -49,21 +72,8 @@ impl manifest::Guest for Plugin {
                 })
                 .collect(),
             block_macros: vec![],
-            export_formats: vec![
-                manifest::ExportFormat {
-                    name: "csv".to_string(),
-                    description: "1 行を要件の中の 1 つの作業の種類とする CSV".to_string(),
-                },
-                manifest::ExportFormat {
-                    name: "markdown".to_string(),
-                    description: "UI と同じ形の見積もり表の Markdown".to_string(),
-                },
-            ],
-            commands: vec![manifest::Command {
-                name: "show".to_string(),
-                description: "要件ごとの工数と小計と合計の見積もり表を、最上位のノードごとにまとめて返す。against で比べる worktree を指定すると、差分の見積もりを返す".to_string(),
-                input_schema: AGAINST_SCHEMA.to_string(),
-            }],
+            export_formats: export_formats(),
+            commands: commands(),
             ui: manifest::Ui {
                 beside_document: false,
                 pages: vec![manifest::Page {
@@ -73,21 +83,7 @@ impl manifest::Guest for Plugin {
                 attached_file_view: false,
                 custom_elements: vec![],
             },
-            instructions: Some(manifest::Instructions {
-                summary: guide::SUMMARY.to_string(),
-                guides: vec![
-                    manifest::Guide {
-                        when: "見積もりの内訳を書く・直すとき".to_string(),
-                        name: "breakdown".to_string(),
-                        content: guide::BREAKDOWN.to_string(),
-                    },
-                    manifest::Guide {
-                        when: "工数の表を作る・直すとき".to_string(),
-                        name: "rates".to_string(),
-                        content: guide::RATES.to_string(),
-                    },
-                ],
-            }),
+            instructions: Some(guide::instructions()),
         }
     }
 
@@ -368,8 +364,8 @@ impl exporter::Guest for Plugin {
             None => "estimate".to_string(),
         };
         let (path, data) = match format.as_str() {
-            "csv" => (format!("{stem}.csv"), table::csv(&e)),
-            "markdown" => (format!("{stem}.md"), markdown(&e)),
+            "estimate-csv" => (format!("{stem}.csv"), table::csv(&e)),
+            "estimate-markdown" => (format!("{stem}.md"), markdown(&e)),
             f => return Err(format!("書き出しの形式 `{f}` はない")),
         };
         Ok(vec![exporter::OutputFile {

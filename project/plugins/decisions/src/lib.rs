@@ -19,17 +19,46 @@ use std::collections::{BTreeMap, BTreeSet};
 
 struct Decisions;
 
-/// AI 向けの要約。
-const SUMMARY: &str =
-    "検討して採らなかった案を `docs/decisions/` に記録し、記録が指す正本を検査する。";
+// tag::instructions[]
+const SUMMARY: &str = "検討して採らなかった案を `docs/decisions/` に記録する。";
 
-/// 書き方 `writing` の中身。
-const WRITING: &str = "\
-検討して採らなかった案は、次の 2 つをどちらも満たすものだけを `docs/decisions/<正本の最上位のノードの名前>.jsonl` に 1 行 1 件で書く。ルートの文書についての記録は `index.jsonl` に書く。
+fn instructions() -> manifest::Instructions {
+    manifest::Instructions {
+        summary: SUMMARY.to_string(),
+        guides: vec![manifest::Guide {
+            when: "案を採らないと決めたとき".to_string(),
+            name: "writing".to_string(),
+            content: WRITING.to_string(),
+        }],
+        reads: vec![manifest::Read {
+            when: "正本の方針を変える案を出すとき".to_string(),
+            target: "docs/decisions/ のうち関わる記録".to_string(),
+        }],
+    }
+}
+
+const WRITING: &str = r#"検討して採らなかった案は、次の 2 つをどちらも満たすものだけを記録に書く
 - 後から人や AI が、自然にまた同じ案を出しそうである
 - 採らなかった理由が、正本とコードを読んでも分からない。OS や外部の道具の制約、ライブラリの性質、測った結果や試した結果、ユーザーの好みなどに理由がある
-置き場や名前の細かい選択、理由が正本の要件の言い換えになる案、手間が増えることだけが理由の案は書かない。
-1 行は `id`（リポジトリ全体で一意な、小文字の英字、数字、ハイフンの名前）、`about`（`docs/specs/` からの相対パスと、必要なら `#<ID>`）、`rejected`（採らなかった案）、`reason`（理由になった外の事実を具体的に、短く）だけを持つ JSON とする。";
+
+書かないもの
+- 置き場や名前の細かい選択、理由が正本の要件の言い換えになる案、手間が増えることだけが理由の案
+- 今あるものが一見いらなそうに見える理由。記録ではなく、正本の要件かコードのコメントに書く
+
+書き方
+- `docs/decisions/<正本の最上位のノードの名前>.jsonl` に 1 行 1 件で書く。ルートの文書についての記録は `index.jsonl` に書く
+- 1 行は次の項目だけを持つ JSON とする
+  - `id`: リポジトリ全体で一意な名前。小文字の英字、数字、ハイフンで書く
+  - `about`: 何についての取捨選択か。`docs/specs/` からの相対パスで、必要なら `#<ID>` を付ける
+  - `rejected`: 採らなかった案
+  - `reason`: 理由になった外の事実を、具体的に短く書く
+
+例
+
+```json
+{"id": "no-card-number-storage", "about": "commerce/checkout/design.adoc#commerce.checkout.card-payment", "rejected": "カード番号を自分のデータベースに保存する", "reason": "保存すると PCI DSS への準拠が要り、使っている決済代行の規約もトークンでの保持を求めている"}
+```"#;
+// end::instructions[]
 
 impl manifest::Guest for Decisions {
     fn get() -> manifest::Info {
@@ -56,14 +85,7 @@ impl manifest::Guest for Decisions {
                 attached_file_view: false,
                 custom_elements: vec![],
             },
-            instructions: Some(manifest::Instructions {
-                summary: SUMMARY.to_string(),
-                guides: vec![manifest::Guide {
-                    when: "採らなかった案を記録するとき".to_string(),
-                    name: "writing".to_string(),
-                    content: WRITING.to_string(),
-                }],
-            }),
+            instructions: Some(instructions()),
         }
     }
 

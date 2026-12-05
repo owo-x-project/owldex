@@ -43,23 +43,23 @@ fn 描けない図を行と文字の数の桁で示し_足りない図を提案�
 #[test]
 fn d2_のファイルごとに_svg_を書き出し_描けない図があれば書き出さない() {
     let main = diagram_repo("diagram-export");
-    let out = owldex(&main, &["export", "diagram"]);
+    let out = owldex(&main, &["export", "svg"]);
     assert_eq!(out.status.code(), Some(2), "{out:?}");
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(
         err.contains("docs/specs/a/bad.flow.d2:2:21: expected \"opacity\""),
         "{err}"
     );
-    assert!(!main.join(".owldex/out/diagram").exists());
+    assert!(!main.join(".owldex/out/svg").exists());
 
     std::fs::remove_file(main.join("docs/specs/a/bad.flow.d2")).unwrap();
-    let out = owldex(&main, &["export", "diagram"]);
+    let out = owldex(&main, &["export", "svg"]);
     assert!(out.status.success(), "{out:?}");
     assert_eq!(
         stdout(&out),
-        "wrote: .owldex/out/diagram/a/order.flow.svg\nwrote: .owldex/out/diagram/system.context.svg\n"
+        "wrote: .owldex/out/svg/a/order.flow.svg\nwrote: .owldex/out/svg/system.context.svg\n"
     );
-    let svg = std::fs::read_to_string(main.join(".owldex/out/diagram/system.context.svg")).unwrap();
+    let svg = std::fs::read_to_string(main.join(".owldex/out/svg/system.context.svg")).unwrap();
     assert!(svg.starts_with("<?xml"), "{svg}");
     // docs/specs/ の外から取り込んだ人と、手元の画像を埋め込んだもの。
     assert!(svg.contains("開発者"));

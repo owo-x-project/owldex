@@ -13,7 +13,7 @@ fn プラグインの問題を本体の検査と同じ形で規則にプラグ�
     let out = owldex(&root, &["check"]);
     assert_eq!(
         stdout(&out),
-        "docs/plans/main/phase-01-later-a.md:1:1: error[plan/file-name]: 種類 `later` は `auto`、`review`、`built` のどれかにする\n"
+        "docs/plans/main/phase-01-later-a.md:1:1: error[plan/file-name]: 種類 `later` は `auto`、`discussion`、`review` のどれかにする\n"
     );
     assert_eq!(out.status.code(), Some(1));
 }

@@ -3,7 +3,7 @@
 ## 開始時の指示
 
 ```text
-docs/plans/main/phase-15h-review-ai-guide-content.md を読み、何を決めるかをユーザーと確かめてから、今の文面を示して話し合う。
+docs/plans/main/phase-15h-discussion-ai-guide-content.md を読み、何を決めるかをユーザーと確かめてから、今の文面を示して話し合う。
 ```
 
 ## 目的と前提

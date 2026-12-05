@@ -73,16 +73,16 @@ pub fn findings_for(root: &Path, host: &PluginHost, changed: &[String]) -> Resul
 }
 
 /// 書き出しの結果を `out` に書き、書いたファイルのパスを返す。
-/// `out` を指定しなければ、`<root>/.owldex/out/<プラグインの名前>/` に書く。
+/// `out` を指定しなければ、`<root>/.owldex/out/<形式>/` に書く。
 pub fn write_export(
     root: &Path,
-    plugin: &str,
+    format: &str,
     out: Option<&Path>,
     files: Vec<(String, Vec<u8>)>,
 ) -> Result<Vec<PathBuf>> {
     let dir = match out {
         Some(o) => root.join(o),
-        None => root.join(".owldex").join("out").join(plugin),
+        None => root.join(".owldex").join("out").join(format),
     };
     let mut written = vec![];
     for (rel, data) in files {
@@ -92,7 +92,7 @@ pub fn write_export(
                 .components()
                 .any(|c| !matches!(c, std::path::Component::Normal(_)))
         {
-            bail!("プラグイン `{plugin}` が書き出し先の外を指した: {rel}");
+            bail!("形式 `{format}` の書き出しが書き出し先の外を指した: {rel}");
         }
         let path = dir.join(rel_path);
         if let Some(parent) = path.parent() {

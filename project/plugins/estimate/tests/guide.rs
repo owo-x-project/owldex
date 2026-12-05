@@ -1,11 +1,11 @@
 //! AI 向けの案内。
 
-use owldex_plugin_estimate::guide::{BREAKDOWN, RATES, SUMMARY};
+use owldex_plugin_estimate::guide::{BREAKDOWN, RATES};
 
 // owldex-test: plugins.estimate.ai-role
 #[test]
 fn 内訳は_ai_が書き_計算は_estimate_show_がすると案内する() {
-    assert!(SUMMARY.contains("`estimate_show`"));
+    assert!(BREAKDOWN.contains("`estimate_show`"));
     assert!(BREAKDOWN.contains("工数は書かず、計算もしない"));
     assert!(BREAKDOWN.contains("種類を足さずに"));
     assert!(BREAKDOWN.contains("人が頼んだときだけ変える"));
@@ -34,5 +34,5 @@ fn 工数の表の案内に実装ありの係数と_ai_の換算の比を書く(
     assert!(RATES.contains("implemented = 1.0"));
     assert!(RATES.contains("ai-hours = 0.5"));
     assert!(RATES.contains("ai-tokens = 400000"));
-    assert!(RATES.contains("2 つとも書く"));
+    assert!(RATES.contains("2 つとも書き"));
 }

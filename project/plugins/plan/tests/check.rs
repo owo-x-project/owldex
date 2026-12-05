@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const FULL: &str =
     "# x\n\n## 開始時の指示\n\n## 目的と前提\n\n## 作業\n\n## 受け持つ置き場\n\n## 完了条件\n";
-const REVIEW: &str = "# x\n\n## 開始時の指示\n\n## 目的と前提\n\n## 完了条件\n";
+const DISCUSSION: &str = "# x\n\n## 開始時の指示\n\n## 目的と前提\n\n## 完了条件\n";
 
 fn files(items: &[(&str, &str)]) -> Vec<(String, Option<String>)> {
     items
@@ -50,8 +50,8 @@ fn rules(found: &[Finding]) -> Vec<(String, &'static str)> {
 fn 規約どおりの作業計画には問題がない() {
     let found = check(&files(&[
         ("main/phase-01-auto-a.md", FULL),
-        ("main/phase-02a-review-b.md", REVIEW),
-        ("main/phase-03-built-c--after-side-01.md", FULL),
+        ("main/phase-02a-discussion-b.md", DISCUSSION),
+        ("main/phase-03-review-c--after-side-01.md", FULL),
         ("side/phase-01-auto-d--after-main-01.md", FULL),
     ]));
     assert_eq!(found, vec![]);
@@ -182,9 +182,9 @@ fn 同じ担当の順と_after_を合わせた循環を示す() {
 #[test]
 fn 種類ごとに必須の見出しが欠けたものを示す() {
     let found = check(&files(&[
-        ("main/phase-01-auto-a.md", REVIEW),
+        ("main/phase-01-auto-a.md", DISCUSSION),
         (
-            "main/phase-02-review-b.md",
+            "main/phase-02-discussion-b.md",
             "# x\n\n## 目的と前提\n\n```\n## 開始時の指示\n```\n\n## 完了条件\n",
         ),
     ]));
@@ -206,7 +206,7 @@ fn 種類ごとに必須の見出しが欠けたものを示す() {
                 "見出し `## 受け持つ置き場` がない"
             ),
             (
-                "docs/plans/main/phase-02-review-b.md",
+                "docs/plans/main/phase-02-discussion-b.md",
                 "missing-heading",
                 "見出し `## 開始時の指示` がない"
             ),

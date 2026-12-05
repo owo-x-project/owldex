@@ -15,11 +15,13 @@ use super::{
 pub fn render(source: &str, spec_path: &str, root: &Path) -> Vec<Node> {
     let specs = root.join("docs").join("specs");
     let file = specs.join(spec_path);
-    let base = file.parent().map_or(specs.clone(), Path::to_path_buf);
+    // include は文書のディレクトリから相対で読み、読める範囲は worktree の中に限る。
+    let jail = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let file = file.canonicalize().unwrap_or(file);
     let options = Options::new()
         .safe_mode(SafeMode::Safe)
         .source_locations(true)
-        .base_dir(base)
+        .base_dir(jail)
         .input_file(file)
         .attribute("relfilesuffix", ".adoc")
         .unset("toc")
@@ -287,6 +289,31 @@ mod tests {
             plugins,
             open_code: None,
         }
+    }
+
+    // owldex-test: conventions.code-text
+    #[test]
+    fn include_は_worktree_の中のコードのタグの範囲を取り込み_外は読まない() {
+        let root = std::env::temp_dir().join(format!("owldex-ui-include-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("docs/specs/a")).unwrap();
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(
+            root.join("src/text.rs"),
+            "fn x() {}\n// tag::words[]\nconst WORDS: &str = \"合意した文面\";\n// end::words[]\n",
+        )
+        .unwrap();
+        let source = "= A\n\n----\ninclude::../../../src/text.rs[tag=words]\n----\n";
+        let out = html::to_html(&render(source, "a/index.adoc", &root));
+        assert!(out.contains("合意した文面"), "{out}");
+        assert!(!out.contains("fn x()"), "{out}");
+
+        let outside = root.with_extension("secret");
+        std::fs::write(&outside, "秘密\n").unwrap();
+        let name = outside.file_name().unwrap().to_string_lossy().into_owned();
+        let source = format!("= A\n\n----\ninclude::../../../../{name}[]\n----\n");
+        let out = html::to_html(&render(&source, "a/index.adoc", &root));
+        assert!(!out.contains("秘密"), "{out}");
     }
 
     #[test]

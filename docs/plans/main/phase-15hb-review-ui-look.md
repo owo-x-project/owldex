@@ -3,7 +3,7 @@
 ## 開始時の指示
 
 ```text
-docs/plans/main/phase-15ha-built-ui-look.md を読み、UI を起動してユーザーと一緒に画面を見ながら、気になる所を挙げてもらって直し、フェーズを閉じる。
+docs/plans/main/phase-15hb-review-ui-look.md を読み、UI を起動してユーザーと一緒に画面を見ながら、気になる所を挙げてもらって直し、フェーズを閉じる。
 ```
 
 ## 目的と前提

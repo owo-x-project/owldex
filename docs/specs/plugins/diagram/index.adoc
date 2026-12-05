@@ -92,3 +92,16 @@ D2 のファイルが暗いテーマ（`dark-theme`、古い名前は `dark-them
 書き出し先の下に、`docs/specs/` からのパスのまま `<名前>.<図の種類>.svg` として置く。
 +
 PNG と PDF には書き出さない。
+
+[[plugins.diagram.ai-guide]]AI に図の書き方を案内する::
+AI 向けの案内として、次の要約とインデクスを渡し、書き方の中身は `writing.txt` とする。
++
+[source,go]
+----
+include::../../../../project/plugins/diagram/export_owldex_plugin_manifest/manifest.go[tag=instructions]
+----
++
+[source,text]
+----
+include::../../../../project/plugins/diagram/export_owldex_plugin_manifest/writing.txt[]
+----

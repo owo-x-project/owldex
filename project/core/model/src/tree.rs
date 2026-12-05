@@ -2,7 +2,7 @@
 //! 平らにした文の一続きで表す。
 
 use asciidoc_parser::{
-    Document as AdocDocument, HasSpan, Parser, Span,
+    Document as AdocDocument, HasSpan, Span,
     blocks::{
         Block as AdocBlock, BreakType, CompoundDelimitedContext, FindBlocks, IsBlock,
         ListItemMarker, ListType, MediaType, SimpleBlockStyle, TableCellContent,
@@ -128,7 +128,7 @@ pub struct Tree {
 
 /// 文書の木を作る。`macros` はプラグインが登録したブロックのマクロの名前。
 pub fn build(doc: &Document, macros: &[String]) -> Tree {
-    let mut parser = Parser::default();
+    let mut parser = crate::parse::parser(&doc.path, doc.include_root.as_deref());
     let adoc = parser.parse(&doc.source);
     let mut b = Builder {
         adoc: &adoc,

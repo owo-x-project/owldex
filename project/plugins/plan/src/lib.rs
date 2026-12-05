@@ -19,16 +19,75 @@ use std::collections::{BTreeMap, BTreeSet};
 
 struct Plan;
 
-/// AI 向けの要約。
-const SUMMARY: &str =
-    "作業計画を `docs/plans/` に置き、ファイル名、見出し、正本へのリンクを検査する。";
+// tag::instructions[]
+const SUMMARY: &str = "作業計画を `docs/plans/` に置く。";
 
-/// 書き方 `writing` の中身。
-const WRITING: &str = "\
-作業計画は `docs/plans/<担当>/phase-<番号>-<種類>-<内容>[--after-<担当>-<番号>[+<担当>-<番号>…]].md` に Markdown で書く。
-種類は `auto`（合意した内容を進める）、`review`（着手の前に方向を決める）、`built`（できたものを実物で確かめる）のどれか。
-本文には `## 開始時の指示`、`## 目的と前提`、`## 作業`、`## 受け持つ置き場`、`## 完了条件` を書く。話し合う前の `review` は、開始時の指示、目的と前提、完了条件だけを書く。
-完了したフェーズは、事実を正本に移し、採らなかった案のうち記録に書く基準を満たすものを取捨選択の記録に書き、後続の `--after-` を直してから消す。持ち越しを溜める節は置かない。";
+fn instructions() -> manifest::Instructions {
+    manifest::Instructions {
+        summary: SUMMARY.to_string(),
+        guides: vec![manifest::Guide {
+            when: "作業計画を書く・直すときと、フェーズに着手する・閉じるとき".to_string(),
+            name: "writing".to_string(),
+            content: WRITING.to_string(),
+        }],
+        reads: vec![],
+    }
+}
+
+const WRITING: &str = r##"作業計画は、フェーズごとに 1 つの Markdown のファイルで `docs/plans/<担当>/phase-<番号>-<種類>-<内容>[--after-<担当>-<番号>[+<担当>-<番号>…]].md` に書く
+- 担当は並列で進められる単位とし、作業の内容では分けない。並列にしない間は担当を 1 つにする
+- 番号は、ファイル名の順に並べると進める順になるように付ける。間に足すときは `02a` のように枝番を付ける。完了した番号は使い回さない
+- 種類は `auto`（合意した内容を進める）、`discussion`（着手の前に方向を決める）、`review`（できたものを実物で確かめる）のどれか
+- 内容は、小文字の英字と数字をハイフンでつなぐ
+- ほかの担当の完了を待つときだけ `--after-` を付ける。同じ担当の前のフェーズは書かない
+
+```text
+docs/plans/main/phase-03-auto-card-payment.md
+docs/plans/main/phase-03a-discussion-refund-policy.md
+docs/plans/web/phase-01-auto-checkout-screen--after-main-03.md
+```
+
+本文
+- 最初の `#` の見出しに、フェーズの内容を書く
+- `## 開始時の指示`、`## 目的と前提`、`## 作業`、`## 受け持つ置き場`（触ってよい範囲と、ほかのフェーズとぶつかる所）、`## 完了条件` を書く
+- まだ話し合っていない `discussion` は、開始時の指示、目的と前提、完了条件だけを書き、目的と前提には何を決めるかだけを書く。細部を先回りして書かない
+- 正本は、Markdown のリンクで `docs/specs/` の中の文書を指す
+
+~~~markdown
+# カードでの支払いを作る
+
+## 開始時の指示
+
+```text
+docs/plans/main/phase-03-auto-card-payment.md を読み、作業を進めて、フェーズを閉じる。
+```
+
+## 目的と前提
+
+[決済の要件](../../specs/commerce/checkout/requirements.adoc) の「カードで支払える」を作る。
+
+## 作業
+
+- カードの入力画面と確認画面を作る
+- 決済代行の API を呼ぶ
+
+## 受け持つ置き場
+
+- `src/checkout/` と、その正本の `docs/specs/commerce/checkout/`
+- 返金を作るフェーズと、`src/checkout/payment.rs` がぶつかる
+
+## 完了条件
+
+カードで注文を支払え、3D セキュアに失敗したら注文が確定しない。
+~~~
+
+着手
+- 着手できるのは、担当ごとにファイル名の順が最も早く、`--after-` の先がすべて閉じているフェーズ。`plan_ls` で確かめられる
+
+閉じる
+- 分かった事実を正本に移し、採らなかった案のうち記録に書く基準を満たすものを取捨選択の記録に書き、後続のフェーズの `--after-` を直してから、フェーズのファイルを消す
+- 持ち越すことは、後続のフェーズの範囲に収まるならそこに書き足し、収まらないか方向が決まっていないなら枝番のフェーズを挟み（話し合っていないものは `discussion`）、やらないと決めたなら捨てる。持ち越しを溜める節やファイルは置かない"##;
+// end::instructions[]
 
 impl manifest::Guest for Plan {
     fn get() -> manifest::Info {
@@ -63,14 +122,7 @@ impl manifest::Guest for Plan {
                 attached_file_view: false,
                 custom_elements: vec![],
             },
-            instructions: Some(manifest::Instructions {
-                summary: SUMMARY.to_string(),
-                guides: vec![manifest::Guide {
-                    when: "作業計画を書く・直す・閉じるとき".to_string(),
-                    name: "writing".to_string(),
-                    content: WRITING.to_string(),
-                }],
-            }),
+            instructions: Some(instructions()),
         }
     }
 

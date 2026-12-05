@@ -3,7 +3,7 @@
 ## 開始時の指示
 
 ```text
-docs/plans/main/phase-16-review-release.md を読み、何を決めるかをユーザーと確かめてから、案を示して話し合う。
+docs/plans/main/phase-16-discussion-release.md を読み、何を決めるかをユーザーと確かめてから、案を示して話し合う。
 ```
 
 ## 目的と前提

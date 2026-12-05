@@ -361,11 +361,21 @@ interface manifest {
         content: string,
     }
 
-    /// AI 向けの案内。要約と、何をするときにどの書き方を読むかを、MCP サーバーの指示文に載せる。
+    /// リソースでないものを読ませるインデクスの組
+    record read {
+        /// 何をするときに読むか（例: 正本の方針を変える案を出すとき）
+        when: string,
+        /// 読むもの（例: docs/decisions/ のうち関わる記録）
+        target: string,
+    }
+
+    /// AI 向けの案内。要約と、何をするときに何を読むかを、MCP サーバーの指示文に載せる。
+    /// インデクスは書き方の組、リソースでないものの組の順に並べる。
     /// 見出し、要約、インデクスを合わせて 300 文字を超えたら誤りにする
     record instructions {
         summary: string,
         guides: list<guide>,
+        reads: list<read>,
     }
 
     record info {
@@ -378,7 +388,7 @@ interface manifest {
         check-scope: check-scope,
         rules: list<rule>,
         block-macros: list<string>,
-        /// 先頭のものを、形式を指定しないときの形式とする
+        /// 形式の名前は、有効なプラグインの間で重ならないようにする
         export-formats: list<export-format>,
         commands: list<command>,
         ui: ui,

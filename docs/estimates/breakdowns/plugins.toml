@@ -38,8 +38,8 @@ note = "足りない図を提案する規則"
 rule = 1
 
 ["plugins.diagram.layout"]
-note = "本家の D2 と同じ出力にする組み込み。重いので 2 つと数える"
-mechanism = 2
+note = "本家の D2 と同じ出力にする組み込み"
+large-mechanism = 1
 
 ["plugins.diagram.export"]
 note = "SVG に書き出す"
@@ -61,7 +61,7 @@ note = "種類を通して数える決まり。表にない種類は検査の要
 
 ["plugins.estimate.all-requirements"]
 note = "内訳のない要件も 0 の行で出す"
-mechanism = 1
+small-mechanism = 1
 
 ["plugins.estimate.calculation"]
 note = "個数と工数と係数の計算、小数第 1 位への切り上げ"
@@ -73,11 +73,11 @@ mechanism = 1
 
 ["plugins.estimate.ai"]
 note = "種類ごとの比を掛けて AI の時間とトークンを出し、比のない種類を人に残す計算"
-mechanism = 1
+small-mechanism = 1
 
 ["plugins.estimate.diff"]
 note = "比べる worktree の正本と内訳を読み、新規、改修、削除を数える"
-mechanism = 2
+large-mechanism = 1
 
 ["plugins.estimate.table"]
 note = "見積もり表のページと estimate_show のツール"
@@ -86,7 +86,7 @@ command = 1
 
 ["plugins.estimate.summary"]
 note = "実装ありを外した段階でも計算し直し、3 つの合計を表の前に出す"
-mechanism = 1
+small-mechanism = 1
 
 ["plugins.estimate.export"]
 note = "CSV と Markdown の書き出し"
@@ -107,12 +107,12 @@ guide = 1
 
 ["plugins.pdf.typst"]
 note = "Typst を組み込んで正本から PDF を組む書き出し"
-mechanism = 2
+large-mechanism = 1
 command = 1
 
 ["plugins.pdf.same-output"]
 note = "同梱のフォントだけで組む"
-mechanism = 1
+small-mechanism = 1
 
 ["plugins.plan.markdown"]
 note = "docs/plans/ を自分のディレクトリとして宣言し、Markdown を読む"

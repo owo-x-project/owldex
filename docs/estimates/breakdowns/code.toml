@@ -9,14 +9,14 @@ note = "crate の分け方の決まり。作業は機能の要件で数える"
 
 ["code.plugin-projects"]
 note = "公式プラグインを独立にビルドする構成"
-mechanism = 1
+small-mechanism = 1
 
 ["code.build-output"]
 note = ".gitignore の決まりで、作業はない"
 
 ["code.mise"]
 note = "ビルド、テスト、リント、書式、検査のタスク"
-mechanism = 1
+small-mechanism = 1
 
 ["code.edition"]
 note = "Rust の版の決まりで、作業はない"
@@ -42,11 +42,11 @@ mechanism = 1
 
 ["code.cli-tests"]
 note = "実行ファイルを起動して確かめるテストの土台"
-mechanism = 1
+small-mechanism = 1
 
 ["code.launcher-tests"]
 note = "ローカルの HTTP サーバーから起動スクリプトに取得させるテスト"
-mechanism = 1
+small-mechanism = 1
 
 ["code.unit-tests"]
 note = "テストの置き場の決まりで、作業はない"

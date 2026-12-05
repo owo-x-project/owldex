@@ -1,6 +1,6 @@
 ["workspace.one-process"]
 note = "リポジトリごとの錠で常駐プロセスを 1 つにする"
-mechanism = 1
+small-mechanism = 1
 
 ["workspace.all-worktrees"]
 note = "すべての worktree を見張り、追加と削除に追従する"
@@ -16,4 +16,4 @@ mechanism = 1
 
 ["workspace.clean-worktree"]
 note = "錠と状態を git の共通ディレクトリに置く"
-mechanism = 1
+small-mechanism = 1

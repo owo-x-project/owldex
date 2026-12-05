@@ -1,10 +1,10 @@
 ["claude-code.prepare-on-start"]
 note = "起動時のフックで実行ファイルを置き、つなぎ直しを示す"
-mechanism = 1
+small-mechanism = 1
 
 ["claude-code.check-after-edit"]
 note = "Edit と Write の後のフックで検査を返し、書き方の置き場を添える"
-mechanism = 1
+small-mechanism = 1
 guide = 1
 
 ["claude-code.mcp-server"]
@@ -14,14 +14,14 @@ command = 3
 
 ["claude-code.mcp-session"]
 note = "つないでいる間をセッションとして数える仕組み"
-mechanism = 1
+small-mechanism = 1
 
 ["claude-code.mcp-read-only"]
 note = "ツールが書くものを限る方針で、作業は書き出しと mv の要件で数える"
 
 ["claude-code.mcp-instructions"]
 note = "有効なプラグインに応じた指示文とリソースを組み立てる"
-mechanism = 1
+small-mechanism = 1
 guide = 1
 
 ["claude-code.restart-on-plugin-change"]

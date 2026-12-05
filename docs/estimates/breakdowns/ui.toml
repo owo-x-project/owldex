@@ -23,7 +23,7 @@ mechanism = 1
 
 ["ui.live-update"]
 note = "SSE で知らせ、スクロールと部品の状態を保って差分で更新する"
-mechanism = 1
+large-mechanism = 1
 
 ["ui.no-build-step"]
 note = "ビルドなしの Web Components で作る方針で、作業は各部品で数える"

@@ -11,6 +11,8 @@ design = 0.25
 impl = 0.5
 unit-test = 0.5
 modify = 0.5
+ai-hours = 0.25
+ai-tokens = 300000
 
 [kinds.command]
 label = "コマンドかツール"
@@ -18,6 +20,8 @@ design = 0.5
 impl = 1.0
 unit-test = 0.5
 modify = 0.5
+ai-hours = 0.25
+ai-tokens = 400000
 
 [kinds.screen]
 label = "UI のページか部品"
@@ -25,6 +29,8 @@ design = 0.5
 impl = 1.5
 unit-test = 0.5
 modify = 0.5
+ai-hours = 0.5
+ai-tokens = 800000
 
 [kinds.format]
 label = "ファイルの形式"
@@ -32,6 +38,8 @@ design = 0.5
 impl = 1.0
 unit-test = 0.5
 modify = 0.5
+ai-hours = 0.25
+ai-tokens = 300000
 
 [kinds.api]
 label = "プラグインの口"
@@ -39,6 +47,17 @@ design = 0.5
 impl = 1.5
 unit-test = 1.0
 modify = 0.5
+ai-hours = 0.5
+ai-tokens = 800000
+
+[kinds.small-mechanism]
+label = "小さい仕組み"
+design = 0.5
+impl = 1.0
+unit-test = 0.5
+modify = 0.5
+ai-hours = 0.5
+ai-tokens = 800000
 
 [kinds.mechanism]
 label = "仕組み"
@@ -46,6 +65,17 @@ design = 1.0
 impl = 2.0
 unit-test = 1.0
 modify = 0.5
+ai-hours = 0.5
+ai-tokens = 800000
+
+[kinds.large-mechanism]
+label = "大きい仕組み"
+design = 2.0
+impl = 4.0
+unit-test = 2.0
+modify = 0.5
+ai-hours = 0.75
+ai-tokens = 1500000
 
 [kinds.guide]
 label = "AI 向けの文"
@@ -53,3 +83,5 @@ design = 0.25
 impl = 0.25
 unit-test = 0
 modify = 0.5
+ai-hours = 0.25
+ai-tokens = 200000

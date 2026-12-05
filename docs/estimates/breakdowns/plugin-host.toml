@@ -4,7 +4,7 @@ format = 1
 
 ["plugin-host.storage"]
 note = "メインの worktree に wasm とコンパイル済みのキャッシュを置く"
-mechanism = 1
+small-mechanism = 1
 
 ["plugin-host.official-fetch"]
 note = "宣言された公式のプラグインを版から取得する"
@@ -12,11 +12,11 @@ mechanism = 1
 
 ["plugin-host.custom"]
 note = "パスと URL の宣言から読み込む"
-mechanism = 1
+small-mechanism = 1
 
 ["plugin-host.portable"]
 note = "wasmtime で wasm のコンポーネントを動かすホストそのもの"
-mechanism = 2
+large-mechanism = 1
 
 ["plugin-host.headless"]
 note = "検査と書き出しを UI なしで呼べる口。ツールとコマンドは Claude Code の要件で数える"

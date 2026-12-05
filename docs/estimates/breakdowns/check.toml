@@ -1,6 +1,7 @@
 ["check.scope"]
-note = "5 つの区分の検査を回す仕組みと AsciiDoc の読み込み。個々の規則は正本の規約の要件で数える"
-mechanism = 2
+note = "5 つの区分の検査を回す仕組みと、大きい仕組みの AsciiDoc の読み込み。個々の規則は正本の規約の要件で数える"
+mechanism = 1
+large-mechanism = 1
 
 ["check.coverage"]
 note = "設計と実装に反映されていない要件を示す 2 つの規則"

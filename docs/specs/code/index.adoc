@@ -116,7 +116,8 @@ Rust は `profile = "minimal"` とし、`rustfmt` と `clippy` を加え、プ�
 
 [[code.ci]]main に push するたびに CI を動かす::
 GitHub Actions で、Linux では書式とリントのタスクと、本体と公式プラグインのテストのタスクを動かす。
-macOS と Windows では本体のテストを動かす。本体のテストは公式プラグインをビルドするので、mise で入れるのは Rust と Go だけとする。公式プラグインは wasm で、どの OS でも同じものが動くので、Linux だけで確かめる。
+macOS と Windows では本体のテストを動かす。本体のテストが使う公式プラグインのうち、Rust で作るものはその場でビルドし、図のプラグインは Linux でビルドした wasm を渡す。componentize-go は Windows で自分の実行ファイルを取得できないからである。
+テキストのファイルは `.gitattributes` で改行を LF に固定し、Windows で取り出してもテストの fixture の改行が変わらないようにする。公式プラグインは wasm で、どの OS でも同じものが動くので、Linux だけで確かめる。
 
 [[code.try-official-plugins]]出す前の公式プラグインはパスで宣言して試す::
 このリポジトリの `docs/owldex.toml` は、公式プラグインを、手元でビルドした wasm へのパスで宣言する。

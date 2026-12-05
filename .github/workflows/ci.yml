@@ -16,7 +16,25 @@ jobs:
       - run: mise run lint
       - run: mise run test
 
+  diagram:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: go
+      - name: 図のプラグインをビルドする
+        working-directory: project/plugins/diagram
+        run: |
+          go tool componentize-go -d wit -w diagram bindings
+          go tool componentize-go -d wit -w diagram build -o target/diagram.wasm
+      - uses: actions/upload-artifact@v7
+        with:
+          name: diagram-wasm
+          path: project/plugins/diagram/target/diagram.wasm
+
   core:
+    needs: diagram
     strategy:
       fail-fast: false
       matrix:
@@ -29,7 +47,12 @@ jobs:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
         with:
-          # 本体のテストが公式プラグインをビルドするので、Rust と Go だけを入れる。
-          install_args: rust go
+          # 本体のテストが Rust で作る公式プラグインをビルドするので、Rust を入れる。
+          install_args: rust
+      # componentize-go は Windows で自分の実行ファイルを取得できないので、Linux でビルドした図の wasm を使う。
+      - uses: actions/download-artifact@v8
+        with:
+          name: diagram-wasm
+          path: ${{ runner.temp }}/diagram
       - working-directory: project/core
-        run: cargo test --no-fail-fast
+        run: OWLDEX_TEST_DIAGRAM_WASM="$RUNNER_TEMP/diagram/diagram.wasm" cargo test --no-fail-fast

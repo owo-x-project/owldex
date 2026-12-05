@@ -1,2 +1,6 @@
+* text=auto eol=lf
 docs/decisions/*.jsonl merge=union
 *.cmd text eol=crlf
+# 改行が CRLF の文書を扱うテストの fixture は、書いたままの改行で取り出す。
+project/core/check/tests/fixtures/crlf/** -text
+project/core/check/tests/fixtures/fix-both-sections/** -text

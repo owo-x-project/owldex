@@ -105,7 +105,12 @@ pub fn pdf_wasm() -> PathBuf {
 }
 
 /// 公式プラグイン `diagram` の wasm。Go で作るので、componentize-go でバインディングを作ってからビルドする。
+/// `OWLDEX_TEST_DIAGRAM_WASM` があれば、ビルドせずにそれを使う。componentize-go は Windows で
+/// 自分の実行ファイルを取得できないので、CI は Linux でビルドしたものを渡す。
 pub fn diagram_wasm() -> PathBuf {
+    if let Some(path) = std::env::var_os("OWLDEX_TEST_DIAGRAM_WASM") {
+        return PathBuf::from(path);
+    }
     let _guard = BUILD.lock().unwrap_or_else(|e| e.into_inner());
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/diagram");
     for args in [

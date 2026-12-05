@@ -1,5 +1,6 @@
 [tools]
 rust = { version = "1.98.1", profile = "minimal", components = "rustfmt,clippy", targets = "wasm32-wasip2" }
+go = "1.27.4"
 
 [tasks.build]
 description = "本体をビルドする"
@@ -12,6 +13,8 @@ run = [
     "cd project/plugins/plan && cargo build --release --target wasm32-wasip2",
     "cd project/plugins/decisions && cargo build --release --target wasm32-wasip2",
     "cd project/plugins/estimate && cargo build --release --target wasm32-wasip2",
+    "cd project/plugins/diagram && go tool componentize-go -d wit -w diagram bindings",
+    "cd project/plugins/diagram && go tool componentize-go -d wit -w diagram build -o target/diagram.wasm",
 ]
 
 [tasks.test]
@@ -22,6 +25,7 @@ run = [
     "cd project/plugins/plan && cargo test",
     "cd project/plugins/decisions && cargo test",
     "cd project/plugins/estimate && cargo test",
+    "cd project/plugins/diagram && go test ./d2doc",
 ]
 
 [tasks.lint]
@@ -39,6 +43,9 @@ run = [
     "cd project/plugins/estimate && cargo clippy --all-targets -- -D warnings",
     "cd project/plugins/estimate && cargo clippy --target wasm32-wasip2 -- -D warnings",
     "cd project/core/plugin-host/tests/probe && cargo fmt --check",
+    "cd project/plugins/diagram && test -z \"$(gofmt -l d2doc worktree export_owldex_plugin_*)\"",
+    "cd project/plugins/diagram && go tool componentize-go -d wit -w diagram bindings",
+    "cd project/plugins/diagram && GOOS=wasip1 GOARCH=wasm go vet ./d2doc ./worktree ./export_owldex_plugin_*",
 ]
 
 [tasks.fmt]
@@ -49,6 +56,7 @@ run = [
     "cd project/plugins/decisions && cargo fmt",
     "cd project/plugins/estimate && cargo fmt",
     "cd project/core/plugin-host/tests/probe && cargo fmt",
+    "cd project/plugins/diagram && gofmt -w d2doc worktree export_owldex_plugin_*",
 ]
 
 [tasks.check]

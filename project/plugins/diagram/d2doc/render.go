@@ -1,0 +1,164 @@
+// Package d2doc は、D2 のファイルを本家の D2 の CLI と同じ手順で SVG にする。
+// ファイルは Files を通して worktree の中からだけ読み、WIT のバインディングには依存しない。
+package d2doc
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"path"
+	"strings"
+	"testing/fstest"
+
+	"github.com/d2lang/d2/d2ast"
+	"github.com/d2lang/d2/d2compiler"
+	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
+	"github.com/d2lang/d2/d2layouts/d2elklayout"
+	"github.com/d2lang/d2/d2layouts/d2talalayout"
+	"github.com/d2lang/d2/d2lib"
+	"github.com/d2lang/d2/d2renderers/d2svg"
+	"github.com/d2lang/d2/lib/textmeasure"
+)
+
+// owldex-impl: plugins.diagram.kinds
+// Kinds は図の種類。
+var Kinds = []string{"context", "component", "deployment", "sequence", "flow", "state"}
+
+// DarkThemeID は、D2 のファイルが dark-theme-id を書いていないときに足す暗いテーマ（Dark Mauve）。
+const DarkThemeID int64 = 200
+
+// ErrNotFound と ErrOutOfScope は、Files がファイルを読めないときに返す。
+var (
+	ErrNotFound   = errors.New("ファイルがない")
+	ErrOutOfScope = errors.New("worktree の外か、git が無視しているので読めない")
+)
+
+// Files は worktree の中のファイルを読む。パスは worktree の直下からの相対パスで、区切りは `/`。
+type Files interface {
+	ReadFile(path string) ([]byte, error)
+}
+
+// Render は、worktree の直下からのパス inputPath の D2 のファイルを SVG にする。
+// D2 の誤りと、読めない取り込みや画像は *Error で返す。
+func Render(ctx context.Context, files Files, inputPath string) ([]byte, error) {
+	svg, _, err := Compile(ctx, files, inputPath)
+	return svg, err
+}
+
+// Compile は Render と同じだが、D2 が出した警告（古い書き方など）も返す。
+func Compile(ctx context.Context, files Files, inputPath string) ([]byte, []Problem, error) {
+	src, err := files.ReadFile(inputPath)
+	if err != nil {
+		return nil, nil, &Error{Problems: []Problem{{Path: inputPath, Line: 1, Column: 1, Message: err.Error()}}}
+	}
+	warnings := &collected{files: files, inputPath: inputPath, src: string(src)}
+	ctx = d2compiler.WithWarningHandler(ctx, warnings.add)
+	svg, err := compile(ctx, files, inputPath, src)
+	return svg, warnings.problems, err
+}
+
+func compile(ctx context.Context, files Files, inputPath string, src []byte) ([]byte, error) {
+	ruler, err := textmeasure.NewRuler()
+	if err != nil {
+		return nil, err
+	}
+	compileOpts := &d2lib.CompileOptions{
+		Ruler:          ruler,
+		InputPath:      inputPath,
+		FS:             worktreeFS{files},
+		LayoutResolver: layoutResolver,
+		RouterResolver: routerResolver,
+		LayoutReuse:    true,
+		LayoutContinuations: map[string]d2graph.LayoutContinuation{
+			"tala": d2talalayout.ContinueBoard,
+		},
+	}
+	renderOpts := &d2svg.RenderOpts{}
+	diagram, _, err := d2lib.Compile(ctx, string(src), compileOpts, renderOpts)
+	if err != nil {
+		return nil, compileError(files, inputPath, string(src), err)
+	}
+	// owldex-impl: plugins.diagram.dark
+	if renderOpts.DarkThemeID == nil {
+		id := DarkThemeID
+		renderOpts.DarkThemeID = &id
+		// 図の中身から作る名前（CSS のクラス）を、暗い色を足した見た目に合わせる。
+		diagram.Config.DarkThemeID = &id
+	}
+	images := newImages(files, inputPath)
+	renderOpts.ImageSize = images.size
+	svg, err := d2svg.RenderContext(ctx, diagram, renderOpts)
+	if err != nil {
+		return nil, err
+	}
+	return images.embed(ctx, svg, string(src))
+}
+
+// owldex-impl: plugins.diagram.layout
+func layoutResolver(engine string) (d2graph.LayoutGraph, error) {
+	switch strings.ToLower(engine) {
+	case "dagre":
+		opts := d2dagrelayout.DefaultOpts
+		return func(ctx context.Context, g *d2graph.Graph) error {
+			return d2dagrelayout.Layout(ctx, g, &opts)
+		}, nil
+	case "elk":
+		opts := d2elklayout.DefaultOpts
+		return func(ctx context.Context, g *d2graph.Graph) error {
+			return d2elklayout.Layout(ctx, g, &opts)
+		}, nil
+	case "tala":
+		opts := d2talalayout.DefaultOptions()
+		return func(ctx context.Context, g *d2graph.Graph) error {
+			return d2talalayout.Layout(ctx, g, &opts)
+		}, nil
+	}
+	return nil, fmt.Errorf("配置の処理 %q はない。dagre、elk、tala のどれかを選ぶ", engine)
+}
+
+func routerResolver(engine string) (d2graph.RouteEdges, error) {
+	switch strings.ToLower(engine) {
+	case "dagre", "elk":
+		return nil, nil
+	case "tala":
+		return d2talalayout.RouteEdges, nil
+	}
+	return nil, fmt.Errorf("配置の処理 %q はない。dagre、elk、tala のどれかを選ぶ", engine)
+}
+
+// worktreeFS は、worktree の直下を根にして Files から読む fs.FS。D2 の @import が使う。
+type worktreeFS struct{ files Files }
+
+func (w worktreeFS) Open(name string) (fs.File, error) {
+	if !fs.ValidPath(name) {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: ErrOutOfScope}
+	}
+	data, err := w.files.ReadFile(name)
+	if err != nil {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: err}
+	}
+	return fstest.MapFS{name: &fstest.MapFile{Data: data}}.Open(name)
+}
+
+// Dir は worktree の直下からのパスのディレクトリ。直下なら空。
+func dir(p string) string {
+	d := path.Dir(p)
+	if d == "." {
+		return ""
+	}
+	return d
+}
+
+// collected は D2 の警告を集める。
+type collected struct {
+	files     Files
+	inputPath string
+	src       string
+	problems  []Problem
+}
+
+func (c *collected) add(w d2ast.Error) {
+	c.problems = append(c.problems, problems(c.files, c.inputPath, c.src, []d2ast.Error{w})...)
+}

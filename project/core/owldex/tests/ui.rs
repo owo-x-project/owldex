@@ -11,7 +11,8 @@ use std::{
 };
 
 use common::{
-    decisions_wasm, estimate_repo, git, git_repo, plan_wasm, probe_wasm, state_dir, wait_until,
+    decisions_wasm, diagram_repo, estimate_repo, git, git_repo, plan_wasm, probe_wasm, state_dir,
+    wait_until,
 };
 
 /// テストのために起動した常駐プロセスと、止めないための SSE の接続。
@@ -673,4 +674,39 @@ fn 見積もりのページに見積もり表を出し_差分の設定で選ん�
     assert!(foot.contains(">13.7<"), "{foot}");
     // 差分の設定の小窓は、比べる相手を選んだ状態で出る。
     assert!(diff.contains("diff=main"), "{diff}");
+}
+
+// owldex-test: plugins.diagram.embed
+// owldex-test: plugins.diagram.errors
+// owldex-test: plugins.diagram.imports
+#[test]
+fn 図のプラグインは_image_の位置に図を描き_描けない図には説明を出し_取り込んだファイルを書き換えると描き直す()
+ {
+    let main = diagram_repo("ui-diagram");
+    let mut ui = Ui::start(&main);
+    let page = ui.page("/specs/architecture.adoc");
+    assert!(
+        page.contains("<div class=\"std-diagram\" title=\"Ctrl か ⌘ を押しながらホイールで拡大、ドラッグで移動、ダブルクリックで元に戻す\"><div class=\"std-diagram-view\"><?xml"),
+        "{page}"
+    );
+    assert!(page.contains("開発者"), "{page}");
+
+    // 検査と同じ説明を、図の位置に出す。
+    let page = ui.page("/specs/a/index.adoc");
+    assert!(
+        page.contains("<p class=\"plugin-error\">プラグイン `diagram`: 表示できない: docs/specs/a/bad.flow.d2:2:21: expected &quot;opacity&quot; to be a number between 0.0 and 1.0</p>"),
+        "{page}"
+    );
+
+    // docs/specs/ の外の取り込んだファイルを書き換えると、描き直す。
+    std::fs::write(
+        main.join("docs/shared/people.d2"),
+        "dev: 設計者 {shape: person}\n",
+    )
+    .unwrap();
+    let changed = ui.wait_event("changed", 10).expect("変更が知らされない");
+    assert!(changed.contains("docs/shared/people.d2"), "{changed}");
+    let page = ui.page("/specs/architecture.adoc");
+    assert!(page.contains("設計者"), "{page}");
+    assert!(!page.contains("開発者"), "{page}");
 }

@@ -110,7 +110,14 @@ fn 宣言から外れたプラグインのファイルを消す() {
     let root = plans_repo();
     let dir = root.join(".owldex/plugins");
     std::fs::create_dir_all(&dir).unwrap();
-    for f in ["old.wasm", "old.cwasm", "old.manifest.json"] {
+    // 宣言されたプラグインの一時ファイルは、ほかのプロセスが書いている途中なので消さない。
+    for f in [
+        "old.wasm",
+        "old.cwasm",
+        "old.manifest.json",
+        "old.tmp1",
+        "plan.tmp1",
+    ] {
         std::fs::write(dir.join(f), b"x").unwrap();
     }
     PluginHost::load(&root).unwrap();
@@ -119,7 +126,10 @@ fn 宣言から外れたプラグインのファイルを消す() {
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
     left.sort();
-    assert_eq!(left, vec!["plan.cwasm", "plan.manifest.json", "plan.wasm"]);
+    assert_eq!(
+        left,
+        vec!["plan.cwasm", "plan.manifest.json", "plan.tmp1", "plan.wasm"]
+    );
 }
 
 // owldex-test: plugin-host.declaration

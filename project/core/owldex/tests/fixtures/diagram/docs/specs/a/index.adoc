@@ -1,0 +1,11 @@
+= A
+:description: A
+:toc: left
+
+A のノード。
+
+== 流れ
+
+image::order.flow.d2[注文の流れ]
+
+image::bad.flow.d2[描けない流れ]

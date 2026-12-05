@@ -1,0 +1,23 @@
+cc: Claude Code プラグイン\n（起動スクリプト、フック、MCP サーバー）
+browser: ブラウザー {
+  ui: UI
+}
+exe: 実行ファイル {
+  daemon: 常駐プロセス
+  check: 検査
+  search: 検索
+  host: プラグインホスト
+  model: 文書モデル
+
+  daemon -> check
+  daemon -> search
+  daemon -> host
+  check -> model
+  search -> model
+  host -> model
+}
+plugins: 公式プラグイン（wasm） {shape: package}
+
+cc -> exe.daemon: MCP、フック
+browser.ui -> exe.daemon: HTTP、変更の知らせ
+exe.host -> plugins: WIT

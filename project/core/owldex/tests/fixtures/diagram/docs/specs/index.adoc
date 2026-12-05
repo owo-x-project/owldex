@@ -1,0 +1,13 @@
+= 例
+:description: 例
+:toc: left
+
+例の正本。
+
+== 文書
+
+* xref:architecture.adoc[構成]
+
+== ノード
+
+* xref:a/index.adoc[A]

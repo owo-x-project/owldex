@@ -231,6 +231,11 @@ impl Context {
         })
     }
 
+    /// git が無視していないファイルとして今あるか。
+    pub fn has_file(&self, path: &str) -> bool {
+        self.current.files.contains(path)
+    }
+
     /// プラグインの検査が見る範囲にかかるファイル。テストのコードの範囲では、
     /// `owldex-test:` のコメントがあるファイルとする。
     pub fn in_scope(&self, manifest: &Manifest) -> Vec<String> {
@@ -269,6 +274,8 @@ pub(crate) struct State {
     ctx: Arc<Context>,
     table: ResourceTable,
     wasi: WasiCtx,
+    /// `read-file` と `read-text` で読もうとした、今の worktree のファイル（読めなかったものも含む）
+    pub reads: BTreeSet<String>,
 }
 
 impl State {
@@ -279,6 +286,7 @@ impl State {
             ctx,
             table: ResourceTable::new(),
             wasi,
+            reads: BTreeSet::new(),
         }
     }
 }
@@ -433,14 +441,24 @@ fn code_references(code: &CodeRefs, kind: CodeRefKind) -> Vec<host::CodeReferenc
         .collect()
 }
 
+impl State {
+    fn record_read(&mut self, path: &str) {
+        if let Some(p) = self.ctx.current.normalize(path).filter(|p| !p.is_empty()) {
+            self.reads.insert(p);
+        }
+    }
+}
+
 impl types::Host for State {}
 
 impl host::Host for State {
     fn read_file(&mut self, path: String) -> Result<Vec<u8>, host::FileError> {
+        self.record_read(&path);
         self.ctx.current.read_file(&path)
     }
 
     fn read_text(&mut self, path: String) -> Result<String, host::FileError> {
+        self.record_read(&path);
         self.ctx.current.read_text(&path)
     }
 

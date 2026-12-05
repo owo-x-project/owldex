@@ -1,0 +1,12 @@
+vars: {
+  d2-config: {
+    layout-engine: tala
+  }
+}
+pc: 利用者の PC {
+  browser: ブラウザー
+  daemon: 常駐プロセス
+}
+repo: リポジトリ {shape: cylinder}
+pc.browser -> pc.daemon: HTTP
+pc.daemon -> repo: 読む

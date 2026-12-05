@@ -8,7 +8,7 @@ mod manifest;
 pub mod table;
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -139,6 +139,16 @@ impl Error {
             source,
         }
     }
+}
+
+/// 1 つのプラグインの検査の結果。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PluginCheck {
+    pub name: String,
+    pub findings: Vec<PluginFinding>,
+    /// 検査の間にプラグインが `read-file` と `read-text` で読もうとしたファイル（worktree の直下からのパス）。
+    /// 次に `check_each` を呼ぶときに `reads` として渡すと、見る範囲の外でも、これが変わればそのプラグインを呼ぶ
+    pub reads: BTreeSet<String>,
 }
 
 /// プラグインの検査で見つけた問題。
@@ -294,14 +304,16 @@ impl PluginHost {
         }
         let files = tracked(root)?;
         Ok(self
-            .check_each(root, files, ws, code, changed)?
+            .check_each(root, files, ws, code, changed, &BTreeMap::new())?
             .into_iter()
-            .flat_map(|(_, f)| f)
+            .flat_map(|c| c.findings)
             .collect())
     }
 
     /// `check_changed` と同じだが、git が無視していないファイルの一覧 `files` を受け取り、
-    /// 呼んだプラグインごとに、その名前と問題を返す。呼ばなかったプラグインは含めない。
+    /// 呼んだプラグインごとに、その名前と問題と読んだファイルを返す。呼ばなかったプラグインは含めない。
+    /// `reads` は、プラグインの名前ごとの、前回の検査で読んだファイル。`changed` のどれかがそこにあれば、
+    /// 見る範囲の外でも変わったファイルとして渡す（`docs/specs/` の外から取り込んだファイルなど）。
     pub fn check_each(
         &self,
         root: &Path,
@@ -309,7 +321,8 @@ impl PluginHost {
         ws: Arc<Workspace>,
         code: Arc<CodeRefs>,
         changed: Option<&[String]>,
-    ) -> Result<Vec<(String, Vec<PluginFinding>)>, Error> {
+        reads: &BTreeMap<String, BTreeSet<String>>,
+    ) -> Result<Vec<PluginCheck>, Error> {
         let ctx = self.context(root, files, ws, code, Others::none());
         let mut out = vec![];
         for plugin in &self.plugins {
@@ -320,6 +333,16 @@ impl PluginHost {
             let mut changed_files = ctx.in_scope(&plugin.manifest);
             if let Some(only) = changed {
                 changed_files.retain(|f| only.contains(f));
+                if let Some(read) = reads.get(name) {
+                    // 消えたファイルは渡さない。消えたときは、呼ぶ側がすべてのプラグインを呼び直す。
+                    changed_files.extend(
+                        only.iter()
+                            .filter(|f| read.contains(*f) && ctx.has_file(f))
+                            .cloned(),
+                    );
+                    changed_files.sort();
+                    changed_files.dedup();
+                }
             }
             if changed_files.is_empty() {
                 continue;
@@ -349,7 +372,11 @@ impl PluginHost {
                     message: f.message,
                 })
                 .collect();
-            out.push((name.to_string(), findings));
+            out.push(PluginCheck {
+                name: name.to_string(),
+                findings,
+                reads: std::mem::take(&mut store.data_mut().reads),
+            });
         }
         Ok(out)
     }

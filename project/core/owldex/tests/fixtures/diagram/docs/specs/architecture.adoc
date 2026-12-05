@@ -1,0 +1,7 @@
+= 構成
+:description: 例の構成
+:toc: left
+
+例の構成。
+
+image::system.context.d2[外との関係]

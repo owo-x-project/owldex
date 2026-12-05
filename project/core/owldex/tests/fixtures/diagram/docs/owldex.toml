@@ -1,0 +1,2 @@
+[plugins.diagram]
+path = "diagram.wasm"

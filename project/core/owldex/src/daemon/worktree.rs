@@ -28,6 +28,8 @@ pub struct Worktree {
     core: Vec<Finding>,
     /// 呼んだプラグインごとの問題。
     plugins: BTreeMap<String, Vec<Finding>>,
+    /// 呼んだプラグインごとの、前回の検査で読んだファイル。これが変われば、見る範囲の外でも検査を呼ぶ。
+    reads: BTreeMap<String, BTreeSet<String>>,
     /// プラグインの検査を続けられなかったときの説明。
     plugin_error: Option<String>,
 }
@@ -60,6 +62,7 @@ impl Worktree {
             index,
             core: vec![],
             plugins: BTreeMap::new(),
+            reads: BTreeMap::new(),
             plugin_error: None,
         };
         this.recheck(host, registry, None);
@@ -198,16 +201,21 @@ impl Worktree {
             self.ws.clone(),
             self.code.clone(),
             changed,
+            &self.reads,
         ) {
             Ok(ran) => {
                 self.plugin_error = None;
-                let ran: Vec<(String, Vec<Finding>)> = ran
-                    .into_iter()
-                    .map(|(name, f)| (name, f.into_iter().map(plugin_finding).collect()))
-                    .collect();
                 if all {
                     self.plugins.clear();
+                    self.reads.clear();
                 }
+                let ran: Vec<(String, Vec<Finding>)> = ran
+                    .into_iter()
+                    .map(|c| {
+                        self.reads.insert(c.name.clone(), c.reads);
+                        (c.name, c.findings.into_iter().map(plugin_finding).collect())
+                    })
+                    .collect();
                 for (name, findings) in &ran {
                     self.plugins.insert(name.clone(), findings.clone());
                 }

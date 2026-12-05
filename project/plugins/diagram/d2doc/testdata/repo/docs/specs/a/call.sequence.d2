@@ -1,0 +1,8 @@
+shape: sequence_diagram
+ai: AI
+mcp: MCP サーバー
+host: プラグインホスト
+ai -> mcp: ツールを呼ぶ
+mcp -> host: check
+host -> mcp: 問題
+mcp -> ai: 結果

@@ -98,6 +98,62 @@ pub fn estimate_wasm() -> PathBuf {
     build_plugin(&dir, &dir.join("target"), "owldex_plugin_estimate.wasm")
 }
 
+/// 公式プラグイン `diagram` の wasm。Go で作るので、componentize-go でバインディングを作ってからビルドする。
+pub fn diagram_wasm() -> PathBuf {
+    let _guard = BUILD.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/diagram");
+    for args in [
+        &[
+            "tool",
+            "componentize-go",
+            "-d",
+            "wit",
+            "-w",
+            "diagram",
+            "bindings",
+        ][..],
+        &[
+            "tool",
+            "componentize-go",
+            "-d",
+            "wit",
+            "-w",
+            "diagram",
+            "build",
+            "-o",
+            "target/diagram.wasm",
+        ][..],
+    ] {
+        let status = Command::new("go")
+            .args(args)
+            .current_dir(&dir)
+            .stdout(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success(), "{} をビルドできない", dir.display());
+    }
+    dir.join("target/diagram.wasm")
+}
+
+/// 図の fixture を git のリポジトリにし、`diagram` の wasm を宣言のとおりに置く。
+/// wasm は大きくコンパイルに時間がかかるので、最初の 1 つでコンパイルしたキャッシュを写して使う。
+pub fn diagram_repo(name: &str) -> PathBuf {
+    static CACHE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    let main = git_repo("diagram", name);
+    std::fs::copy(diagram_wasm(), main.join("diagram.wasm")).unwrap();
+    std::fs::write(main.join(".gitignore"), "/diagram.wasm\n/.owldex/\n").unwrap();
+    git(&main, &["add", "-A"]);
+    git(&main, &["commit", "-q", "-m", "wasm を無視する"]);
+    let cache = CACHE.get_or_init(|| {
+        let template = git_repo("diagram", &format!("{name}-cache"));
+        std::fs::copy(main.join("diagram.wasm"), template.join("diagram.wasm")).unwrap();
+        owldex(&template, &["check"]);
+        template.join(".owldex/plugins")
+    });
+    copy_dir(cache, &main.join(".owldex/plugins"));
+    main
+}
+
 /// 見積もりの工数の表。
 pub const ESTIMATE_RATES: &str = r#"unit = "人日"
 

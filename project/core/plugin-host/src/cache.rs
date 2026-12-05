@@ -130,10 +130,9 @@ impl Store {
         for entry in entries {
             let entry = entry.map_err(|e| Error::io(&self.dir, e))?;
             let file = entry.file_name().to_string_lossy().into_owned();
-            let name = [".manifest.json", ".cwasm", ".wasm"]
-                .iter()
-                .find_map(|s| file.strip_suffix(s))
-                .unwrap_or(&file);
+            // 名前は最初の `.` の前まで。ほかのプロセスが書いている途中の一時ファイル
+            // （`<名前>.tmp<プロセスの ID>`）も、宣言されたプラグインのものなら消さない。
+            let name = file.split('.').next().unwrap_or(&file);
             if !declarations.iter().any(|d| d.name == name) {
                 let path = entry.path();
                 std::fs::remove_file(&path).map_err(|e| Error::io(&path, e))?;

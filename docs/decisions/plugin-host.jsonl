@@ -14,3 +14,4 @@
 {"id": "standard-part-json", "about": "plugin-host/design.adoc", "rejected": "標準の部品のデータを JSON の文字列で渡す", "reason": "形の誤りが実行中にしか分からない。WIT の型ならプラグインをビルドした時点で分かる"}
 {"id": "host-computed-totals", "about": "plugin-host/design.adoc", "rejected": "表の小計と合計を、列に付けた印を見て本体が計算する", "reason": "新規分と改修分を分けて合計するような分け方を、本体が一般の仕組みとして持つことになる。プラグインは MCP と書き出しのためにどのみち合計を計算する"}
 {"id": "markdown-with-detail", "about": "plugin-host/design.adoc", "rejected": "表を Markdown にするとき、行の内訳も入れる", "reason": "内訳は元の表と列が違い、Markdown の表は入れ子にも、列の数が違う行にもできない"}
+{"id": "check-scope-all-files", "about": "plugin-host/design.adoc", "rejected": "manifest の検査の見る範囲に「すべてのファイル」を足し、図のプラグインが docs/specs/ の外の取り込みの変更で検査されるようにする", "reason": "コードを書き換えるたびに、すべての D2 の図を描き直すことになる（小さい図でも 1 枚約 50 ms、TALA の大きい図は約 6 秒）。ユーザーは、前回の検査で読んだファイルを本体が覚える方を選んだ"}

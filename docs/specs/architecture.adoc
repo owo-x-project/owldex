@@ -6,6 +6,10 @@
 
 owldex は、Rust で作る 1 つの実行ファイルと、それを Claude Code から使うための Claude Code プラグインからなる。
 
+image::owldex.context.d2[owldex と外との関係]
+
+image::owldex.component.d2[owldex の構成要素と依存]
+
 [cols="1,3"]
 |===
 |要素 |受け持ち

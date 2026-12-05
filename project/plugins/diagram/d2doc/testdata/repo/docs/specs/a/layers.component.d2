@@ -1,0 +1,16 @@
+vars: {
+  d2-config: {
+    layout-engine: elk
+  }
+}
+ui: UI {
+  page: ページ
+  part: 部品
+}
+core: 本体 {
+  host: プラグインホスト
+  check: 検査
+}
+ui.page -> core.check
+ui.part -> core.host
+core.host -> core.check

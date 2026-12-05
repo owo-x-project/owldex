@@ -85,6 +85,10 @@ git で管理するもののうち、リポジトリの直下に置くのは次�
 Rust で作るプラグインは、それぞれが独立した Cargo のプロジェクトとし、`wasm32-wasip2` 向けにビルドしてコンポーネントにする。
 バインディングは、`base` を `include` した自分の world から wit-bindgen の `generate!` で作り、依存する `owldex:plugin` の分も作るよう `generate_all` を指定する。
 Go で作るプラグインは、componentize-go でバインディングとコンポーネントを作る。
+componentize-go は go.mod の `tool` に版を固定して足し、`go tool componentize-go` で呼ぶ。
+自分の world は `wit/` に置き、依存する `owldex:plugin` の WIT は、`wit/deps/` に置いた共有の `plugin.wit` へのシンボリックリンクで読ませる。
+バインディングは WIT から作るビルドの結果なので、git で管理せず、ビルドとテストのタスクの前に作る。
+WIT のバインディングを使わない処理は別のパッケージに分け、wasm にせずに `go test` で確かめる。
 Rust で作るプラグインが JSON を読むときは、本体と同じ `serde_json` を使う。
 
 [[code.build-output]]ビルドの結果は git で管理しない::
@@ -115,6 +119,7 @@ Rust は `profile = "minimal"` とし、`rustfmt` と `clippy` を加え、プ�
 --
 +
 リントのタスクは、`cargo fmt --check` と、`-D warnings` を付けた clippy を動かし、警告が 1 つでもあれば失敗する。
+Go で作るプラグインは、`gofmt` の書式に従い、`go vet` を通す。作ったバインディングは対象にしない。
 
 === crate
 

@@ -20,7 +20,7 @@ pub struct CheckScope {
     pub test_code: bool,
 }
 
-/// 名前と説明の組（規則、書き出しの形式）。
+/// 名前と説明の組（規則）。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Named {
     pub name: String,
@@ -96,6 +96,19 @@ pub fn read_line(when: &str, target: &str) -> String {
     format!("- {when}は、{target}を読んでから進める")
 }
 
+/// 書き出しの形式。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExportFormat {
+    pub name: String,
+    /// UI の選択肢に出す、何を書き出すかの短い名前
+    pub label: String,
+    pub description: String,
+    /// `build` で書き出す対象を使うか
+    pub uses_target: bool,
+    /// `build` で比べる相手の worktree を使うか
+    pub uses_against: bool,
+}
+
 /// プラグインが何をするか。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Manifest {
@@ -108,7 +121,7 @@ pub struct Manifest {
     pub check_scope: CheckScope,
     pub rules: Vec<Named>,
     pub block_macros: Vec<String>,
-    pub export_formats: Vec<Named>,
+    pub export_formats: Vec<ExportFormat>,
     pub commands: Vec<Command>,
     pub ui: Ui,
     pub instructions: Option<Instructions>,
@@ -150,9 +163,12 @@ impl Manifest {
             export_formats: info
                 .export_formats
                 .into_iter()
-                .map(|f| Named {
+                .map(|f| ExportFormat {
                     name: f.name,
+                    label: f.label,
                     description: f.description,
+                    uses_target: f.uses_target,
+                    uses_against: f.uses_against,
                 })
                 .collect(),
             commands: info

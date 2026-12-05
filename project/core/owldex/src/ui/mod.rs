@@ -37,7 +37,7 @@ use crate::{
     daemon::{Daemon, MAIN_NAME},
     repo,
 };
-use page::{Crumb, DiffMenu, Frame, Item, Panel, TreeItem};
+use page::{Crumb, DiffMenu, ExportChoice, ExportMenu, Frame, Item, Panel, TreeItem};
 
 const APP_JS: &str = include_str!("../../ui/app.js");
 const APP_CSS: &str = include_str!("../../ui/app.css");
@@ -103,6 +103,9 @@ fn serve(daemon: &Daemon, path: &str, params: &Params) -> Response {
     }
     if let Some(p) = rest.strip_prefix("/files/") {
         return ctx.file(p);
+    }
+    if let Some(format) = rest.strip_prefix("/export/") {
+        return ctx.export(format);
     }
     not_found()
 }
@@ -183,6 +186,9 @@ fn content_type(path: &str) -> &'static str {
         "pdf" => "application/pdf",
         "html" => "text/html; charset=utf-8",
         "json" => "application/json",
+        "zip" => "application/zip",
+        "csv" => "text/csv; charset=utf-8",
+        "md" => "text/markdown; charset=utf-8",
         _ => "text/plain; charset=utf-8",
     }
 }
@@ -875,6 +881,52 @@ impl Ctx<'_> {
         )
     }
 
+    /// `…/export/<形式>`。書き出しを呼び、ファイルを書かずに返す。
+    /// 1 つならそのファイルを、複数なら `<形式>.zip` にまとめて、ダウンロードさせる。
+    fn export(&self, format: &str) -> Response {
+        let failed = |m: String| (StatusCode::UNPROCESSABLE_ENTITY, m).into_response();
+        let Some(host) = self.snap.host.clone() else {
+            return failed("プラグインを読み込めていない".to_string());
+        };
+        let files = match host.export(
+            &self.snap.root,
+            self.snap.files.clone(),
+            self.snap.ws.clone(),
+            self.snap.code.clone(),
+            self.snap.others.clone(),
+            format,
+            self.param("target"),
+            self.param("against"),
+        ) {
+            Ok(f) => f,
+            Err(e) => return failed(e.to_string()),
+        };
+        let (name, data) = match files.len() {
+            0 => return failed("書き出すものはなかった".to_string()),
+            1 => {
+                let (rel, data) = files.into_iter().next().unwrap_or_default();
+                (rel.rsplit('/').next().unwrap_or(&rel).to_string(), data)
+            }
+            _ => match crate::report::zip_export(format, files) {
+                Ok(data) => (format!("{format}.zip"), data),
+                Err(e) => return failed(format!("{e:#}")),
+            },
+        };
+        let disposition = format!(
+            "attachment; filename=\"{}\"; filename*=UTF-8''{}",
+            name.replace(['"', '\\'], "_"),
+            url_encode(&name)
+        );
+        (
+            [
+                (header::CONTENT_TYPE, content_type(&name).to_string()),
+                (header::CONTENT_DISPOSITION, disposition),
+            ],
+            data,
+        )
+            .into_response()
+    }
+
     /// `…/files/<パス>`。付随ファイルの表示を登録したプラグインがあればそれを、なければ中身を出す。
     fn file(&self, p: &str) -> Response {
         let wt_path = format!("docs/specs/{p}");
@@ -967,6 +1019,7 @@ impl Ctx<'_> {
             Some(Target::Worktree(n, _)) => Some(n.clone()),
             _ => None,
         };
+        f.export.against = f.diff_worktree.as_deref().map(|n| label_of(n).to_string());
         html_response(page::page(&f))
     }
 
@@ -993,8 +1046,40 @@ impl Ctx<'_> {
             q: String::new(),
             prefix: self.snap.prefix(),
             diff: self.diff_menu(None),
+            export: self.export_menu(node, doc),
             main,
             panel,
+        }
+    }
+
+    /// 書き出しの小窓。対象は、今の文書、今のノード、正本の全体のうち、そのページで選べるもの。
+    fn export_menu(&self, node: &str, doc: Option<&str>) -> ExportMenu {
+        let formats = self
+            .snap
+            .host
+            .iter()
+            .flat_map(|h| h.export_formats())
+            .map(|f| ExportChoice {
+                name: f.name.clone(),
+                label: f.label.clone(),
+                description: f.description.clone(),
+                uses_target: f.uses_target,
+                uses_against: f.uses_against,
+            })
+            .collect();
+        let mut targets = vec![];
+        if let Some(d) = doc.filter(|d| self.snap.ws.document(d).is_some()) {
+            targets.push(("今の文書", format!("docs/specs/{d}")));
+        }
+        if !node.is_empty() {
+            targets.push(("今のノード", format!("docs/specs/{node}")));
+        }
+        targets.push(("正本の全体", String::new()));
+        ExportMenu {
+            url: format!("{}/export/", self.snap.prefix()),
+            formats,
+            targets,
+            against: None,
         }
     }
 

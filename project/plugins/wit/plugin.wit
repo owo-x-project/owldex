@@ -335,7 +335,13 @@ interface manifest {
 
     record export-format {
         name: string,
+        /// UI の選択肢に出す、何を書き出すかの短い名前
+        label: string,
         description: string,
+        /// exporter の build で、書き出す対象を使うか
+        uses-target: bool,
+        /// exporter の build で、比べる相手の worktree を使うか
+        uses-against: bool,
     }
 
     record command {

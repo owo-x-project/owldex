@@ -36,8 +36,11 @@ impl manifest::Guest for Pdf {
             // tag::tools[]
             export_formats: vec![manifest::ExportFormat {
                 name: "pdf".to_string(),
+                label: "正本の PDF".to_string(),
                 description: "正本の全体か、指定したディレクトリか文書を、1 つの PDF にする"
                     .to_string(),
+                uses_target: true,
+                uses_against: false,
             }],
             // end::tools[]
             commands: vec![],

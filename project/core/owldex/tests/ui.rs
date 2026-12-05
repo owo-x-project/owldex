@@ -69,6 +69,22 @@ impl Ui {
         (status, body.to_string())
     }
 
+    /// GET して、状態の番号と、頭と、本文のバイト列を返す。
+    fn get_raw(&self, path: &str) -> (u16, String, Vec<u8>) {
+        let mut s = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        write!(
+            s,
+            "GET {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
+        )
+        .unwrap();
+        let mut raw = vec![];
+        s.read_to_end(&mut raw).unwrap();
+        let at = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+        let head = String::from_utf8_lossy(&raw[..at]).to_lowercase();
+        let status = head.split_whitespace().nth(1).unwrap().parse().unwrap();
+        (status, head, raw[at + 4..].to_vec())
+    }
+
     fn page(&self, path: &str) -> String {
         let (status, body) = self.get(path);
         assert_eq!(status, 200, "{path}: {body}");
@@ -785,4 +801,107 @@ fn 図のプラグインは_image_の位置に図を描き_描けない図には
     let page = ui.page("/specs/architecture.adoc");
     assert!(page.contains("設計者"), "{page}");
     assert!(!page.contains("開発者"), "{page}");
+}
+
+// owldex-test: ui.export
+#[test]
+fn 書き出しの小窓に形式と今いる所の対象を出し_書き出したファイルをダウンロードさせる() {
+    let main = repo("export");
+    let ui = Ui::start(&main);
+
+    // 文書では、今の文書、今のノード、正本の全体から選べる。
+    let page = ui.page("/specs/a/index.adoc");
+    let menu = between(
+        &page,
+        "<div class=\"pop export-menu\" id=\"export-menu\"",
+        "</button></div>",
+    );
+    assert!(menu.contains("data-url=\"/export/\""), "{menu}");
+    assert!(
+        menu.contains("<option value=\"list\" title=\"文書のパスの一覧\" data-target data-against>文書の一覧</option>"),
+        "{menu}"
+    );
+    assert!(
+        menu.contains("<option value=\"docs/specs/a/index.adoc\">今の文書</option><option value=\"docs/specs/a\">今のノード</option><option value=\"\">正本の全体</option>"),
+        "{menu}"
+    );
+    // 差分を表示していなければ、比べる相手は示さない。
+    assert!(!menu.contains("export-against"), "{menu}");
+    // 正本の文書でないページでは、正本の全体だけを選べる。
+    let search = ui.page("/search?q=x");
+    let menu = between(&search, "<select name=\"target\"", "</select>");
+    assert!(
+        !menu.contains("今の文書") && !menu.contains("今のノード"),
+        "{menu}"
+    );
+
+    // 1 つのファイルは、そのままダウンロードさせる。
+    let (status, head, body) = ui.get_raw("/export/count?target=docs/specs/a/index.adoc");
+    assert_eq!(status, 200, "{head}");
+    assert!(
+        head.contains("content-disposition: attachment; filename=\"count.txt\""),
+        "{head}"
+    );
+    let body = String::from_utf8(body).unwrap();
+    assert!(body.ends_with(" target docs/specs/a/index.adoc"), "{body}");
+
+    // 書き出せないときは、その説明を返す。
+    let (status, body) = ui.get("/export/nothing");
+    assert_eq!(status, 422, "{body}");
+    assert!(body.contains("書き出しの形式 `nothing` はない"), "{body}");
+}
+
+// owldex-test: ui.export
+#[test]
+fn ほかの_worktree_との差分を表示している間は_その_worktree_と比べて書き出す() {
+    let (main, _wt, name) = estimate_repo("export-against");
+    let ui = Ui::start(&main);
+    let page = ui.page(&format!("/w/{name}/specs/a/index.adoc?diff=main"));
+    let menu = between(
+        &page,
+        "<div class=\"pop export-menu\" id=\"export-menu\"",
+        "</button></div>",
+    );
+    assert!(
+        menu.contains(&format!("data-url=\"/w/{name}/export/\"")),
+        "{menu}"
+    );
+    assert!(
+        menu.contains("<div class=\"row export-against\" data-against=\"main\"><span class=\"against\">main と比べる</span></div>"),
+        "{menu}"
+    );
+    let (status, head, body) = ui.get_raw(&format!("/w/{name}/export/estimate-csv?against=main"));
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+    assert!(
+        head.contains("filename=\"estimate-against-main.csv\""),
+        "{head}"
+    );
+    assert!(head.contains("content-type: text/csv"), "{head}");
+}
+
+// owldex-test: ui.export
+#[test]
+fn 複数のファイルになる書き出しは_1_つの_zip_にまとめてダウンロードさせる() {
+    let main = diagram_repo("ui-export-zip");
+    let mut ui = Ui::start(&main);
+    let (status, body) = ui.get("/export/svg");
+    assert_eq!(status, 422, "{body}");
+    assert!(body.contains("docs/specs/a/bad.flow.d2:2:21"), "{body}");
+
+    std::fs::remove_file(main.join("docs/specs/a/bad.flow.d2")).unwrap();
+    ui.wait_event("changed", 10).expect("変更が知らされない");
+    let (status, head, body) = ui.get_raw("/export/svg");
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+    assert!(head.contains("content-type: application/zip"), "{head}");
+    assert!(head.contains("filename=\"svg.zip\""), "{head}");
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(body)).unwrap();
+    let mut names: Vec<String> = zip.file_names().map(|n| n.unwrap().into_owned()).collect();
+    names.sort();
+    assert_eq!(names, ["a/order.flow.svg", "system.context.svg"]);
+    let mut svg = String::new();
+    zip.by_name("system.context.svg")
+        .unwrap()
+        .read_to_string(&mut svg)
+        .unwrap();
+    assert!(svg.contains("開発者"), "{svg}");
 }

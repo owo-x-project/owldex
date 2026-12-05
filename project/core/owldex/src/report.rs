@@ -105,15 +105,8 @@ pub fn write_export(
     };
     let mut written = vec![];
     for (rel, data) in files {
-        let rel_path = Path::new(&rel);
-        if rel_path.is_absolute()
-            || rel_path
-                .components()
-                .any(|c| !matches!(c, std::path::Component::Normal(_)))
-        {
-            bail!("形式 `{format}` の書き出しが書き出し先の外を指した: {rel}");
-        }
-        let path = dir.join(rel_path);
+        check_inside(format, &rel)?;
+        let path = dir.join(&rel);
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
@@ -121,4 +114,54 @@ pub fn write_export(
         written.push(path);
     }
     Ok(written)
+}
+
+/// 書き出しの結果の相対パスが、書き出し先の中を指すかを確かめる。
+fn check_inside(format: &str, rel: &str) -> Result<()> {
+    let rel_path = Path::new(rel);
+    if rel_path.is_absolute()
+        || rel_path
+            .components()
+            .any(|c| !matches!(c, std::path::Component::Normal(_)))
+    {
+        bail!("形式 `{format}` の書き出しが書き出し先の外を指した: {rel}");
+    }
+    Ok(())
+}
+
+/// 書き出しの結果を、書き出し先からの相対パスのまま 1 つの zip にまとめる。
+pub fn zip_export(format: &str, files: Vec<(String, Vec<u8>)>) -> Result<Vec<u8>> {
+    use std::io::Write;
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    for (rel, data) in files {
+        check_inside(format, &rel)?;
+        zip.start_file(rel, options)?;
+        zip.write_all(&data)?;
+    }
+    Ok(zip.finish()?.into_inner())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // owldex-test: ui.export
+    #[test]
+    fn zip_は相対パスのままにまとめ_書き出し先の外を指せば誤りにする() {
+        let data = zip_export(
+            "svg",
+            vec![
+                ("a/b.svg".to_string(), b"b".to_vec()),
+                ("c.svg".to_string(), b"c".to_vec()),
+            ],
+        )
+        .unwrap();
+        let zip = zip::ZipArchive::new(std::io::Cursor::new(data)).unwrap();
+        let names: Vec<String> = zip.file_names().map(|n| n.unwrap().into_owned()).collect();
+        assert_eq!(names, ["a/b.svg", "c.svg"]);
+        let e = zip_export("svg", vec![("../x.svg".to_string(), vec![])]).unwrap_err();
+        assert!(e.to_string().contains("書き出し先の外を指した"), "{e}");
+    }
 }

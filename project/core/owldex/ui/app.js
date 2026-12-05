@@ -97,6 +97,7 @@
     const typing = document.activeElement?.id === 'q';
     window.Idiomorph.morph(document.body, next.body, { ...morphOptions, ignoreActiveValue: typing });
     applyParts();
+    applyExport();
     afterSwap();
   }
 
@@ -232,6 +233,72 @@
   document.addEventListener('change', (e) => {
     const sel = e.target;
     if (sel instanceof HTMLSelectElement && sel.hasAttribute('data-nav')) navigate(sel.value, { push: true });
+  });
+
+  // ---- 書き出し ----
+
+  // 形式に合わせて、対象の欄と比べる相手の表示を出し入れする。
+  function syncExport(menu) {
+    const opt = menu.querySelector('select[name="format"]')?.selectedOptions[0];
+    if (!opt) return;
+    menu.querySelector('select[name="format"]').title = opt.title;
+    const target = menu.querySelector('.export-target');
+    if (target) target.hidden = !opt.hasAttribute('data-target');
+    const against = menu.querySelector('.export-against');
+    if (against) against.hidden = !opt.hasAttribute('data-against');
+  }
+
+  document.addEventListener('change', (e) => {
+    const menu = e.target instanceof Element && e.target.closest('#export-menu');
+    if (menu) syncExport(menu);
+  });
+
+  // 書き出している間は、ページを差し替えてもボタンを押せないままにする。
+  let exporting = false;
+  function applyExport() {
+    const menu = document.getElementById('export-menu');
+    if (!menu) return;
+    syncExport(menu);
+    const go = menu.querySelector('.export-go');
+    go.disabled = exporting;
+    go.textContent = exporting ? '書き出し中…' : '書き出す';
+  }
+
+  document.addEventListener('click', async (e) => {
+    const go = e.target instanceof Element && e.target.closest('#export-menu .export-go');
+    if (!go || exporting) return;
+    const menu = go.closest('#export-menu');
+    const opt = menu.querySelector('select[name="format"]').selectedOptions[0];
+    const q = new URLSearchParams();
+    const target = menu.querySelector('select[name="target"]')?.value;
+    if (opt.hasAttribute('data-target') && target) q.set('target', target);
+    const against = menu.querySelector('.export-against')?.dataset.against;
+    if (opt.hasAttribute('data-against') && against) q.set('against', against);
+    const url = menu.dataset.url + encodeURIComponent(opt.value) + (q.size ? `?${q}` : '');
+    const error = menu.querySelector('.export-error');
+    error.hidden = true;
+    exporting = true;
+    applyExport();
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(await res.text());
+      const name = /filename="([^"]*)"/.exec(res.headers.get('content-disposition') || '')?.[1] || opt.value;
+      const href = URL.createObjectURL(await res.blob());
+      const a = document.createElement('a');
+      a.href = href;
+      a.download = name;
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(href), 60000);
+    } catch (err) {
+      const shown = document.querySelector('#export-menu .export-error');
+      shown.textContent = err instanceof Error && err.message ? err.message : '書き出せなかった';
+      shown.hidden = false;
+    } finally {
+      exporting = false;
+      applyExport();
+    }
   });
 
   // ---- 小窓は押した印の下に出す ----

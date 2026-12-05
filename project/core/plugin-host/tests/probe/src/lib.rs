@@ -33,15 +33,24 @@ impl manifest::Guest for Probe {
             export_formats: vec![
                 manifest::ExportFormat {
                     name: "list".to_string(),
+                    label: "文書の一覧".to_string(),
                     description: "文書のパスの一覧".to_string(),
+                    uses_target: true,
+                    uses_against: true,
                 },
                 manifest::ExportFormat {
                     name: "count".to_string(),
+                    label: "文書の数".to_string(),
                     description: "文書の数".to_string(),
+                    uses_target: true,
+                    uses_against: true,
                 },
                 manifest::ExportFormat {
                     name: "views".to_string(),
+                    label: "ほかのプラグインの表示".to_string(),
                     description: "ほかのプラグインの表示".to_string(),
+                    uses_target: true,
+                    uses_against: true,
                 },
             ],
             commands: vec![

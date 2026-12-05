@@ -27,6 +27,7 @@ pub struct Frame {
     pub q: String,
     pub prefix: String,
     pub diff: DiffMenu,
+    pub export: ExportMenu,
     pub main: Markup,
     pub panel: Option<Panel>,
 }
@@ -70,6 +71,26 @@ pub struct DiffMenu {
     pub render_url: String,
     pub source_url: String,
     pub source: bool,
+}
+
+/// 書き出しの小窓。
+pub struct ExportMenu {
+    /// `…/export/` までの URL。
+    pub url: String,
+    pub formats: Vec<ExportChoice>,
+    /// 書き出す対象の名前と、worktree の直下からのパス（正本の全体は空）。
+    pub targets: Vec<(&'static str, String)>,
+    /// 比べている相手が worktree なら、その名前（メインの worktree は `main`）。
+    pub against: Option<String>,
+}
+
+/// 小窓で選べる書き出しの形式。
+pub struct ExportChoice {
+    pub name: String,
+    pub label: String,
+    pub description: String,
+    pub uses_target: bool,
+    pub uses_against: bool,
 }
 
 /// 右のパネル。
@@ -168,6 +189,10 @@ pub fn page(f: &Frame) -> Markup {
                             span .theme-light { (PreEscaped(icons::MOON)) }
                             span .theme-dark { (PreEscaped(icons::SUN)) }
                         }
+                        @if !f.export.formats.is_empty() {
+                            button .ib type="button" aria-label="書き出し" title="書き出し" popovertarget="export-menu" { (PreEscaped(icons::DOWNLOAD)) }
+                            (export_menu(&f.export))
+                        }
                         button .ib .diff-btn .on[f.diff.on] type="button" aria-label="差分" title="差分" popovertarget="diff-menu" { (PreEscaped(icons::DIFF)) }
                         (diff_menu(&f.diff))
                     }
@@ -249,6 +274,37 @@ fn diff_menu(d: &DiffMenu) -> Markup {
                 a .on[!d.source] href=(d.render_url) { "描画" }
                 a .on[d.source] href=(d.source_url) { "ソース" }
             }
+        }
+    }
+}
+
+fn export_menu(m: &ExportMenu) -> Markup {
+    let first = m.formats.first();
+    html! {
+        div #export-menu .pop .export-menu popover data-url=(m.url) {
+            div .row {
+                span { "書き出すもの" }
+                select name="format" aria-label="書き出すもの" title=[first.map(|f| &f.description)] {
+                    @for f in &m.formats {
+                        option value=(f.name) title=(f.description) data-target[f.uses_target] data-against[f.uses_against] { (f.label) }
+                    }
+                }
+            }
+            div .row .export-target hidden[!first.is_some_and(|f| f.uses_target)] {
+                span { "対象" }
+                select name="target" aria-label="書き出す対象" {
+                    @for (label, path) in &m.targets {
+                        option value=(path) { (label) }
+                    }
+                }
+            }
+            @if let Some(a) = &m.against {
+                div .row .export-against data-against=(a) hidden[!first.is_some_and(|f| f.uses_against)] {
+                    span .against { (a) " と比べる" }
+                }
+            }
+            p .export-error role="alert" hidden {}
+            button .export-go type="button" { "書き出す" }
         }
     }
 }

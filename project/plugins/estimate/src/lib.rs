@@ -37,11 +37,17 @@ fn export_formats() -> Vec<manifest::ExportFormat> {
     vec![
         manifest::ExportFormat {
             name: "estimate-csv".to_string(),
+            label: "見積もり表（CSV）".to_string(),
             description: "要件の中の作業の種類ごとに 1 行とした見積もりの CSV".to_string(),
+            uses_target: false,
+            uses_against: true,
         },
         manifest::ExportFormat {
             name: "estimate-markdown".to_string(),
+            label: "見積もり表（Markdown）".to_string(),
             description: "UI と同じ形の見積もり表の Markdown".to_string(),
+            uses_target: false,
+            uses_against: true,
         },
     ]
 }

@@ -57,7 +57,10 @@ func Get() m.Info {
 		// tag::tools[]
 		ExportFormats: []m.ExportFormat{{
 			Name:        "svg",
+			Label:       "図（SVG）",
 			Description: "D2 のファイルごとに、docs/specs/ からのパスのまま <名前>.<図の種類>.svg を書く",
+			UsesTarget:  false,
+			UsesAgainst: false,
 		}},
 		// end::tools[]
 		Commands:     []m.Command{},

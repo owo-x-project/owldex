@@ -22,6 +22,7 @@ pub const SEARCH: &str = icon!(
     "18",
     "<circle cx=\"11\" cy=\"11\" r=\"7\"></circle><path d=\"M20 20l-3.5-3.5\"></path>"
 );
+pub const DOWNLOAD: &str = icon!("20", "<path d=\"M12 4v11M7 10l5 5 5-5M5 20h14\"></path>");
 pub const DIFF: &str = icon!("20", "<path d=\"M12 4v8M8 8h8M8 18h8\"></path>");
 pub const CLOSE: &str = icon!("16", "<path d=\"M6 6l12 12M18 6L6 18\"></path>");
 pub const ARROW: &str = icon!("16", "<path d=\"M4 12h15M14 7l5 5-5 5\"></path>");

@@ -25,8 +25,8 @@ use wasmtime::{
 pub use declaration::{Declaration, PLUGIN_LIMIT, Source, read_declarations};
 pub use host::{Opened, Others};
 pub use manifest::{
-    AttachedForm, CheckScope, Command, Guide, INSTRUCTIONS_LIMIT, Instructions, Manifest, Named,
-    Page, Read, Ui, guide_uri, index_line, read_line,
+    AttachedForm, CheckScope, Command, ExportFormat, Guide, INSTRUCTIONS_LIMIT, Instructions,
+    Manifest, Named, Page, Read, Ui, guide_uri, index_line, read_line,
 };
 
 /// プラグインの表示を置く位置。
@@ -330,7 +330,7 @@ impl PluginHost {
     }
 
     /// 有効なプラグインの書き出しの形式。プラグインの並びの順。
-    pub fn export_formats(&self) -> impl Iterator<Item = &Named> {
+    pub fn export_formats(&self) -> impl Iterator<Item = &ExportFormat> {
         self.plugins
             .iter()
             .filter(|p| p.manifest.implements("exporter"))
@@ -918,9 +918,12 @@ mod tests {
     fn 書き出しの形式の名前がぶつかれば誤りにする() {
         let mut a = manifest("a");
         let mut b = manifest("b");
-        let format = |name: &str| Named {
+        let format = |name: &str| ExportFormat {
             name: name.to_string(),
+            label: String::new(),
             description: String::new(),
+            uses_target: false,
+            uses_against: false,
         };
         a.export_formats = vec![format("pdf")];
         b.export_formats = vec![format("svg")];

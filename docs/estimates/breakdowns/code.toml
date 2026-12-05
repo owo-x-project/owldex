@@ -1,0 +1,58 @@
+["code.repository-root"]
+note = "置き場の決まりで、作業はない"
+
+["code.project-layout"]
+note = "置き場の決まりで、作業はない"
+
+["code.core-crates"]
+note = "crate の分け方の決まり。作業は機能の要件で数える"
+
+["code.plugin-projects"]
+note = "公式プラグインを独立にビルドする構成"
+mechanism = 1
+
+["code.build-output"]
+note = ".gitignore の決まりで、作業はない"
+
+["code.mise"]
+note = "ビルド、テスト、リント、書式、検査のタスク"
+mechanism = 1
+
+["code.edition"]
+note = "Rust の版の決まりで、作業はない"
+
+["code.format"]
+note = "書式の決まりで、作業はない"
+
+["code.lint"]
+note = "リントの設定で、作業はない"
+
+["code.crates"]
+note = "使う crate の決まりで、作業は機能の要件で数える"
+
+["code.std-first"]
+note = "依存を足さない方針で、作業はない"
+
+["code.findings-not-errors"]
+note = "問題をデータとして返す方針で、作業は検査の要件で数える"
+
+["code.requirement-tests"]
+note = "テストの置き場と、プラグインのホストを確かめる probe のプラグイン"
+mechanism = 1
+
+["code.cli-tests"]
+note = "実行ファイルを起動して確かめるテストの土台"
+mechanism = 1
+
+["code.launcher-tests"]
+note = "ローカルの HTTP サーバーから起動スクリプトに取得させるテスト"
+mechanism = 1
+
+["code.unit-tests"]
+note = "テストの置き場の決まりで、作業はない"
+
+["code.test-reference"]
+note = "コメントの書き方の決まりで、拾う仕組みは正本の規約の要件で数える"
+
+["code.test-names"]
+note = "名前の決まりで、作業はない"

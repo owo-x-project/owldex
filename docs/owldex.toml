@@ -3,3 +3,6 @@ path = "project/plugins/plan/target/wasm32-wasip2/release/owldex_plugin_plan.was
 
 [plugins.decisions]
 path = "project/plugins/decisions/target/wasm32-wasip2/release/owldex_plugin_decisions.wasm"
+
+[plugins.estimate]
+path = "project/plugins/estimate/target/wasm32-wasip2/release/owldex_plugin_estimate.wasm"

@@ -1,0 +1,58 @@
+["plugin-host.declaration"]
+note = "owldex.toml の宣言の読み込み"
+format = 1
+
+["plugin-host.storage"]
+note = "メインの worktree に wasm とコンパイル済みのキャッシュを置く"
+mechanism = 1
+
+["plugin-host.official-fetch"]
+note = "宣言された公式のプラグインを版から取得する"
+mechanism = 1
+
+["plugin-host.custom"]
+note = "パスと URL の宣言から読み込む"
+mechanism = 1
+
+["plugin-host.portable"]
+note = "wasmtime で wasm のコンポーネントを動かすホストそのもの"
+mechanism = 2
+
+["plugin-host.headless"]
+note = "検査と書き出しを UI なしで呼べる口。ツールとコマンドは Claude Code の要件で数える"
+mechanism = 1
+
+["plugin-host.docs-directory"]
+note = "docs/ の直下のディレクトリを宣言する口"
+api = 1
+
+["plugin-host.attached-files"]
+note = "付随ファイルの形を登録する口"
+api = 1
+
+["plugin-host.attributes"]
+note = "文書の属性を宣言する口"
+api = 1
+
+["plugin-host.block-macros"]
+note = "ブロックのマクロを登録し、表示を受け持つ口と、名前のぶつかりの誤り"
+api = 1
+
+["plugin-host.subcommands"]
+note = "MCP のツールを足す口"
+api = 1
+
+["plugin-host.ai-instructions"]
+note = "要約と書き方を渡す口"
+api = 1
+
+["plugin-host.plugin-limit"]
+note = "11 個以上の宣言を誤りにする"
+rule = 1
+
+["plugin-host.export-destination"]
+note = "書き出しの口と、書き出し先を選ぶ引数"
+api = 1
+
+["plugin-host.no-writes"]
+note = "プラグインに書かせない方針で、作業はない"

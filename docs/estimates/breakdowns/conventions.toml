@@ -1,0 +1,70 @@
+["conventions.docs-top-level"]
+note = "docs/ の直下の知らないファイルとディレクトリを示す規則"
+rule = 1
+
+["conventions.untracked-place"]
+note = ".owldex/ を置き場にする決まり。書き出し先の作業はプラグインのホストの要件で数える"
+
+["conventions.file-kinds"]
+note = "正本のファイル名が 4 種類か登録された形かを確かめる規則"
+rule = 1
+
+["conventions.small-node"]
+note = "要件の節の置き場を確かめる規則。直し方は --fix の要件で数える"
+rule = 1
+
+["conventions.root-index"]
+note = "ルートの index.adoc があることを確かめる規則"
+rule = 1
+
+["conventions.index-links"]
+note = "index.adoc に文書と子のノードが並んでいることを確かめる規則"
+rule = 1
+
+["conventions.no-orphans"]
+note = "届かない文書と参照されない付随ファイルの 2 つの規則"
+rule = 2
+
+["conventions.node-split"]
+note = "ノードの切り方の方針で、検査しない"
+
+["conventions.names"]
+note = "ノードと付随ファイルの名前の形の規則"
+rule = 1
+
+["conventions.order"]
+note = "UI のツリーと index.adoc のリンクの並び順。並べ直しは --fix の要件で数える"
+rule = 1
+
+["conventions.attached-files"]
+note = "付随ファイルの形の規則と、image:: をプラグインの表示に置き換える仕組み"
+rule = 1
+mechanism = 1
+
+["conventions.header"]
+note = "タイトルと許されていない属性の 2 つの規則"
+rule = 2
+
+["conventions.requirement-form"]
+note = "説明リストの項目を要件として読み、ID のない項目を示す規則"
+rule = 1
+format = 1
+
+["conventions.design-form"]
+note = "設計の書き方の決まり。反映の規則は検査の要件で数える"
+
+["conventions.id-form"]
+note = "ID の一意、形、場所との一致の 3 つの規則"
+rule = 3
+
+["conventions.xref"]
+note = "xref、include、画像の参照の先とアンカーを確かめる規則"
+rule = 2
+
+["conventions.code-reference"]
+note = "docs/ の外のファイルからコメントを拾う仕組みと、指す要件があることの規則"
+mechanism = 1
+rule = 1
+
+["conventions.writing"]
+note = "文の書き方の方針で、検査しない"

@@ -1,0 +1,36 @@
+["check.scope"]
+note = "5 つの区分の検査を回す仕組みと AsciiDoc の読み込み。個々の規則は正本の規約の要件で数える"
+mechanism = 2
+
+["check.coverage"]
+note = "設計と実装に反映されていない要件を示す 2 つの規則"
+rule = 2
+
+["check.no-suppression"]
+note = "例外の設定を作らない方針で、作業はない"
+
+["check.output-format"]
+note = "1 行 1 件と JSON の出力、終了コードを持つ check のコマンド"
+command = 1
+format = 1
+
+["check.speed"]
+note = "変わったファイルだけを読み直し、見る範囲にかかるプラグインだけを走らせる仕組み"
+mechanism = 1
+
+["check.after-edit"]
+note = "編集の直後に、変わったファイルと参照元の問題を返す仕組み"
+mechanism = 1
+
+["check.fix"]
+note = "--fix と、リンクの足し引き、並べ直し、toc、要件の節の移動、参照の書き換えの 5 つの直し方"
+command = 1
+rule = 5
+
+["check.fix-limits"]
+note = "判断のいる問題を直さない方針で、作業は直し方の要件で数える"
+
+["check.move"]
+note = "mv のコマンドとツール、ID と xref と include とコードのコメントを書き換える仕組み"
+command = 2
+mechanism = 1

@@ -1,0 +1,137 @@
+["plugins.decisions.worth-recording"]
+note = "記録に書く基準を AI に教える文"
+guide = 1
+
+["plugins.decisions.not-specs"]
+note = "docs/decisions/ を自分のディレクトリとして宣言する"
+format = 1
+
+["plugins.decisions.jsonl"]
+note = "JSONL の 1 行の形と、ノードごとのファイル"
+format = 1
+
+["plugins.decisions.no-conflict"]
+note = ".gitattributes に merge=union を書く"
+
+["plugins.decisions.check"]
+note = "about の先を確かめる規則"
+rule = 1
+
+["plugins.decisions.show-beside-specs"]
+note = "about の指す正本の横に記録を出す"
+screen = 1
+
+["plugins.diagram.naming"]
+note = "D2 の付随ファイルの形を登録する"
+format = 1
+
+["plugins.diagram.kinds"]
+note = "図の種類の語を確かめる規則"
+rule = 1
+
+["plugins.diagram.embed"]
+note = "image:: の位置に図を描く"
+screen = 1
+
+["plugins.diagram.suggest"]
+note = "足りない図を提案する規則"
+rule = 1
+
+["plugins.diagram.layout"]
+note = "本家の D2 と同じ出力にする組み込み。重いので 2 つと数える"
+mechanism = 2
+
+["plugins.diagram.export"]
+note = "SVG に書き出す"
+command = 1
+
+["plugins.estimate.same-result"]
+note = "ファイルと正本だけから計算する方針で、作業は計算の要件で数える"
+
+["plugins.estimate.rates"]
+note = "rates.toml の読み込みと形の確かめ"
+format = 1
+
+["plugins.estimate.breakdown"]
+note = "内訳のファイルの読み込みと形の確かめ"
+format = 1
+
+["plugins.estimate.kinds-only"]
+note = "種類を通して数える決まり。表にない種類は検査の要件で数える"
+
+["plugins.estimate.all-requirements"]
+note = "内訳のない要件も 0 の行で出す"
+mechanism = 1
+
+["plugins.estimate.calculation"]
+note = "個数と工数と係数の計算、小数第 1 位への切り上げ"
+mechanism = 1
+
+["plugins.estimate.stage"]
+note = "設計から参照された要件を見分ける"
+mechanism = 1
+
+["plugins.estimate.diff"]
+note = "比べる worktree の正本と内訳を読み、新規、改修、削除を数える"
+mechanism = 2
+
+["plugins.estimate.table"]
+note = "見積もり表のページと estimate_show のツール"
+screen = 1
+command = 1
+
+["plugins.estimate.export"]
+note = "CSV と Markdown の書き出し"
+command = 1
+format = 2
+
+["plugins.estimate.check"]
+note = "invalid-file、unknown-kind、orphan-breakdown、missing-breakdown の 4 つの規則"
+rule = 4
+
+["plugins.estimate.ai-role"]
+note = "内訳の書き方の案内"
+guide = 1
+
+["plugins.estimate.function-point"]
+note = "ファンクションポイントで工数の表を作る手順の案内"
+guide = 1
+
+["plugins.pdf.typst"]
+note = "Typst を組み込んで正本から PDF を組む書き出し"
+mechanism = 2
+command = 1
+
+["plugins.pdf.same-output"]
+note = "同梱のフォントだけで組む"
+mechanism = 1
+
+["plugins.plan.markdown"]
+note = "docs/plans/ を自分のディレクトリとして宣言し、Markdown を読む"
+format = 1
+
+["plugins.plan.layout"]
+note = "ファイル名の形を読む"
+format = 1
+
+["plugins.plan.sections"]
+note = "見出しの決まり。確かめる規則は検査の要件で数える"
+guide = 1
+
+["plugins.plan.derived-status"]
+note = "状態の計算、早見表のページ、plan_ls のツール"
+mechanism = 1
+screen = 1
+command = 1
+
+["plugins.plan.delete-on-done"]
+note = "閉じ方を AI に教える文"
+guide = 1
+
+["plugins.plan.no-carryover"]
+note = "持ち越しの振り分けを AI に教える文"
+guide = 1
+
+["plugins.plan.check"]
+note = "file-name から spec-link までの 8 つの規則"
+rule = 8

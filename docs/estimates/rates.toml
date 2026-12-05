@@ -1,0 +1,54 @@
+unit = "人日"
+
+[factors]
+requirement-only = 1.5
+designed = 1.2
+
+[kinds.rule]
+label = "検査の規則"
+design = 0.25
+impl = 0.5
+unit-test = 0.5
+modify = 0.5
+
+[kinds.command]
+label = "コマンドかツール"
+design = 0.5
+impl = 1.0
+unit-test = 0.5
+modify = 0.5
+
+[kinds.screen]
+label = "UI のページか部品"
+design = 0.5
+impl = 1.5
+unit-test = 0.5
+modify = 0.5
+
+[kinds.format]
+label = "ファイルの形式"
+design = 0.5
+impl = 1.0
+unit-test = 0.5
+modify = 0.5
+
+[kinds.api]
+label = "プラグインの口"
+design = 0.5
+impl = 1.5
+unit-test = 1.0
+modify = 0.5
+
+[kinds.mechanism]
+label = "仕組み"
+design = 1.0
+impl = 2.0
+unit-test = 1.0
+modify = 0.5
+
+[kinds.guide]
+label = "AI 向けの文"
+design = 0.25
+impl = 0.25
+unit-test = 0
+modify = 0.5

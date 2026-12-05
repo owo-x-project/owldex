@@ -1,0 +1,42 @@
+["no-extra-dependency"]
+note = "OS に標準の道具だけで取得し、git は読み取りに使うという制約。作業は配布と常駐の要件で数える"
+
+["supported-platforms"]
+note = "3 つの OS 向けのビルドと、OS ごとの違いを吸収する仕組み"
+mechanism = 1
+
+["lightweight"]
+note = "軽さの方針。作業は古い版の片付けや常駐の止め方の要件で数える"
+
+["facts-only"]
+note = "正本の書き方の方針。AI に教える文は正本の書き方の要件で数える"
+
+["human-and-ai"]
+note = "人と AI が同じファイルを扱う方針。作業は UI と MCP の要件で数える"
+
+["clean-docs"]
+note = "docs/ の置き場の方針。検査は規約の要件で数える"
+
+["files-are-the-truth"]
+note = "索引をキャッシュにする方針。作業は検索の要件で数える"
+
+["sanity-check"]
+note = "検査の範囲の方針。規則は検査の要件で数える"
+
+["pdf-export"]
+note = "PDF の書き出しの入口。作業は pdf のプラグインの要件で数える"
+
+["wasm-plugins"]
+note = "wasm で拡張する方針。作業はプラグインのホストの要件で数える"
+
+["trust-declared-plugins"]
+note = "防御の仕組みを作らない方針で、作業はない"
+
+["readability-first"]
+note = "表示の方針。作業は UI の要件で数える"
+
+["minimal"]
+note = "実装を絞る方針で、作業はない"
+
+["dogfood"]
+note = "owldex 自身の docs/ を owldex で書く運用で、作業はない"

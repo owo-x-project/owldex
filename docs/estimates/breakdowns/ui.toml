@@ -1,0 +1,54 @@
+["ui.readable"]
+note = "日本語の組版、目次、ダークモード、コードの色分けを備えた文書のページ"
+screen = 2
+
+["ui.minimal"]
+note = "見た目の方針で、作業は各ページで数える"
+
+["ui.server-rendered"]
+note = "常駐プロセスで AsciiDoc から HTML を作る"
+mechanism = 1
+
+["ui.requirement-cards"]
+note = "要件の見出し、ID のコピー、設計とテストと実装の数の印"
+screen = 1
+
+["ui.code-preview"]
+note = "要件を指すコードを横に開く領域と、幅を変える仕切り"
+screen = 1
+
+["ui.partial-navigation"]
+note = "一部だけの差し替えと、ポインターを重ねたときの先読み"
+mechanism = 1
+
+["ui.live-update"]
+note = "SSE で知らせ、スクロールと部品の状態を保って差分で更新する"
+mechanism = 1
+
+["ui.no-build-step"]
+note = "ビルドなしの Web Components で作る方針で、作業は各部品で数える"
+
+["ui.worktrees"]
+note = "worktree を切り替えるメニュー"
+screen = 1
+
+["ui.diff"]
+note = "worktree どうしと push していない差分、文書の上の強調とソースの差分の切り替え"
+screen = 2
+mechanism = 1
+
+["ui.plugin-tiers"]
+note = "静的な断片、標準の部品、独自の部品の 3 段階を描く口"
+api = 3
+
+["ui.plugin-placement"]
+note = "正本の中、文書の横、プラグインのページ、付随ファイルの表示の 4 つの置き場"
+screen = 4
+
+["ui.standard-table"]
+note = "並べ替え、絞り込み、行を開く、小計と合計の表の部品"
+screen = 1
+
+["ui.standard-diagram"]
+note = "幅に収め、拡大と移動ができる図の部品"
+screen = 1

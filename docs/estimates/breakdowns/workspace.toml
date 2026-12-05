@@ -1,0 +1,19 @@
+["workspace.one-process"]
+note = "リポジトリごとの錠で常駐プロセスを 1 つにする"
+mechanism = 1
+
+["workspace.all-worktrees"]
+note = "すべての worktree を見張り、追加と削除に追従する"
+mechanism = 1
+
+["workspace.lifecycle"]
+note = "MCP と UI のつなぎで動き始め、使われなくなったら止まる"
+mechanism = 1
+
+["workspace.git-read-only"]
+note = "worktree の一覧、無視しないファイル、差分、push していない変更を git から読む"
+mechanism = 1
+
+["workspace.clean-worktree"]
+note = "錠と状態を git の共通ディレクトリに置く"
+mechanism = 1

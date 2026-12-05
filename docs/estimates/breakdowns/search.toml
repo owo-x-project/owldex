@@ -1,0 +1,19 @@
+["search.fast"]
+note = "入力に合わせて返す索引の引き方"
+mechanism = 1
+
+["search.conditions"]
+note = "条件を組み合わせる search のツールと UI の検索"
+command = 1
+screen = 1
+
+["search.references"]
+note = "参照元を探す refs のツール"
+command = 1
+
+["search.japanese"]
+note = "語の区切りに頼らない日本語の索引"
+mechanism = 1
+
+["search.disposable-index"]
+note = "索引を捨てて作り直せるキャッシュにする方針で、作業は索引の要件で数える"

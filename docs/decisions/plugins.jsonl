@@ -14,3 +14,4 @@
 {"id": "estimate-phase-ratio", "about": "plugins/estimate/index.adoc#plugins.estimate.rates", "rejected": "足した工程の工数を、ほかの工程の比率（例: 内部結合テストは実装の 30%）で書く", "reason": "ユーザーが、足した工程も作業の種類ごとに工数を書く 1 つの仕組みにそろえることを選んだ。当てはまらない種類は 0 にすればよい"}
 {"id": "estimate-function-point-builtin", "about": "plugins/estimate/index.adoc#plugins.estimate.function-point", "rejected": "ファンクションポイントの重みと計算をプラグインに組み込み、作業の種類を FP の型に限る", "reason": "道具やライブラリのような、ファンクションポイントが合わないプロジェクトがある"}
 {"id": "estimate-xlsx", "about": "plugins/estimate/index.adoc#plugins.estimate.export", "rejected": "見積もり表を xlsx で書き出す", "reason": "CSV で Excel に開け、書式を付けた xlsx を作るとプラグインが大きくなる"}
+{"id": "owldex-rates-function-point", "about": "plugins/estimate/index.adoc#plugins.estimate.function-point", "rejected": "owldex 自身の工数の表をファンクションポイントの 15 の種類で作る", "reason": "owldex の要件の多くは検査の規則、常駐や配布の仕組み、方針で、データの入出力とファイルを数える FP では重さが出ない。検査の規則、コマンド、UI、ファイルの形式、プラグインの口、仕組み、AI 向けの文の 7 種類で数えるとユーザーと決めた"}

@@ -1,0 +1,40 @@
+["claude-code.prepare-on-start"]
+note = "起動時のフックで実行ファイルを置き、つなぎ直しを示す"
+mechanism = 1
+
+["claude-code.check-after-edit"]
+note = "Edit と Write の後のフックで検査を返し、書き方の置き場を添える"
+mechanism = 1
+guide = 1
+
+["claude-code.mcp-server"]
+note = "常駐プロセスにつなぐ MCP サーバーと、本体のツール（search、refs、check）"
+mechanism = 1
+command = 3
+
+["claude-code.mcp-session"]
+note = "つないでいる間をセッションとして数える仕組み"
+mechanism = 1
+
+["claude-code.mcp-read-only"]
+note = "ツールが書くものを限る方針で、作業は書き出しと mv の要件で数える"
+
+["claude-code.mcp-instructions"]
+note = "有効なプラグインに応じた指示文とリソースを組み立てる"
+mechanism = 1
+guide = 1
+
+["claude-code.restart-on-plugin-change"]
+note = "つないだときの一覧を固定する方針で、作業はない"
+
+["claude-code.human-cli"]
+note = "人が打つ webui と export のコマンド"
+command = 2
+
+["claude-code.writing-rules"]
+note = "正本の規約をリソースとして渡す"
+guide = 1
+
+["claude-code.no-ids-in-conversation"]
+note = "識別子を使わないルールを本体の要約に書く"
+guide = 1

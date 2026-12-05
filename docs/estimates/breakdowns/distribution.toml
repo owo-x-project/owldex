@@ -1,0 +1,19 @@
+["distribution.own-platform-only"]
+note = "起動スクリプトから自分の OS の実行ファイルだけを取得する"
+mechanism = 1
+
+["distribution.verify"]
+note = "プラグインに入れたチェックサムで確かめる"
+mechanism = 1
+
+["distribution.launchers"]
+note = "sh と .cmd の 2 つの起動スクリプト"
+mechanism = 2
+
+["distribution.fetch-on-start"]
+note = "起動時のフックで取得を済ませる。フックそのものは Claude Code の要件で数える"
+mechanism = 1
+
+["distribution.no-stale-versions"]
+note = "使われていない版だけを消す片付け"
+mechanism = 1

@@ -38,3 +38,7 @@ guide = 1
 ["claude-code.no-ids-in-conversation"]
 note = "識別子を使わないルールを本体の要約に書く"
 guide = 1
+
+["claude-code.statusline-url"]
+note = "hooks の module で daemon.json を読み、ステータスラインに URL の行を足す"
+small-mechanism = 1

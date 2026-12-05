@@ -17,7 +17,16 @@ Claude Code プラグインは `project/claude-code/` に置き、リポジト�
 |起動スクリプト（xref:../distribution/design.adoc[配布の設計] を参照）。Claude Code は `bin/` を Bash の `PATH` に足すので、人は `! owldex <コマンド>` と打てる
 
 |`hooks/hooks.json`
-|フックの定義（下の「フック」を参照）
+|フックの定義（下の「フック」を参照）と、hooks の module の指定（下の「ステータスライン」を参照）
+
+|`hooks/statusline.tsx`
+|ステータスラインに UI の URL を出す hooks の module
+
+|`types/index.d.ts`
+|hooks の module が `$.state` に持つ値の型。`plugin.json` の `types` で指す
+
+|`tests/statusline.test.tsx`
+|hooks の module のテスト。`claude plugin test` で動かす
 
 |`.mcp.json`
 |MCP サーバーの宣言
@@ -206,6 +215,25 @@ include::../../../project/core/owldex/src/main.rs[tag=session-start]
 . 問題を返すときは、その後ろに、問題を出した本体かプラグインのインデクスの組を、指示文と同じ形で添える。問題とインデクスの間、本体とプラグインの間は空行で分け、プラグインの組は見出しの `[<プラグインの名前>]` の下に並べる。
 
 これで xref:requirements.adoc#claude-code.prepare-on-start[起動時に MCP サーバーの実行ファイルを用意すること] と xref:requirements.adoc#claude-code.check-after-edit[編集の直後に検査を返すこと] を満たす。
+
+== ステータスライン
+
+ステータスラインは、Claude Code の hooks の module（`hooks/hooks.json` の `modules` に書く TypeScript のファイル）で出す。
+module は Claude Code の中で動くので、実行ファイルを呼ばない。
+人の `settings.json` の `statusLine` は使わず、書き換えもしない。
+
+module は次のように動く。
+
+. セッションが始まったら、2 秒ごとに次を繰り返す。常駐プロセスは MCP サーバーと並んで起動するので、始まったときにはまだ動いていないことがある。
+.. セッションのプロジェクトの場所（`$.session.root()`）で `git rev-parse --path-format=absolute --git-common-dir --git-dir` を動かし、git の共通ディレクトリと、その worktree の git のディレクトリを知る。場所が変わったときだけ動かし直す。リポジトリの外なら URL はない。
+.. `<git の共通ディレクトリ>/owldex/daemon.json` を読み、待ち受けのポートを知る（xref:../workspace/design.adoc[常駐と worktree の設計] を参照）。読めなければ、常駐プロセスは動いていないので、URL はない。
+.. URL を `http://127.0.0.1:<ポート>/` とする。git のディレクトリが共通ディレクトリと違えば、ほかの worktree なので、その名前（git のディレクトリの最後の要素）を `/w/<worktree の名前>/` の形で付ける（xref:../ui/design.adoc[UI の設計] の「URL」を参照）。
+.. URL が変わったら `$.state` に書く。
+. ステータスラインを描くとき（`ui.render` の `StatusLine`）に、URL があれば、ステータスラインのコマンドの出力の下に 1 行を足す。URL がなければ、何も変えない。
+
+足す行は、UI の目立たせる色（`#2f6fed`）を背景にした白い太字の ` owldex ` と、URL のリンクとする。
+
+これで xref:requirements.adoc#claude-code.statusline-url[ステータスラインに UI の URL を出すこと] を満たす。
 
 == 人が打つコマンド
 

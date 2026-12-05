@@ -2,5 +2,6 @@
   "name": "owldex",
   "version": "0.1.0",
   "description": "正本を docs/ で管理し、検査、検索、UI を提供する",
-  "repository": "https://github.com/owo-x-project/owldex"
+  "repository": "https://github.com/owo-x-project/owldex",
+  "types": "./types/index.d.ts"
 }

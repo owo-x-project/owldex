@@ -177,8 +177,7 @@ Windows では、引数の配列を使う形で `.cmd` を起動できない。
 ビルドと GitHub Releases への載せ方は GitHub Actions が行い、版の番号とチェックサムの書き込みは手元の mise のタスクで行う。
 リリースは次の順に進める。
 
-. 中身の変わった公式のプラグインの版を上げ、`plugin-<名前>-v<版>` のタグを付ける。版は、Rust で作るプラグインでは `Cargo.toml` の `version`、図のプラグインでは `manifest` が返す版の定数に書く。Actions がタグの版をソースの版と比べ、wasm をビルドし、そのタグのリリースに `<名前>.wasm` を載せる。このリリースは GitHub の最新のリリースにしない。
-. 本体が持つ公式のプラグインの組の版（xref:../plugin-host/design.adoc[プラグインホストの設計] の「公式のプラグインの組」）を更新し、本体の版（`core/Cargo.toml` の `workspace.package` の `version`）を上げて `v<版>` のタグを付ける。Actions がタグの版を本体の版と比べてからリリースを作り、「公開の場所」の表のターゲットをそれぞれの OS のランナーでビルドして、そのリリースに載せる。macOS の 2 つのターゲットは、Apple シリコンのランナーでビルドする。
+. 本体の版（`core/Cargo.toml` の `workspace.package` の `version`）と、すべての公式のプラグインの版（Rust で作るプラグインでは `Cargo.toml` の `version`、図のプラグインでは `manifest` が返す版の定数）を同じ番号に上げ、`v<版>` のタグを付ける。Actions がタグの版を本体と公式のプラグインの版と比べてからリリースを作り、そのリリースに、「公開の場所」の表のターゲットをそれぞれの OS のランナーでビルドした実行ファイルと、公式のプラグインの `<名前>.wasm` を載せる。macOS の 2 つのターゲットは、Apple シリコンのランナーでビルドする。
 . `mise run release-write <版>` が、リリースに載せた実行ファイルを取得してチェックサムを取り、版の番号と一緒に、起動スクリプト（`owldex` の `version=` と `sha256_<ターゲット>=`、`owldex.cmd` の `OWLDEX_VERSION` と `OWLDEX_SHA256`）、`plugin.json` の `version`、`.mcp.json` の `command` の版に書き込む。人が確かめ、`release/v<版>` のブランチにコミットする。
 . そのブランチを push すると「リリースの確認」が動く。通ったら main に入れる。
 
@@ -186,7 +185,7 @@ Claude Code は、`plugin.json` の `version` が変わったときだけプラ�
 書き込みは実行ファイルを載せて確かめた後に main に入るので、実行ファイルのない版や確かめていない版の起動スクリプトは届かない。
 確認に失敗したら、リリースとタグを消し、直してから付け直す。
 
-依存のライセンスの一覧は、ビルドのときに Actions が `mise run licenses <core か公式のプラグインの名前> <ファイル>` で作り、本体のリリースには `owldex-licenses.txt`、公式のプラグインのリリースには `<名前>-licenses.txt` として添える。
+依存のライセンスの一覧は、ビルドのときに Actions が `mise run licenses <core か公式のプラグインの名前> <ファイル>` で作り、同じリリースに、本体の分を `owldex-licenses.txt`、公式のプラグインの分を `<名前>-licenses.txt` として添える。
 
 [cols="1,3"]
 |===

@@ -34,7 +34,7 @@ claude plugin update owldex@owldex
 ## 始め方
 
 使うリポジトリに `docs/owldex.toml` を置き、使う公式のプラグインを宣言します。
-公式のプラグインは名前だけを書き、版は書きません。owldex の本体が自分と組になる版を取得します。
+公式のプラグインは名前だけを書き、版は書きません。owldex の本体が自分と同じ版を取得します。
 
 ```toml
 [plugins.plan]

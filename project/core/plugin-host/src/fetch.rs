@@ -7,11 +7,9 @@ use ureq::tls::{RootCerts, TlsConfig};
 /// 取得が終わるまでに待つ時間。
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(60);
 
-/// 公式のプラグインの、owldex のリポジトリの GitHub Releases の URL。
+/// 公式のプラグインの、owldex のリポジトリの GitHub Releases の URL。本体と同じ版のリリースに載せている。
 pub(crate) fn official_url(name: &str, version: &str) -> String {
-    format!(
-        "https://github.com/owo-x-project/owldex/releases/download/plugin-{name}-v{version}/{name}.wasm"
-    )
+    format!("https://github.com/owo-x-project/owldex/releases/download/v{version}/{name}.wasm")
 }
 
 /// `url` から本文を取得する。リダイレクトをたどり、プロキシの環境変数を使い、
@@ -56,10 +54,10 @@ mod tests {
 
     // owldex-test: plugin-host.official-fetch
     #[test]
-    fn 公式の版から_github_releases_の_url_を組み立てる() {
+    fn 本体の版から_github_releases_の_url_を組み立てる() {
         assert_eq!(
             official_url("plan", "0.3.0"),
-            "https://github.com/owo-x-project/owldex/releases/download/plugin-plan-v0.3.0/plan.wasm"
+            "https://github.com/owo-x-project/owldex/releases/download/v0.3.0/plan.wasm"
         );
     }
 

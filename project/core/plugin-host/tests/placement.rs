@@ -426,13 +426,10 @@ fn ai_向けの案内の要約と書き方を読み_指示文の見出しとイ�
 // owldex-test: plugin-host.official-paired
 // owldex-test: plugin-host.official-fetch
 #[test]
-fn 公式のプラグインは版を書かずに宣言し_記録が本体の組の版と合えば通信しない() {
+fn 公式のプラグインは版を書かずに宣言し_記録が本体の版と合えば通信しない() {
     let root = plans_repo();
     PluginHost::load(&root).unwrap();
-    let (_, version) = owldex_plugin_host::OFFICIAL_PLUGINS
-        .iter()
-        .find(|(name, _)| *name == "plan")
-        .unwrap();
+    let version = env!("CARGO_PKG_VERSION");
     let path = cache(&root, ".manifest.json");
     let mut saved: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
@@ -440,7 +437,11 @@ fn 公式のプラグインは版を書かずに宣言し_記録が本体の組�
     std::fs::write(&path, serde_json::to_vec(&saved).unwrap()).unwrap();
     std::fs::write(root.join("docs/owldex.toml"), "[plugins.plan]\n").unwrap();
 
-    // 取得していれば、まだリリースのない版の URL で誤りになる。
+    // 取得していれば、置いた wasm がリリースのものに置き換わる。
     let host = PluginHost::load(&root).unwrap();
     assert_eq!(host.manifests().next().unwrap().name, "plan");
+    assert_eq!(
+        std::fs::read(cache(&root, ".wasm")).unwrap(),
+        std::fs::read(common::plan_wasm()).unwrap()
+    );
 }

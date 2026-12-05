@@ -13,13 +13,20 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
-      - name: タグの版を本体の版と比べる
+      - name: タグの版を本体と公式のプラグインの版と比べる
         run: |
-          source=$(sed -n 's/^version = "\(.*\)"$/\1/p' project/core/Cargo.toml | head -n 1)
-          if [ "${GITHUB_REF_NAME#v}" != "$source" ]; then
-            echo "タグ $GITHUB_REF_NAME が、本体の版 $source と違う" >&2
-            exit 1
-          fi
+          version="${GITHUB_REF_NAME#v}"
+          check() {
+            if [ "$version" != "$2" ]; then
+              echo "タグ $GITHUB_REF_NAME が、$1 の版 $2 と違う" >&2
+              exit 1
+            fi
+          }
+          check 本体 "$(sed -n 's/^version = "\(.*\)"$/\1/p' project/core/Cargo.toml | head -n 1)"
+          for name in plan decisions estimate pdf; do
+            check "$name" "$(sed -n 's/^version = "\(.*\)"$/\1/p' "project/plugins/$name/Cargo.toml" | head -n 1)"
+          done
+          check diagram "$(sed -n 's/^const Version = "\(.*\)"$/\1/p' project/plugins/diagram/export_owldex_plugin_manifest/manifest.go)"
       - name: 依存のライセンスの一覧を作る
         run: mise run licenses core owldex-licenses.txt
       - name: リリースを作る
@@ -67,3 +74,31 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$GITHUB_REF_NAME" "owldex-${{ matrix.target }}${{ matrix.exe }}"
+
+  plugins:
+    needs: create
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [plan, decisions, estimate, diagram, pdf]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - name: wasm をビルドする
+        working-directory: project/plugins/${{ matrix.name }}
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          if [ "${{ matrix.name }}" = diagram ]; then
+            go tool componentize-go -d wit -w diagram bindings
+            go tool componentize-go -d wit -w diagram build -o "$GITHUB_WORKSPACE/dist/diagram.wasm"
+          else
+            cargo build --release --locked --target wasm32-wasip2
+            cp "target/wasm32-wasip2/release/owldex_plugin_${{ matrix.name }}.wasm" "$GITHUB_WORKSPACE/dist/${{ matrix.name }}.wasm"
+          fi
+      - name: 依存のライセンスの一覧を作る
+        run: mise run licenses "${{ matrix.name }}" "dist/${{ matrix.name }}-licenses.txt"
+      - name: リリースに載せる
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" dist/*

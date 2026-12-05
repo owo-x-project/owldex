@@ -6,21 +6,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::Error;
 
-/// 公式のプラグインの名前と、この本体と組になる版。リリースのときに更新する。
-pub const OFFICIAL_PLUGINS: [(&str, &str); 5] = [
-    ("decisions", "0.1.0"),
-    ("diagram", "0.1.0"),
-    ("estimate", "0.1.0"),
-    ("pdf", "0.1.0"),
-    ("plan", "0.1.0"),
-];
+/// 公式のプラグインの名前。公式のプラグインは本体と同じ版で出す。
+pub const OFFICIAL_PLUGINS: [&str; 5] = ["decisions", "diagram", "estimate", "pdf", "plan"];
 
 /// プラグインの取得元。置き場の記録には `{"url": ...}` のように宣言と同じ欄の名前で書き、
-/// 公式のプラグインは組になる版を `{"version": ...}` で書く。
+/// 公式のプラグインは本体の版を `{"version": ...}` で書く。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Source {
-    /// 公式のプラグインの、本体と組になる版
+    /// 公式のプラグインの版。本体の版と同じ
     #[serde(rename = "version")]
     Official(String),
     Url(String),
@@ -86,15 +80,12 @@ fn parse(text: &str) -> Result<Vec<Declaration>, String> {
             let source = match <[Source; 1]>::try_from(sources) {
                 Ok([source]) => source,
                 Err(sources) if sources.is_empty() => {
-                    let (_, version) = OFFICIAL_PLUGINS
-                        .iter()
-                        .find(|(official, _)| official == name)
-                        .ok_or_else(|| {
-                            format!(
-                                "`plugins.{name}` は公式のプラグインではない。自作のプラグインには `url` か `path` を書く"
-                            )
-                        })?;
-                    Source::Official((*version).to_string())
+                    if !OFFICIAL_PLUGINS.contains(&name.as_str()) {
+                        return Err(format!(
+                            "`plugins.{name}` は公式のプラグインではない。自作のプラグインには `url` か `path` を書く"
+                        ));
+                    }
+                    Source::Official(env!("CARGO_PKG_VERSION").to_string())
                 }
                 Err(_) => {
                     return Err(format!(
@@ -157,15 +148,6 @@ fn is_inside(p: &str) -> bool {
 mod tests {
     use super::*;
 
-    fn official_version(name: &str) -> String {
-        OFFICIAL_PLUGINS
-            .iter()
-            .find(|(n, _)| *n == name)
-            .unwrap()
-            .1
-            .to_string()
-    }
-
     #[test]
     fn 三つの取得元を読む() {
         let decls = parse(
@@ -185,7 +167,7 @@ mod tests {
                 },
                 Declaration {
                     name: "plan".into(),
-                    source: Source::Official(official_version("plan"))
+                    source: Source::Official(env!("CARGO_PKG_VERSION").into())
                 },
             ]
         );

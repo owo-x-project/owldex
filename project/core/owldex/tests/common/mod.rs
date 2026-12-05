@@ -254,6 +254,9 @@ pub fn git(dir: &Path, args: &[&str]) {
             "user.name=owldex",
             "-c",
             "user.email=owldex@example.com",
+            // Windows の git の既定で、取り出したファイルの改行が CRLF にならないようにする。
+            "-c",
+            "core.autocrlf=false",
         ])
         .args(args)
         .current_dir(dir)

@@ -68,7 +68,11 @@ note = "個数と工数と係数の計算、小数第 1 位への切り上げ"
 mechanism = 1
 
 ["plugins.estimate.stage"]
-note = "設計から参照された要件を見分ける"
+note = "コードの owldex-impl: と設計から参照された要件を見分け、差分では比べる側のコードも読む"
+mechanism = 1
+
+["plugins.estimate.ai"]
+note = "種類ごとの比を掛けて AI の時間とトークンを出し、比のない種類を人に残す計算"
 mechanism = 1
 
 ["plugins.estimate.diff"]
@@ -79,6 +83,10 @@ mechanism = 2
 note = "見積もり表のページと estimate_show のツール"
 screen = 1
 command = 1
+
+["plugins.estimate.summary"]
+note = "実装ありを外した段階でも計算し直し、3 つの合計を表の前に出す"
+mechanism = 1
 
 ["plugins.estimate.export"]
 note = "CSV と Markdown の書き出し"

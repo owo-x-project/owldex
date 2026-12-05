@@ -111,7 +111,7 @@ D2 のファイルに書いた形、色、線の太さなどの指定は、こ�
 +
 [source,d2]
 ----
-include::../../../../project/plugins/diagram/d2doc/look.d2[]
+include::../../../../project/plugins/diagram/d2doc/look.d2[tag=look]
 ----
 
 [[plugins.diagram.dark]]図に暗い表示の色を付ける::
@@ -136,5 +136,5 @@ include::../../../../project/plugins/diagram/export_owldex_plugin_manifest/manif
 +
 [source,text]
 ----
-include::../../../../project/plugins/diagram/export_owldex_plugin_manifest/writing.txt[]
+include::../../../../project/plugins/diagram/export_owldex_plugin_manifest/writing.txt[tag=writing]
 ----

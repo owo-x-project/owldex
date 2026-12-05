@@ -306,13 +306,14 @@ fn ソースのブロックの中の区切りでコメントと取り違えず�
 // owldex-test: check.scope
 // owldex-test: conventions.code-text
 #[test]
-fn include_の範囲を行の番号で指していたら示す() {
-    let found = brief(&check("include-lines"));
+fn include_が範囲をタグで指していなければ示す() {
+    let found = brief(&check("include-tag"));
     assert_eq!(
         found,
         vec![
-            "docs/specs/index.adoc:17 include-lines",
-            "docs/specs/index.adoc:22 include-lines",
+            "docs/specs/index.adoc:12 include-tag",
+            "docs/specs/index.adoc:17 include-tag",
+            "docs/specs/index.adoc:22 include-tag",
         ]
     );
 }

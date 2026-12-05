@@ -278,8 +278,9 @@ fn 見る範囲のファイルが消えると_プラグインの問題も消え�
 
     std::fs::remove_file(main.join("docs/plans/main/phase-01-later-a.md")).unwrap();
     let mut out = String::new();
+    // ほかのテストと並んで動くと、プラグインを読み込んだ検査が 1 回で数秒かかるので、長めに待つ。
     assert!(
-        common::wait_until(10, || {
+        common::wait_until(30, || {
             out = mcp.text("check", json!({}));
             !out.contains("plan/file-name")
         }),

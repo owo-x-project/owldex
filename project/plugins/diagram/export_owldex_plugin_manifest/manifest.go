@@ -3,6 +3,7 @@ package export_owldex_plugin_manifest
 
 import (
 	_ "embed"
+	"strings"
 
 	"wit_component/d2doc"
 	m "wit_component/owldex_plugin_manifest"
@@ -17,9 +18,23 @@ const Version = "0.1.0"
 const summary = "D2 で描いた図を正本に付ける。"
 
 // writing.txt は書き方 writing の中身。Go の生の文字列はバッククォートを含められないので、ファイルにして埋め込む。
+// 正本が include で示すためのタグの行は、中身から除く。
 //
 //go:embed writing.txt
-var writing string
+var writingFile string
+
+var writing = untag(writingFile)
+
+func untag(s string) string {
+	lines := strings.Split(s, "\n")
+	kept := lines[:0]
+	for _, l := range lines {
+		if l != "tag::writing[]" && l != "end::writing[]" {
+			kept = append(kept, l)
+		}
+	}
+	return strings.Join(kept, "\n")
+}
 
 func instructions() m.Instructions {
 	return m.Instructions{

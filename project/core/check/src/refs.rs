@@ -15,7 +15,7 @@ pub const BROKEN_ANCHOR: &str = "broken-anchor";
 pub const MISSING_INDEX_LINK: &str = "missing-index-link";
 pub const INDEX_LINK_ORDER: &str = "index-link-order";
 pub const BROKEN_CODE_REFERENCE: &str = "broken-code-reference";
-pub const INCLUDE_LINES: &str = "include-lines";
+pub const INCLUDE_TAG: &str = "include-tag";
 
 /// コードの `owldex-test:` と `owldex-impl:` のコメントが指す要件があるか。
 pub fn check_code(ws: &Workspace, code: &CodeRefs, out: &mut Vec<Finding>) {
@@ -37,13 +37,12 @@ pub fn check(ws: &Workspace, registry: &Registry, out: &mut Vec<Finding>) {
     for doc in &ws.documents {
         let path = spec_path(&doc.path);
         for r in &doc.references {
-            if r.kind == ReferenceKind::Include && include_by_lines(doc, r.pos.line) {
+            if r.kind == ReferenceKind::Include && !include_by_tag(doc, r.pos.line) {
                 out.push(Finding::error(
                     path.clone(),
                     r.pos,
-                    INCLUDE_LINES,
-                    "include の範囲は行の番号（`lines=`）でなく、コードの中のタグ（`tag=`）で指す"
-                        .to_string(),
+                    INCLUDE_TAG,
+                    "include は、コードの中のタグで囲んだ範囲を `tag=` で指す".to_string(),
                 ));
             }
             let target = target_of(doc, r);
@@ -359,8 +358,8 @@ pub fn index_links(ws: &Workspace, node: &Node) -> Option<IndexLinks> {
     })
 }
 
-/// `line` 行目の include が、範囲を行の番号（`lines=`）で指しているか。
-fn include_by_lines(doc: &owldex_model::Document, line: usize) -> bool {
+/// `line` 行目の include が、範囲をタグ（`tag=`）で指しているか。
+fn include_by_tag(doc: &owldex_model::Document, line: usize) -> bool {
     doc.source
         .lines()
         .nth(line - 1)
@@ -370,6 +369,6 @@ fn include_by_lines(doc: &owldex_model::Document, line: usize) -> bool {
                 .trim_end()
                 .trim_end_matches(']')
                 .split(',')
-                .any(|a| a.trim().starts_with("lines="))
+                .any(|a| a.trim().starts_with("tag="))
         })
 }

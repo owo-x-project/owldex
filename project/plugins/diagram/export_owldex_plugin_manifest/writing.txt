@@ -1,3 +1,4 @@
+tag::writing[]
 図は D2 で書き、使う正本と同じディレクトリに `<名前>.<図の種類>.d2` で置き、正本から `image::` で指す
 - 図の種類は次のどれか
   - `context`: システムと外部（利用者、外部のサービス）との関係。ルートの architecture.adoc に置く
@@ -31,3 +32,4 @@ psp: 決済代行
 customer -> checkout.api: 注文を支払う
 checkout.api -> psp: 与信を取る
 ```
+end::writing[]

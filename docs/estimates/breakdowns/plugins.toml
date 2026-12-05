@@ -114,12 +114,32 @@ note = "ファンクションポイントで工数の表を作る手順の案内
 guide = 1
 
 ["plugins.pdf.typst"]
-note = "Typst を組み込んで正本から PDF を組む書き出し"
+note = "Typst を組み込み、文書モデルを JSON にしてテンプレートで組む書き出し"
 large-mechanism = 1
 command = 1
 
 ["plugins.pdf.same-output"]
 note = "同梱のフォントだけで組む"
+small-mechanism = 1
+
+["plugins.pdf.target"]
+note = "対象のノードか文書に絞り、ファイルの名前を決める"
+small-mechanism = 1
+
+["plugins.pdf.layout"]
+note = "表紙、目次、文書の順、ページの上と下をテンプレートで組む"
+mechanism = 1
+
+["plugins.pdf.blocks"]
+note = "要件、表、ソース、相互参照のリンクをテンプレートで組む"
+mechanism = 1
+
+["plugins.pdf.plugin-views"]
+note = "ほかのプラグインの表示を受け取り、図、表、注にして入れる"
+small-mechanism = 1
+
+["plugins.pdf.diagram-svg"]
+note = "D2 の SVG のフォントの名前を同梱のフォントに書き換える"
 small-mechanism = 1
 
 ["plugins.plan.markdown"]

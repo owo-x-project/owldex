@@ -6,11 +6,72 @@
 
 == 要件
 
+=== 組み方
+
 [[plugins.pdf.typst]]Typst で組む::
 PDF は Typst で組み、本体には組み込まない。
+プラグインは文書モデルを JSON にしてプラグインに同梱した Typst のテンプレートに渡し、テンプレートがそれを読んで組む。
+PDF の見た目はテンプレートで決める。
 関連する要件: xref:../../requirements.adoc#pdf-export[PDF に書き出せる]。
 
 [[plugins.pdf.same-output]]どの環境でも同じ PDF になる::
 PDF には、プラグインに同梱したフォントだけを使い、OS のフォントは読まない。
+日本語と欧文は Noto Sans JP の Regular と Bold で、等幅は Typst が同梱する DejaVu Sans Mono で組む。
 日本語の本文と太字の見出しを、どの OS でも同じ字形で組む。
+表紙に日付や版を載せないので、同じ正本からは、いつ書き出しても同じ PDF になる。
 
+=== 書き出す対象
+
+[[plugins.pdf.target]]正本の全体か、ノードか、文書を書き出す::
+書き出す対象を指定しなければ、正本の全体を 1 つの PDF に書き出す。
+対象にノードのディレクトリを指定すれば、そのノードと子孫のノードを、文書を指定すれば、その文書だけを書き出す。
++
+ファイルの名前は、全体なら `specs.pdf` とし、対象を指定したら `docs/specs/` からの対象のパスの拡張子を除き、`/` を `-` に替えた名前に `.pdf` を付ける（例: `docs/specs/plugins/pdf` は `plugins-pdf.pdf`、`docs/specs/plugins/pdf/index.adoc` は `plugins-pdf-index.pdf`）。
+`docs/specs/` の外を指したときと、ノードでも文書でもないものを指したときは、書き出しの誤りにする。
+関連する要件: xref:../../plugin-host/requirements.adoc#plugin-host.export-target[書き出す対象を指定できる]。
+
+=== 見た目
+
+[[plugins.pdf.layout]]表紙、目次、本文の順に組む::
+A4 の縦に横書きで組む。
++
+--
+* 表紙には、対象のノードの `index.adoc`（文書を指定したならその文書）のタイトルと説明を載せる。全体ならルートの `index.adoc` を使う
+* 目次には、文書と節の見出しを、ページ番号と一緒に載せる
+* 本文では、ノードを親から子へ深さ優先でたどり、ノードの中は index、requirements、architecture、design の順、子のノードは名前の順に並べる
+* 文書ごとに改ページし、ページの上にその文書のタイトルを、下にページ番号を置く
+--
++
+関連する要件: xref:../../conventions/index.adoc#conventions.order[並び順は構造から決める]。
+
+[[plugins.pdf.blocks]]要件、表、ソース、参照を読みやすく組む::
++
+--
+* 要件は、見出しを太字にし、要件の ID を小さく添える
+* 表は罫線を引き、見出しの行に薄い背景を付け、列の幅を `cols` の比に従わせる
+* ソースのブロックは、等幅のフォントと薄い背景で組み、言語の指定があれば Typst の色分けで色を付ける
+* 相互参照は、先が同じ PDF の中にあれば（文書、節、要件）PDF の中のリンクにし、なければ文字のまま残す
+* URL はリンクにする
+--
+
+=== ほかのプラグインの表示
+
+[[plugins.pdf.plugin-views]]付随ファイルとブロックのマクロの表示を PDF に入れる::
+付随ファイルを指す `image::` とブロックのマクロの位置は、受け持つプラグインに表示させた結果を、その位置に入れる。
++
+--
+* 図は、ページの幅に収まるように縮めて入れる
+* 標準の部品の表は、表として組む
+* HTML の断片と独自の部品は PDF に入れられないので、UI で表示するという注と、付随ファイルのパス（ブロックのマクロなら、マクロの名前と対象）を置く
+* 受け持つプラグインが表示できなかったときは、その説明を置く
+--
++
+関連する要件: xref:../../plugin-host/requirements.adoc#plugin-host.plugin-views[ほかのプラグインの表示を受け取れる]。
+
+[[plugins.pdf.diagram-svg]]図の SVG を同梱のフォントと明るい色で組む::
+D2 の図の SVG が使うフォントの名前を、同梱したフォントに置き換える。
+標準と斜体は Noto Sans JP の Regular（日本語のフォントに斜体はない）、太字は Noto Sans JP の Bold、等幅は DejaVu Sans Mono とする。
++
+PDF は明るい色だけで組み、OS が暗い設定のときに切り替わる色は使わない。
+URL で指した画像は、プラグインが通信できないので PDF に入れず、その場所を空けておく。
+関連する要件: xref:../diagram/index.adoc#plugins.diagram.imports[取り込みと画像は D2 の CLI と同じに扱う]。

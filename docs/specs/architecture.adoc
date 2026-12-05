@@ -43,7 +43,7 @@ image::owldex.component.d2[owldex の構成要素と依存]
 * AsciiDoc は asciidoc-parser で読み、HTML への描画には asciidoc-html5 を使う。ソースのブロックの色分けは UI の側で highlight.js を使って行う。
 * プラグインは wasmtime の上で Component Model のコンポーネントとして動かし、インターフェースを WIT で定義する。
 * git は CLI を読み取りだけに使う（worktree の一覧、git が無視していないファイルの一覧、差分、push していない変更）。
-* PDF への書き出しは Typst を使い、公式プラグインとして提供する。PDF のプラグインには、日本語のフォントとして Noto Sans JP の可変フォントを同梱し、欧文と等幅には Typst が同梱するフォントを使う。
+* PDF への書き出しは Typst を使い、公式プラグインとして提供する。PDF のプラグインには、日本語と欧文のフォントとして Noto Sans JP の静的な Regular と Bold を、等幅のフォントとして Typst が同梱する DejaVu Sans Mono を同梱する。
 * 図の公式プラグインは、本家の D2 を標準の Go でビルドし、componentize-go でコンポーネントにする。
 * 公式プラグインに同梱したフォントのライセンスの文面は、そのプラグインの GitHub Releases に添える。
 

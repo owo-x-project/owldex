@@ -54,5 +54,13 @@ rule = 1
 note = "書き出しの口と、書き出し先を選ぶ引数"
 api = 1
 
+["plugin-host.export-target"]
+note = "書き出す対象を build、owldex export、MCP の export に通す"
+api = 1
+
+["plugin-host.plugin-views"]
+note = "host から受け持つプラグインの render を呼び、呼び合いを止める"
+api = 1
+
 ["plugin-host.no-writes"]
 note = "プラグインに書かせない方針で、作業はない"

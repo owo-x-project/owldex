@@ -22,3 +22,7 @@
 {"id": "diagram-png-pdf-export", "about": "plugins/diagram/index.adoc#plugins.diagram.export", "rejected": "図を PNG や PDF に書き出す", "reason": "D2 は日本語の字を OS のフォントから読むが、wasm の中では読めず、試作で日本語がすべて四角になった。日本語のフォントを同梱すると wasm がさらに大きくなる"}
 {"id": "diagram-trim-d2", "about": "plugins/diagram/index.adoc#plugins.diagram.layout", "rejected": "D2 から使わない部分（コードの色分けの定義など）を削って wasm を小さくする", "reason": "試作で wasm は 51 MB、コンパイル済みのキャッシュは 104 MB になったが、ユーザーは本家の D2 に手を入れずにビルドすることを選んだ"}
 {"id": "diagram-dark-by-file", "about": "plugins/diagram/index.adoc#plugins.diagram.dark", "rejected": "暗い色を D2 のファイルの dark-theme-id に任せ、本家の CLI と全く同じ出力にする", "reason": "書かなければ、OS に従って暗くなる UI の中に明るい図が出る。ユーザーは既定の暗い色を足す方を選んだ"}
+{"id": "pdf-variable-font", "about": "architecture.adoc", "rejected": "PDF のプラグインに Noto Sans JP の可変フォントを同梱する", "reason": "Typst は SVG の中の字に可変フォントの既定の太さ（100）しか使わず、試作で図の字がすべて細くなった。静的な Regular と Bold のほうが wasm も小さい（49.1 MB と 49.5 MB）"}
+{"id": "pdf-typst-latin-font", "about": "architecture.adoc", "rejected": "PDF の本文の欧文に Typst が同梱する Libertinus Serif を使う", "reason": "明朝体に近い欧文で、日本語のゴシック体と並べると字の種類が揃わない"}
+{"id": "pdf-bundle-d2", "about": "plugins/pdf/index.adoc#plugins.pdf.plugin-views", "rejected": "PDF のプラグインに D2 を同梱して図を描く", "reason": "D2 のコンポーネントだけで wasm が 51 MB あり、Typst と合わせて 100 MB ほどになる"}
+{"id": "pdf-diagram-export-handoff", "about": "plugins/pdf/index.adoc#plugins.pdf.plugin-views", "rejected": "本体が PDF の書き出しの前に図のプラグインの書き出しを呼び、SVG を PDF のプラグインに渡す", "reason": "図のためだけの道になり、ほかのプラグインの表などを PDF に入れられない"}

@@ -49,6 +49,8 @@ pub struct Group {
 /// 標準の部品の表。小計と合計はプラグインが計算して渡す。
 #[derive(Clone, Debug, PartialEq)]
 pub struct Table {
+    /// 表の前に置く文。1 つを 1 行とする。
+    pub lead: Vec<String>,
     pub columns: Vec<Column>,
     pub groups: Vec<Group>,
     pub totals: Vec<Vec<Cell>>,
@@ -100,6 +102,7 @@ fn cells(cells: Vec<wit::Cell>) -> Vec<Cell> {
 impl From<wit::Table> for Table {
     fn from(t: wit::Table) -> Self {
         Self {
+            lead: t.lead,
             columns: t.columns.into_iter().map(Column::from).collect(),
             groups: t
                 .groups
@@ -126,11 +129,15 @@ impl From<wit::Table> for Table {
 }
 
 // owldex-impl: ui.standard-table
-/// 表を Markdown の表にする。まとまりごとに、名前を太字にした行、行、小計の行の順に並べ、
-/// 最後に合計の行を置く。内訳は入れない。
+/// 表を Markdown の表にする。表の前に置く文は、1 行ずつ段落にして先に置く。
+/// まとまりごとに、名前を太字にした行、行、小計の行の順に並べ、最後に合計の行を置く。内訳は入れない。
 pub fn markdown(t: &Table) -> String {
     let width = t.columns.len().max(1);
     let mut out = String::new();
+    for l in &t.lead {
+        out.push_str(l);
+        out.push_str("\n\n");
+    }
     let line = |out: &mut String, cells: Vec<String>| {
         let mut cells = cells;
         cells.resize(width, String::new());

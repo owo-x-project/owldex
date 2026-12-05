@@ -27,3 +27,12 @@ fn 工数の表をファンクションポイントの型と複雑さと標準�
     assert!(RATES.contains("1 FP あたりの工数、工程ごとの割合（足すと 1）、改修の率"));
     assert!(RATES.contains("重み × 1 FP あたりの工数 × その工程の割合"));
 }
+
+// owldex-test: plugins.estimate.rates
+#[test]
+fn 工数の表の案内に実装ありの係数と_ai_の換算の比を書く() {
+    assert!(RATES.contains("implemented = 1.0"));
+    assert!(RATES.contains("ai-hours = 0.5"));
+    assert!(RATES.contains("ai-tokens = 400000"));
+    assert!(RATES.contains("2 つとも書く"));
+}

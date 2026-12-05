@@ -467,12 +467,17 @@ fn between<'a>(text: &'a str, start: &str, end: &str) -> &'a str {
 // owldex-test: ui.standard-table
 // owldex-test: ui.live-update
 #[test]
-fn 標準の部品の表を_まとまりと小計と合計と閉じた内訳と並べ替えの値で描く() {
+fn 標準の部品の表を_前の文とまとまりと小計と合計と閉じた内訳と並べ替えの値で描く() {
     let main = repo("table");
     let ui = Ui::start(&main);
     let page = ui.page("/specs/a/index.adoc");
     let table = between(&page, "<div class=\"std-table\">", "</tfoot>");
 
+    // 表の前に置く文を、1 行ずつ段落にする。
+    assert!(
+        table.starts_with("<div class=\"std-table\"><p class=\"std-lead\">前の文 1</p><p class=\"std-lead\">前の文 2</p><input"),
+        "{table}"
+    );
     // 行が 10 を超えるので、絞り込みの欄を置く。
     assert!(
         table.contains("<input class=\"std-filter\" type=\"search\""),
@@ -612,6 +617,7 @@ fn 作業計画のページに早見表を標準の部品の表で出す() {
 
 // owldex-test: plugins.estimate.table
 // owldex-test: plugins.estimate.diff
+// owldex-test: plugins.estimate.summary
 #[test]
 fn 見積もりのページに見積もり表を出し_差分の設定で選んだ_worktree_と比べた差分の見積もりを出す() {
     let (main, _wt, name) = estimate_repo("estimate");
@@ -634,9 +640,16 @@ fn 見積もりのページに見積もり表を出し_差分の設定で選ん�
     assert!(table.contains(">設計あり<"), "{table}");
     assert!(table.contains(">8.4<"), "{table}");
     assert!(table.contains("std-detail"), "{table}");
-    // 合計: 8.4 + 5.25
+    // 表の前に 3 つの合計を置く。
+    assert!(
+        table.starts_with("<div class=\"std-table\"><p class=\"std-lead\">残り 8.4 / 全体 13.7</p><p class=\"std-lead\">実装ありで補正した全体 11.9</p>"),
+        "{table}"
+    );
+    assert!(table.contains(">実装あり<"), "{table}");
+    assert!(table.contains(">AI のトークン</th>"), "{table}");
+    // 合計: 8.4 + 実装ありの 3.5
     let foot = between(table, "<tfoot>", "</tfoot>");
-    assert!(foot.contains(">13.7<"), "{foot}");
+    assert!(foot.contains(">11.9<"), "{foot}");
 
     // worktree のページで main と比べる。
     let diff = ui.page(&format!("/w/{name}/pages/estimate/table?diff=main"));
@@ -645,18 +658,19 @@ fn 見積もりのページに見積もり表を出し_差分の設定で選ん�
     for kind in [">改修<", ">削除<", ">新規<"] {
         assert!(table.contains(kind), "{kind}: {table}");
     }
+    assert!(!table.contains("std-lead"), "{table}");
     let foot = between(table, "<tfoot>", "</tfoot>");
-    // 新規: a.one の増えた画面 1 × 3.5 × 1.2 と a.three の画面 1 × 3.5 × 1.5 = 9.45
-    // 改修: a.one の画面 2 × 3.5 × 0.5 × 1.2 と a.two の画面 1 × 3.5 × 0.5 × 1.5 = 6.825
+    // 新規: a.one の増えた画面 1 × 3.5 × 1.2 と、実装ありの a.three の画面 1 × 3.5 × 1.0 = 7.7
+    // 改修: a.one の画面 2 × 3.5 × 0.5 × 1.2 と、main で実装ありの a.two の画面 1 × 3.5 × 0.5 × 1.0 = 5.95
     assert!(
-        foot.contains(">新規分<") && foot.contains(">9.5<"),
+        foot.contains(">新規分<") && foot.contains(">7.7<"),
         "{foot}"
     );
     assert!(
-        foot.contains(">改修分（削除を含む）<") && foot.contains(">6.9<"),
+        foot.contains(">改修分（削除を含む）<") && foot.contains(">6.0<"),
         "{foot}"
     );
-    assert!(foot.contains(">16.3<"), "{foot}");
+    assert!(foot.contains(">13.7<"), "{foot}");
     // 差分の設定の小窓は、比べる相手を選んだ状態で出る。
     assert!(diff.contains("diff=main"), "{diff}");
 }

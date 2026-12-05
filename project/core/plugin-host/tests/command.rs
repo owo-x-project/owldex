@@ -162,16 +162,20 @@ fn 書き出しは形式を省くと先頭の形式で呼び_中身を返すだ�
 }
 
 #[test]
-fn ほかの_worktree_を名前で開き_正本の要件と参照とファイルを読める() {
+fn ほかの_worktree_を名前で開き_正本の要件と参照とファイルと実装のコメントを読める() {
     let root = common::temp_repo("probe");
     let other = common::temp_repo("plans");
     let host = probe(&root);
     let (files, ws, code) = args(&root);
+    std::fs::create_dir_all(other.join("src")).unwrap();
+    std::fs::write(other.join("src/lib.rs"), "// owldex-impl: plans.one\n").unwrap();
     let other_ws = Arc::new(Workspace::load(&other).unwrap());
+    let other_code = Arc::new(CodeRefs::scan(&other).unwrap());
     let others = Others::new(move |name| {
         (name == "main").then(|| Opened {
             root: other.clone(),
             ws: other_ws.clone(),
+            code: other_code.clone(),
         })
     });
     let open = |name: &str| {
@@ -191,6 +195,8 @@ fn ほかの_worktree_を名前で開き_正本の要件と参照とファイル
     let out = open("main");
     assert!(out.starts_with("ids="), "{out}");
     assert!(out.contains("files=1 title== 見本"), "{out}");
+    // 開いた worktree のコードの owldex-impl: のコメントも読める。
+    assert!(out.contains("impls=plans.one "), "{out}");
     // 開いた worktree でも、外を指すパスは読めない。
     assert!(out.contains("outside=Some(FileError"), "{out}");
     assert_eq!(open("nothing"), "nothing はない");

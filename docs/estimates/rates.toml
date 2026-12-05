@@ -3,6 +3,7 @@ unit = "人日"
 [factors]
 requirement-only = 1.5
 designed = 1.2
+implemented = 1.0
 
 [kinds.rule]
 label = "検査の規則"

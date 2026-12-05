@@ -55,6 +55,8 @@ interface types {
 
     /// 小計と合計はプラグインが計算して渡す
     record table {
+        /// 表の前に置く文。1 つを 1 行とする
+        lead: list<string>,
         columns: list<column>,
         groups: list<group>,
         totals: list<list<cell>>,
@@ -118,8 +120,8 @@ interface host {
         anchor: option<string>,
     }
 
-    /// テストのコードの `owldex-test: <ID>` のコメント
-    record test-reference {
+    /// コードの `owldex-test: <ID>` か `owldex-impl: <ID>` のコメント
+    record code-reference {
         path: string,
         position: position,
         id: string,
@@ -128,7 +130,10 @@ interface host {
     nodes: func() -> list<node>;
     requirements: func() -> list<requirement>;
     references: func() -> list<reference>;
-    test-references: func() -> list<test-reference>;
+    /// テストのコードの `owldex-test:` のコメント
+    test-references: func() -> list<code-reference>;
+    /// 実装のコードの `owldex-impl:` のコメント
+    impl-references: func() -> list<code-reference>;
 
     // ---- ほかの worktree ----
 
@@ -142,6 +147,7 @@ interface host {
         list-files: func(dir: string) -> result<list<string>, file-error>;
         requirements: func() -> list<requirement>;
         references: func() -> list<reference>;
+        impl-references: func() -> list<code-reference>;
     }
 
     // ---- 標準の部品 ----

@@ -137,6 +137,7 @@ fn overview_table() -> Result<types::Table, String> {
         decimals: 0,
     };
     Ok(types::Table {
+        lead: vec![],
         columns: overview::COLUMNS.iter().map(|h| column(h)).collect(),
         groups: overview::entries(&plan_files()?)
             .into_iter()

@@ -224,6 +224,12 @@ impl check::Guest for Probe {
                 t.path, t.position.line, t.position.column, t.id
             ));
         }
+        for t in host::impl_references() {
+            out.push(format!(
+                "impl {}:{}:{} {}",
+                t.path, t.position.line, t.position.column, t.id
+            ));
+        }
         for doc in host::documents() {
             let attrs: Vec<String> = doc
                 .attributes()
@@ -303,11 +309,13 @@ impl command::Guest for Probe {
             let files = wt.list_files("docs/specs").unwrap_or_default();
             let index = wt.read_text("docs/specs/index.adoc").unwrap_or_default();
             let xrefs = wt.references().len();
+            let impls: Vec<String> = wt.impl_references().into_iter().map(|r| r.id).collect();
             return Ok(format!(
-                "ids={} files={} title={} refs={xrefs} outside={:?}",
+                "ids={} files={} title={} refs={xrefs} impls={} outside={:?}",
                 ids.join(","),
                 files.len(),
                 index.lines().next().unwrap_or(""),
+                impls.join(","),
                 wt.read_text("../x").err()
             ));
         }
@@ -390,6 +398,7 @@ fn sample_table() -> types::Table {
         .map(|i| row(&format!("b{i}"), 10.0 * i as f64))
         .collect();
     Table {
+        lead: vec!["前の文 1".to_string(), "前の文 2".to_string()],
         columns: vec![
             col("名前", false, 0),
             col("量", true, 2),

@@ -8,7 +8,7 @@ use std::{
 
 use owldex_model::{
     Pos, ReferenceKind as ModelReferenceKind, Workspace,
-    code_refs::{self, CodeRefs},
+    code_refs::{self, CodeRefKind, CodeRefs},
     paths, tree,
     tree::{BlockKind as K, Link as ModelLink},
 };
@@ -40,6 +40,7 @@ pub struct BlockRep {
 /// `worktree` の resource の中身。
 pub struct WorktreeRep {
     source: Arc<Source>,
+    code: Arc<CodeRefs>,
 }
 
 /// ほかの worktree を開いたもの。
@@ -47,6 +48,8 @@ pub struct Opened {
     /// worktree の直下。
     pub root: PathBuf,
     pub ws: Arc<Workspace>,
+    /// コードからの参照
+    pub code: Arc<CodeRefs>,
 }
 
 /// 同じリポジトリのほかの worktree を、名前（メインの worktree は `main`）で開く口。
@@ -418,6 +421,18 @@ impl State {
     }
 }
 
+/// コードからの参照のうち、`kind` のコメント。パスの順、ファイルの中は行の順。
+fn code_references(code: &CodeRefs, kind: CodeRefKind) -> Vec<host::CodeReference> {
+    code.iter()
+        .filter(|r| r.kind == kind)
+        .map(|r| host::CodeReference {
+            path: r.path.clone(),
+            position: position(r.pos),
+            id: r.id.clone(),
+        })
+        .collect()
+}
+
 impl types::Host for State {}
 
 impl host::Host for State {
@@ -472,21 +487,18 @@ impl host::Host for State {
             self.table
                 .push(WorktreeRep {
                     source: Arc::new(source),
+                    code: opened.code,
                 })
                 .expect("resource の表があふれた"),
         )
     }
 
-    fn test_references(&mut self) -> Vec<host::TestReference> {
-        self.ctx
-            .code
-            .tests()
-            .map(|r| host::TestReference {
-                path: r.path.clone(),
-                position: position(r.pos),
-                id: r.id.clone(),
-            })
-            .collect()
+    fn test_references(&mut self) -> Vec<host::CodeReference> {
+        code_references(&self.ctx.code, CodeRefKind::Test)
+    }
+
+    fn impl_references(&mut self) -> Vec<host::CodeReference> {
+        code_references(&self.ctx.code, CodeRefKind::Impl)
     }
 
     fn table_markdown(&mut self, table: types::Table) -> String {
@@ -576,6 +588,16 @@ impl host::HostWorktree for State {
 
     fn references(&mut self, r: Resource<WorktreeRep>) -> Vec<host::Reference> {
         self.worktree(&r).references()
+    }
+
+    fn impl_references(&mut self, r: Resource<WorktreeRep>) -> Vec<host::CodeReference> {
+        let code = self
+            .table
+            .get(&r)
+            .expect("渡した worktree の取っ手")
+            .code
+            .clone();
+        code_references(&code, CodeRefKind::Impl)
     }
 
     fn drop(&mut self, r: Resource<WorktreeRep>) -> wasmtime::Result<()> {

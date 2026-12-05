@@ -69,7 +69,12 @@ impl State {
 
     /// プラグインがほかの worktree を名前で開く口。今持っている文書モデルを渡す。
     pub fn others(&self) -> Others {
-        let map: BTreeMap<String, (PathBuf, Arc<owldex_model::Workspace>)> = self
+        type Held = (
+            PathBuf,
+            Arc<owldex_model::Workspace>,
+            Arc<owldex_model::code_refs::CodeRefs>,
+        );
+        let map: BTreeMap<String, Held> = self
             .worktrees
             .values()
             .map(|w| {
@@ -78,13 +83,14 @@ impl State {
                 } else {
                     w.name.clone()
                 };
-                (name, (w.root.clone(), w.ws.clone()))
+                (name, (w.root.clone(), w.ws.clone(), w.code.clone()))
             })
             .collect();
         Others::new(move |name| {
-            map.get(name).map(|(root, ws)| Opened {
+            map.get(name).map(|(root, ws, code)| Opened {
                 root: root.clone(),
                 ws: ws.clone(),
+                code: code.clone(),
             })
         })
     }

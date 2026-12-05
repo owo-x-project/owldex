@@ -20,6 +20,34 @@ pub struct Kind {
     pub costs: BTreeMap<String, f64>,
     /// 改修の率
     pub modify: f64,
+    /// AI の換算の比。AI で作らない種類は `None`
+    pub ai: Option<Ai>,
+}
+
+/// AI の換算の比。人の工数 1 単位あたりの、AI の時間とトークン。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ai {
+    /// 時間
+    pub hours: f64,
+    pub tokens: f64,
+}
+
+/// 要件がどこまで進んでいるか。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stage {
+    RequirementOnly,
+    Designed,
+    Implemented,
+}
+
+impl Stage {
+    pub fn label(self) -> &'static str {
+        match self {
+            Stage::RequirementOnly => "要件だけ",
+            Stage::Designed => "設計あり",
+            Stage::Implemented => "実装あり",
+        }
+    }
 }
 
 /// 工数の表。
@@ -31,16 +59,23 @@ pub struct Rates {
     pub requirement_only: f64,
     /// 「設計あり」の係数
     pub designed: f64,
+    /// 「実装あり」の係数
+    pub implemented: f64,
     pub kinds: BTreeMap<String, Kind>,
 }
 
 impl Rates {
-    pub fn factor(&self, designed: bool) -> f64 {
-        if designed {
-            self.designed
-        } else {
-            self.requirement_only
+    pub fn factor(&self, stage: Stage) -> f64 {
+        match stage {
+            Stage::RequirementOnly => self.requirement_only,
+            Stage::Designed => self.designed,
+            Stage::Implemented => self.implemented,
         }
+    }
+
+    /// いずれかの種類に AI の換算の比があるか。
+    pub fn has_ai(&self) -> bool {
+        self.kinds.values().any(|k| k.ai.is_some())
     }
 }
 
@@ -60,7 +95,10 @@ pub fn default_phases() -> Vec<Phase> {
 }
 
 /// 種類の表で、工程の ID に使えない名前。
-const KIND_KEYS: [&str; 2] = ["label", "modify"];
+const KIND_KEYS: [&str; 4] = ["label", "modify", "ai-hours", "ai-tokens"];
+
+/// 段階ごとの係数の欄。大きい順。
+const FACTOR_KEYS: [&str; 3] = ["requirement-only", "designed", "implemented"];
 
 fn is_name(s: &str) -> bool {
     !s.is_empty()
@@ -171,12 +209,12 @@ pub fn parse(text: &str) -> Result<Rates, Vec<Problem>> {
         }
     };
 
-    let (mut requirement_only, mut designed) = (0.0, 0.0);
+    let (mut requirement_only, mut designed, mut implemented) = (0.0, 0.0, 0.0);
     match table.get("factors") {
         Some(toml::Value::Table(f)) => {
             let line = line_of_table(text, &["factors"]);
             for key in f.keys() {
-                if key != "requirement-only" && key != "designed" {
+                if !FACTOR_KEYS.contains(&key.as_str()) {
                     problem(
                         line_of_key(text, &["factors"], key),
                         format!("係数に知らない欄 `{key}` がある"),
@@ -184,21 +222,22 @@ pub fn parse(text: &str) -> Result<Rates, Vec<Problem>> {
                 }
             }
             let get = |key: &str| f.get(key).and_then(number).filter(|v| *v > 0.0);
-            match (get("requirement-only"), get("designed")) {
-                (Some(r), Some(d)) => {
-                    if r <= d {
+            match (get("requirement-only"), get("designed"), get("implemented")) {
+                (Some(r), Some(d), Some(i)) => {
+                    if r <= d || d <= i {
                         problem(
                             line,
-                            "「要件だけ」の係数 `requirement-only` を「設計あり」の係数 `designed` より大きくする"
+                            "係数は `requirement-only`、`designed`、`implemented` の順に小さくする"
                                 .to_string(),
                         );
                     }
                     requirement_only = r;
                     designed = d;
+                    implemented = i;
                 }
                 _ => problem(
                     line,
-                    "係数には `requirement-only` と `designed` を、0 より大きい数で書く"
+                    "係数には `requirement-only` と `designed` と `implemented` を、0 より大きい数で書く"
                         .to_string(),
                 ),
             }
@@ -257,6 +296,32 @@ pub fn parse(text: &str) -> Result<Rates, Vec<Problem>> {
                         continue;
                     }
                 };
+                let ai = match (t.get("ai-hours"), t.get("ai-tokens")) {
+                    (None, None) => None,
+                    (Some(h), Some(k)) => match (number(h), number(k)) {
+                        (Some(hours), Some(tokens)) if hours >= 0.0 && tokens >= 0.0 => {
+                            Some(Ai { hours, tokens })
+                        }
+                        _ => {
+                            problem(
+                                line,
+                                format!(
+                                    "作業の種類 `{id}` の AI の換算の比 `ai-hours` と `ai-tokens` は 0 以上の数で書く"
+                                ),
+                            );
+                            continue;
+                        }
+                    },
+                    _ => {
+                        problem(
+                            line,
+                            format!(
+                                "作業の種類 `{id}` の AI の換算の比は、`ai-hours` と `ai-tokens` を 2 つとも書く"
+                            ),
+                        );
+                        continue;
+                    }
+                };
                 let mut costs = BTreeMap::new();
                 let mut ok = true;
                 for phase in &phases {
@@ -284,6 +349,7 @@ pub fn parse(text: &str) -> Result<Rates, Vec<Problem>> {
                             label,
                             costs,
                             modify,
+                            ai,
                         },
                     );
                 }
@@ -302,6 +368,7 @@ pub fn parse(text: &str) -> Result<Rates, Vec<Problem>> {
             phases,
             requirement_only,
             designed,
+            implemented,
             kinds,
         })
     } else {

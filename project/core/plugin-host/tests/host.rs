@@ -151,7 +151,7 @@ fn git_が無視するファイルは読めず一覧にも出さない() {
 
 // owldex-test: conventions.code-reference
 #[test]
-fn テストのコードのコメントを一覧で渡し_それがあるファイルを範囲に含める() {
+fn コードのコメントをテストと実装に分けて一覧で渡し_テストのあるファイルを範囲に含める() {
     let root = common::temp_repo("probe");
     std::fs::create_dir_all(root.join("src")).unwrap();
     // 拾われる形の行をこのファイルに書かないよう、入力は 1 行の文字列にする。
@@ -172,6 +172,8 @@ fn テストのコードのコメントを一覧で渡し_それがあるファ�
             "tests 2",
             "test src/lib.rs:1:17 probe.first",
             "test src/lib.rs:4:20 probe.second",
+            "impl src/impl.rs:1:17 probe.first",
+            "impl src/lib.rs:2:17 probe.first",
         ]
     );
 }

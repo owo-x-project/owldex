@@ -131,6 +131,13 @@ impl Tree {
         }
     }
 
+    fn impl_references(&self) -> Vec<host::CodeReference> {
+        match self {
+            Tree::Current => host::impl_references(),
+            Tree::Other(w) => w.impl_references(),
+        }
+    }
+
     /// `docs/estimates/` の下のファイルを、パスと中身（読めれば）の組で読む。
     fn estimate_files(&self) -> Result<Vec<(String, Option<String>)>, String> {
         let paths = match self.list_files(ESTIMATES_DIR) {
@@ -173,6 +180,7 @@ impl Tree {
             })
             .collect();
         let designed = calc::designed(&requirements, &xrefs);
+        let implemented = self.impl_references().into_iter().map(|r| r.id).collect();
         let mut rates = None;
         let mut breakdowns: BTreeMap<String, BTreeMap<String, u64>> = BTreeMap::new();
         for (path, text) in self.estimate_files()? {
@@ -189,6 +197,7 @@ impl Tree {
             Side {
                 requirements,
                 designed,
+                implemented,
                 breakdowns,
             },
             rates,
@@ -244,6 +253,7 @@ fn wit_columns(columns: &[table::Column]) -> Vec<types::Column> {
 /// 標準の部品の表にする。
 fn wit_table(t: &table::Table) -> types::Table {
     types::Table {
+        lead: t.lead.clone(),
         columns: wit_columns(&t.columns),
         groups: t
             .groups

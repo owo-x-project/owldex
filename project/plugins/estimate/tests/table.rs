@@ -14,6 +14,7 @@ unit = "人日"
 [factors]
 requirement-only = 1.5
 designed = 1.2
+implemented = 1.0
 
 [kinds.screen]
 label = "画面"
@@ -36,6 +37,7 @@ fn side(reqs: Vec<Requirement>, designed: &[&str], counts: &[(&str, u64)]) -> Si
     Side {
         requirements: reqs,
         designed: designed.iter().map(|s| s.to_string()).collect(),
+        implemented: Default::default(),
         breakdowns: counts
             .iter()
             .map(|(id, n)| (id.to_string(), BTreeMap::from([("screen".to_string(), *n)])))
@@ -238,5 +240,143 @@ fn csv_は一行を要件の中の一つの作業の種類とし_差分では区
     assert_eq!(
         lines[1],
         "commerce,commerce.old の見出し,画面,commerce.old,削除,1,要件だけ,1.5,0.4,1.5,0.8,2.7"
+    );
+}
+
+/// 画面に AI の換算の比があり、帳票にはない工数の表。
+const AI_RATES: &str = r#"
+unit = "人日"
+
+[factors]
+requirement-only = 1.5
+designed = 1.2
+implemented = 1.0
+
+[kinds.screen]
+label = "画面"
+design = 0.5
+impl = 2.0
+unit-test = 1.0
+modify = 0.5
+ai-hours = 0.5
+ai-tokens = 400000
+
+[kinds.report]
+label = "帳票"
+design = 1.0
+impl = 1.0
+unit-test = 1.0
+modify = 0.5
+"#;
+
+/// 実装ありの `shop.done`（画面 1）、要件だけの `shop.todo`（画面 1、帳票 1）、内訳のない `shop.memo`。
+fn ai_side() -> Side {
+    let path = "docs/specs/shop/requirements.adoc";
+    Side {
+        requirements: vec![
+            req("shop.done", path, ""),
+            req("shop.todo", path, ""),
+            req("shop.memo", path, ""),
+        ],
+        designed: Default::default(),
+        implemented: ["shop.done".to_string()].into(),
+        breakdowns: [
+            (
+                "shop.done".to_string(),
+                BTreeMap::from([("screen".to_string(), 1)]),
+            ),
+            (
+                "shop.todo".to_string(),
+                BTreeMap::from([("screen".to_string(), 1), ("report".to_string(), 1)]),
+            ),
+        ]
+        .into(),
+    }
+}
+
+// owldex-test: plugins.estimate.summary
+#[test]
+fn 差分でない見積もりでは表の前に残りと全体と補正した全体を置く() {
+    let r = rates::parse(AI_RATES).unwrap();
+    let e = calc::estimate(&ai_side(), &r);
+    let t = table::table(&e);
+    // 残り: 要件だけの 1 つ (3.5 + 3.0) × 1.5 = 9.75。全体: 実装ありを要件だけとして 3.5 × 1.5 を足す。補正: 3.5 × 1.0 を足す。
+    assert_eq!(
+        t.lead,
+        ["残り 9.8 / 全体 15.0", "実装ありで補正した全体 13.3"]
+    );
+    assert_eq!(table::lead(&e), t.lead);
+
+    // 差分の見積もりでは置かない。
+    let d = calc::diff(&ai_side(), &r, &Side::default(), None, "main");
+    assert!(table::table(&d).lead.is_empty());
+}
+
+// owldex-test: plugins.estimate.table
+// owldex-test: plugins.estimate.ai
+#[test]
+fn ai_の試算を出すときは合計の後に_ai_の時間とトークンと人に残る工数の列を足す() {
+    let r = rates::parse(AI_RATES).unwrap();
+    let t = table::table(&calc::estimate(&ai_side(), &r));
+    let headings: Vec<&str> = t.columns.iter().map(|c| c.heading.as_str()).collect();
+    assert_eq!(
+        headings[7..],
+        [
+            "合計（人日）",
+            "AI の時間",
+            "AI のトークン",
+            "人に残る工数（人日）"
+        ]
+    );
+    assert_eq!((t.columns[8].decimals, t.columns[9].decimals), (1, 0));
+    let rows = &t.groups[0].rows;
+    // 実装ありの画面 1 つ: 3.5 人日、AI 1.75 時間、140 万トークン。
+    assert_eq!(rows[0].cells[2], text("実装あり"));
+    assert_eq!(rows[0].cells[8..], [n(1.8), n(1_400_000.0), n(0.0)]);
+    // 要件だけ: 画面 5.25 人日は AI に、帳票 4.5 人日は人に残る。
+    assert_eq!(rows[1].cells[8..], [n(2.7), n(2_100_000.0), n(4.5)]);
+    let detail = rows[1].detail.as_ref().unwrap();
+    assert_eq!(
+        detail.columns[5..]
+            .iter()
+            .map(|c| c.heading.as_str())
+            .collect::<Vec<_>>(),
+        ["合計", "AI の時間", "AI のトークン", "人に残る工数（人日）"]
+    );
+    // 内訳は種類の名前の順。比のない帳票は AI の列を空にする。
+    assert_eq!(detail.rows[0][6..], [text(""), text(""), n(4.5)]);
+    assert_eq!(detail.rows[1][6..], [n(2.7), n(2_100_000.0), n(0.0)]);
+    // 内訳のない要件は 0。
+    assert_eq!(rows[2].cells[8..], [n(0.0), n(0.0), n(0.0)]);
+    // 小計と合計は丸めずに足してから切り上げる。
+    assert_eq!(
+        t.groups[0].subtotal.as_ref().unwrap()[8..],
+        [n(4.4), n(3_500_000.0), n(4.5)]
+    );
+    assert_eq!(t.totals[0][8..], [n(4.4), n(3_500_000.0), n(4.5)]);
+
+    // どの種類にも比がなければ列を出さない。
+    let plain = table::table(&calc::estimate(&ai_side(), &rates::parse(RATES).unwrap()));
+    assert_eq!(plain.columns.len(), 8);
+    assert_eq!(plain.totals[0].len(), 8);
+}
+
+// owldex-test: plugins.estimate.export
+// owldex-test: plugins.estimate.ai
+#[test]
+fn csv_は_ai_の試算の列を足し_比のある行は人に残る工数を_0_に_比のない行は_ai_の列を空にする() {
+    let r = rates::parse(AI_RATES).unwrap();
+    let csv = table::csv(&calc::estimate(&ai_side(), &r));
+    let lines: Vec<&str> = csv.trim_start_matches('\u{feff}').split("\r\n").collect();
+    assert_eq!(
+        lines,
+        [
+            "大項目,中項目,小項目,要件ID,個数,段階,係数,設計,実装,単体テスト,合計,AI の時間,AI のトークン,人に残る工数",
+            "shop,shop.done の見出し,画面,shop.done,1,実装あり,1,0.5,2.0,1.0,3.5,1.8,1400000,0.0",
+            "shop,shop.todo の見出し,帳票,shop.todo,1,要件だけ,1.5,1.5,1.5,1.5,4.5,,,4.5",
+            "shop,shop.todo の見出し,画面,shop.todo,1,要件だけ,1.5,0.8,3.0,1.5,5.3,2.7,2100000,0.0",
+            "shop,shop.memo の見出し,,shop.memo,0,要件だけ,1.5,0.0,0.0,0.0,0.0,,,0.0",
+            "",
+        ]
     );
 }

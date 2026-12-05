@@ -1,6 +1,6 @@
 //! 見積もりを、標準の部品の表と CSV にする。host に頼らない。表は WIT の `table` と同じ形で、lib.rs が写す。
 
-use crate::calc::{Change, Estimate, Line, Row, ceil1, sum};
+use crate::calc::{AiSum, Change, Estimate, Line, Row, ai_sum, ceil0, ceil1, sum};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Cell {
@@ -36,6 +36,8 @@ pub struct Group {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Table {
+    /// 表の前に置く文。1 つを 1 行とする
+    pub lead: Vec<String>,
     pub columns: Vec<Column>,
     pub groups: Vec<Group>,
     pub totals: Vec<Vec<Cell>>,
@@ -50,14 +52,6 @@ fn column(heading: &str, numeric: bool, decimals: u8) -> Column {
         heading: heading.to_string(),
         numeric,
         decimals,
-    }
-}
-
-pub fn stage(designed: bool) -> &'static str {
-    if designed {
-        "設計あり"
-    } else {
-        "要件だけ"
     }
 }
 
@@ -84,6 +78,32 @@ fn cost_cells(costs: &[f64]) -> Vec<Cell> {
         .collect()
 }
 
+/// AI の試算の列。合計の後に置く。
+fn ai_columns(e: &Estimate) -> Vec<Column> {
+    vec![
+        column("AI の時間", true, 1),
+        column("AI のトークン", true, 0),
+        column(&format!("人に残る工数（{}）", e.unit), true, 1),
+    ]
+}
+
+/// AI の時間、AI のトークン、人に残る工数のセル。
+fn ai_cells(a: AiSum) -> Vec<Cell> {
+    vec![
+        Cell::Number(ceil1(a.hours)),
+        Cell::Number(ceil0(a.tokens)),
+        Cell::Number(ceil1(a.human)),
+    ]
+}
+
+/// 作業の種類 1 つの AI の試算のセル。AI の換算の比のない種類は、AI の時間とトークンを空にする。
+fn line_ai_cells(l: &Line) -> Vec<Cell> {
+    match l.ai {
+        Some(_) => ai_cells(l.ai_sum()),
+        None => vec![text(""), text(""), Cell::Number(ceil1(l.total()))],
+    }
+}
+
 fn detail(e: &Estimate, lines: &[Line]) -> Option<Detail> {
     if lines.is_empty() {
         return None;
@@ -96,6 +116,9 @@ fn detail(e: &Estimate, lines: &[Line]) -> Option<Detail> {
     columns.push(column("個数", true, 0));
     columns.extend(e.phases.iter().map(|p| column(&p.label, true, 1)));
     columns.push(column("合計", true, 1));
+    if e.ai {
+        columns.extend(ai_columns(e));
+    }
     let rows = lines
         .iter()
         .map(|l| {
@@ -105,18 +128,40 @@ fn detail(e: &Estimate, lines: &[Line]) -> Option<Detail> {
             }
             cells.push(Cell::Number(l.count as f64));
             cells.extend(cost_cells(&l.costs));
+            if e.ai {
+                cells.extend(line_ai_cells(l));
+            }
             cells
         })
         .collect();
     Some(Detail { columns, rows })
 }
 
-/// 見出しのセルを `label` にし、ほかの文字の列を空にした行。
-fn summary_cells(label: &str, text_columns: usize, costs: &[f64]) -> Vec<Cell> {
+/// 見出しのセルを `label` にし、ほかの文字の列を空にした行。`ai` は AI の試算を出すときの、その行の試算。
+fn summary_cells(label: &str, text_columns: usize, costs: &[f64], ai: Option<AiSum>) -> Vec<Cell> {
     let mut cells = vec![text(label)];
     cells.extend((1..text_columns).map(|_| text("")));
     cells.extend(cost_cells(costs));
+    if let Some(a) = ai {
+        cells.extend(ai_cells(a));
+    }
     cells
+}
+
+// owldex-impl: plugins.estimate.summary
+/// 表の前に置く、3 つの合計の 2 行。差分の見積もりでは置かない。
+pub fn lead(e: &Estimate) -> Vec<String> {
+    match e.summary {
+        Some(s) => vec![
+            format!(
+                "残り {:.1} / 全体 {:.1}",
+                ceil1(s.remaining),
+                ceil1(s.whole)
+            ),
+            format!("実装ありで補正した全体 {:.1}", ceil1(s.corrected)),
+        ],
+        None => vec![],
+    }
 }
 
 // owldex-impl: plugins.estimate.table
@@ -135,6 +180,10 @@ pub fn table(e: &Estimate) -> Table {
     columns.push(column(&format!("合計（{}）", e.unit), true, 1));
     // 小計と合計の行で空にする、工数の前の列の数。
     let text_columns = columns.len() - n - 1;
+    if e.ai {
+        columns.extend(ai_columns(e));
+    }
+    let ai = |lines: &mut dyn Iterator<Item = &Line>| e.ai.then(|| ai_sum(lines));
 
     let mut groups: Vec<Group> = vec![];
     let mut members: Vec<Vec<&Row>> = vec![];
@@ -154,9 +203,12 @@ pub fn table(e: &Estimate) -> Table {
         if let Some(c) = r.change {
             cells.push(text(c.label()));
         }
-        cells.push(text(stage(r.designed)));
+        cells.push(text(r.stage.label()));
         cells.push(Cell::Number(r.factor));
         cells.extend(cost_cells(&r.costs(n)));
+        if e.ai {
+            cells.extend(ai_cells(ai_sum(r.lines.iter())));
+        }
         groups.last_mut().expect("足した").rows.push(TableRow {
             cells,
             detail: detail(e, &r.lines),
@@ -165,23 +217,31 @@ pub fn table(e: &Estimate) -> Table {
     }
     for (g, rows) in groups.iter_mut().zip(&members) {
         let costs = sum(rows.iter().flat_map(|r| r.lines.iter()), n);
-        g.subtotal = Some(summary_cells("小計", text_columns, &costs));
+        let a = ai(&mut rows.iter().flat_map(|r| r.lines.iter()));
+        g.subtotal = Some(summary_cells("小計", text_columns, &costs, a));
     }
 
+    let total = |label: &str, pick: &dyn Fn(Option<Change>) -> bool| {
+        let a = ai(&mut e
+            .rows
+            .iter()
+            .flat_map(|r| r.lines.iter())
+            .filter(|l| pick(l.change)));
+        summary_cells(label, text_columns, &e.total(pick), a)
+    };
     let totals = if diff {
         vec![
-            summary_cells("新規分", text_columns, &e.total(|c| c == Some(Change::New))),
-            summary_cells(
-                "改修分（削除を含む）",
-                text_columns,
-                &e.total(|c| matches!(c, Some(Change::Modify | Change::Delete))),
-            ),
-            summary_cells("合計", text_columns, &e.total(|_| true)),
+            total("新規分", &|c| c == Some(Change::New)),
+            total("改修分（削除を含む）", &|c| {
+                matches!(c, Some(Change::Modify | Change::Delete))
+            }),
+            total("合計", &|_| true),
         ]
     } else {
-        vec![summary_cells("合計", text_columns, &e.total(|_| true))]
+        vec![total("合計", &|_| true)]
     };
     Table {
+        lead: lead(e),
         columns,
         groups,
         totals,
@@ -209,6 +269,9 @@ pub fn csv(e: &Estimate) -> String {
     let mut head: Vec<String> = header.iter().map(|s| s.to_string()).collect();
     head.extend(e.phases.iter().map(|p| p.label.clone()));
     head.push("合計".to_string());
+    if e.ai {
+        head.extend(["AI の時間", "AI のトークン", "人に残る工数"].map(String::from));
+    }
 
     let mut out = String::from("\u{feff}");
     let mut push = |fields: Vec<String>| {
@@ -219,21 +282,32 @@ pub fn csv(e: &Estimate) -> String {
     push(head);
     let n = e.phases.len();
     for r in &e.rows {
-        let mut lines: Vec<(String, Option<Change>, u64, Vec<f64>)> = r
-            .lines
-            .iter()
-            .map(|l| (l.label.clone(), l.change, l.count, l.costs.clone()))
-            .collect();
+        let mut lines = r.lines.clone();
         if lines.is_empty() {
-            lines.push((String::new(), r.change, 0, vec![0.0; n]));
+            lines.push(Line {
+                kind: String::new(),
+                label: String::new(),
+                change: r.change,
+                count: 0,
+                costs: vec![0.0; n],
+                ai: None,
+            });
         }
-        for (label, change, count, costs) in lines {
+        for Line {
+            label,
+            change,
+            count,
+            costs,
+            ai,
+            ..
+        } in lines
+        {
             let mut fields = vec![r.group.clone(), r.heading.clone(), label, r.id.clone()];
             if diff {
                 fields.push(change.map(|c| c.label().to_string()).unwrap_or_default());
             }
             fields.push(count.to_string());
-            fields.push(stage(r.designed).to_string());
+            fields.push(r.stage.label().to_string());
             fields.push(format!("{}", r.factor));
             let total: f64 = costs.iter().sum();
             fields.extend(
@@ -242,6 +316,20 @@ pub fn csv(e: &Estimate) -> String {
                     .chain(std::iter::once(&total))
                     .map(|c| format!("{:.1}", ceil1(*c))),
             );
+            if e.ai {
+                match ai {
+                    Some(a) => fields.extend([
+                        format!("{:.1}", ceil1(a.hours)),
+                        format!("{}", ceil0(a.tokens)),
+                        "0.0".to_string(),
+                    ]),
+                    None => fields.extend([
+                        String::new(),
+                        String::new(),
+                        format!("{:.1}", ceil1(total)),
+                    ]),
+                }
+            }
             push(fields);
         }
     }

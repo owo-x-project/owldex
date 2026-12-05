@@ -104,6 +104,7 @@ pub const ESTIMATE_RATES: &str = r#"unit = "人日"
 [factors]
 requirement-only = 1.5
 designed = 1.2
+implemented = 1.0
 
 [kinds.screen]
 label = "画面"
@@ -111,10 +112,12 @@ design = 0.5
 impl = 2.0
 unit-test = 1.0
 modify = 0.5
+ai-hours = 0.5
+ai-tokens = 400000
 "#;
 
-/// UI の fixture に `estimate` を宣言し、`a.one`（設計あり、画面 2）と `a.two`（要件だけ、画面 1）の内訳を書いてコミットする。
-/// さらに worktree を作り、`a.one` の本文を変えて画面を 3 にし、`a.two` を消し、`a.three`（画面 1）を足す。
+/// UI の fixture に `estimate` を宣言し、`a.one`（設計あり、画面 2）と `a.two`（実装あり、画面 1）の内訳を書いてコミットする。
+/// さらに worktree を作り、`a.one` の本文を変えて画面を 3 にし、`a.two` とその実装を消し、`a.three`（実装あり、画面 1）を足す。
 /// メインの worktree と、worktree の直下と名前を返す。
 pub fn estimate_repo(name: &str) -> (PathBuf, PathBuf, String) {
     let main = git_repo("ui", name);
@@ -132,6 +135,8 @@ pub fn estimate_repo(name: &str) -> (PathBuf, PathBuf, String) {
         "[\"a.one\"]\nnote = \"画面 2 つ\"\nscreen = 2\n\n[\"a.two\"]\nnote = \"画面 1 つ\"\nscreen = 1\n",
     )
     .unwrap();
+    std::fs::create_dir_all(main.join("src")).unwrap();
+    std::fs::write(main.join("src/two.rs"), "// owldex-impl: a.two\n").unwrap();
     git(&main, &["add", "-A"]);
     git(&main, &["commit", "-q", "-m", "estimate"]);
 
@@ -158,6 +163,8 @@ pub fn estimate_repo(name: &str) -> (PathBuf, PathBuf, String) {
         "[\"a.one\"]\nnote = \"画面 3 つ\"\nscreen = 3\n\n[\"a.three\"]\nnote = \"画面 1 つ\"\nscreen = 1\n",
     )
     .unwrap();
+    std::fs::remove_file(wt.join("src/two.rs")).unwrap();
+    std::fs::write(wt.join("src/three.rs"), "// owldex-impl: a.three\n").unwrap();
     let wt_name = wt.file_name().unwrap().to_string_lossy().into_owned();
     (main, wt, wt_name)
 }

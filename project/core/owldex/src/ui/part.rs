@@ -7,7 +7,7 @@ use owldex_plugin_host::table::{Cell, Column, Table};
 const FILTER_ROWS: usize = 10;
 
 // owldex-impl: ui.standard-table
-/// 表。まとまりごとに `<tbody>` を分け、名前の行、行（内訳があればその直後に閉じた内訳の行）、
+/// 表。表の前に置く文を 1 行ずつ段落にし、まとまりごとに `<tbody>` を分け、名前の行、行（内訳があればその直後に閉じた内訳の行）、
 /// 小計の行を並べ、合計の行は `<tfoot>` に置く。行の並べ替えに使う値は `data-sort`、
 /// 描き直しで開いた行を見分ける最初のセルの文字は `data-key` に入れる。
 pub fn table(t: &Table) -> Markup {
@@ -15,6 +15,9 @@ pub fn table(t: &Table) -> Markup {
     let rows: usize = t.groups.iter().map(|g| g.rows.len()).sum();
     html! {
         div .std-table {
+            @for l in &t.lead {
+                p .std-lead { (l) }
+            }
             @if rows > FILTER_ROWS {
                 input .std-filter type="search" placeholder="絞り込む" aria-label="表を絞り込む";
             }

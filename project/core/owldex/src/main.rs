@@ -239,7 +239,7 @@ fn run() -> Result<ExitCode> {
     }
 }
 
-/// プラグインがほかの worktree を名前で開く口。開くときに、その worktree の正本を読む。
+/// プラグインがほかの worktree を名前で開く口。開くときに、その worktree の正本とコードからの参照を読む。
 fn others(root: &Path) -> owldex_plugin_host::Others {
     let root = root.to_path_buf();
     owldex_plugin_host::Others::new(move |name| {
@@ -251,9 +251,11 @@ fn others(root: &Path) -> owldex_plugin_host::Others {
             }
         })?;
         let ws = Workspace::load(&wt.root).ok()?;
+        let code = CodeRefs::scan(&wt.root).ok()?;
         Some(owldex_plugin_host::Opened {
             root: wt.root,
             ws: Arc::new(ws),
+            code: Arc::new(code),
         })
     })
 }

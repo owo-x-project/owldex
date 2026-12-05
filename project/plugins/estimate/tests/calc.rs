@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use owldex_plugin_estimate::{
     breakdown,
-    calc::{self, Change, Requirement, Side, Xref, ceil1},
-    rates::{self, default_phases},
+    calc::{self, Change, Requirement, Side, Xref, ceil0, ceil1},
+    rates::{self, Stage, default_phases},
 };
 
 const RATES: &str = r#"
@@ -14,6 +14,7 @@ unit = "人日"
 [factors]
 requirement-only = 1.5
 designed = 1.2
+implemented = 1.0
 
 [kinds.screen]
 label = "画面"
@@ -63,7 +64,10 @@ fn 工数の表を読み_工程を書かなければ設計と実装と単体テ�
             .collect::<Vec<_>>(),
         ["設計", "実装", "単体テスト"]
     );
-    assert_eq!((r.requirement_only, r.designed), (1.5, 1.2));
+    assert_eq!(
+        (r.requirement_only, r.designed, r.implemented),
+        (1.5, 1.2, 1.0)
+    );
     let screen = &r.kinds["screen"];
     assert_eq!(screen.label, "画面");
     assert_eq!(screen.modify, 0.5);
@@ -87,6 +91,7 @@ label = "負荷テスト"
 [factors]
 requirement-only = 1.5
 designed = 1.2
+implemented = 1.0
 
 [kinds.screen]
 label = "画面"
@@ -113,6 +118,7 @@ label = "負荷テスト"
 [factors]
 requirement-only = 1.0
 designed = 1.2
+implemented = 1.0
 
 [kinds.screen]
 label = "画面"
@@ -128,7 +134,7 @@ impl = 1
     assert!(
         messages
             .iter()
-            .any(|m| m.contains("`requirement-only` を「設計あり」の係数 `designed` より大きく")),
+            .any(|m| m.contains("`requirement-only`、`designed`、`implemented` の順に小さく")),
         "{messages:?}"
     );
     assert!(
@@ -151,7 +157,7 @@ impl = 1
         .iter()
         .find(|p| p.message.contains("工程にない欄"))
         .unwrap();
-    assert_eq!(wrong.line, 16);
+    assert_eq!(wrong.line, 17);
 
     let broken = rates::parse("unit = \n").unwrap_err();
     assert!(broken[0].message.starts_with("TOML として読めない"));
@@ -210,6 +216,7 @@ fn 内訳の個数と種類の工数を掛けて足し_段階の係数を掛け_
             req("top", "docs/specs/requirements.adoc", "全体"),
         ],
         designed: ["shop.pay".to_string()].into(),
+        implemented: BTreeSet::new(),
         breakdowns: [("shop.pay".to_string(), counts(&[("screen", 2), ("api", 1)]))].into(),
     };
     let e = calc::estimate(&side, &r);
@@ -230,7 +237,7 @@ fn 内訳の個数と種類の工数を掛けて足し_段階の係数を掛け_
     );
 
     let pay = &e.rows[1];
-    assert!(pay.designed);
+    assert_eq!(pay.stage, Stage::Designed);
     assert_eq!(pay.factor, 1.2);
     // (2 × 画面 + 1 × API) × 1.2
     close(
@@ -250,7 +257,7 @@ fn 内訳の個数と種類の工数を掛けて足し_段階の係数を掛け_
 
     // 内訳のない要件は工数 0 の行にし、要件だけの係数を掛ける。
     let list = &e.rows[2];
-    assert!(!list.designed);
+    assert_eq!(list.stage, Stage::RequirementOnly);
     assert_eq!(list.factor, 1.5);
     assert!(list.lines.is_empty());
     close(&list.costs(3), &[0.0, 0.0, 0.0]);
@@ -325,6 +332,7 @@ fn 正本の差分で数える要件を決め_新規と改修と削除を数え�
             req("shop.recount", path, "変わらない"),
         ],
         designed: ["shop.gone".to_string()].into(),
+        implemented: BTreeSet::new(),
         breakdowns: [
             ("shop.same".to_string(), counts(&[("screen", 1)])),
             (
@@ -344,6 +352,7 @@ fn 正本の差分で数える要件を決め_新規と改修と削除を数え�
             req("shop.added", path, "足した"),
         ],
         designed: BTreeSet::new(),
+        implemented: BTreeSet::new(),
         breakdowns: [
             ("shop.same".to_string(), counts(&[("screen", 1)])),
             ("shop.changed".to_string(), counts(&[("screen", 3)])),
@@ -390,7 +399,7 @@ fn 正本の差分で数える要件を決め_新規と改修と削除を数え�
 
     // 消えた要件: 比べる側の内訳に改修の率を掛け、比べる側の段階（設計あり）の係数。
     let gone = &e.rows[2];
-    assert!(gone.designed);
+    assert_eq!(gone.stage, Stage::Designed);
     assert_eq!(gone.factor, 1.2);
     close(
         &gone.lines[0].costs,
@@ -434,15 +443,252 @@ fn 今の工数の表にない種類は比べる側の表から引く() {
             ]
             .into(),
             modify: 0.5,
+            ai: None,
         },
     );
     let path = "docs/specs/shop/requirements.adoc";
     let base = Side {
         requirements: vec![req("shop.gone", path, "")],
         designed: BTreeSet::new(),
+        implemented: BTreeSet::new(),
         breakdowns: [("shop.gone".to_string(), counts(&[("batch", 1)]))].into(),
     };
     let e = calc::diff(&Side::default(), &r, &base, Some(&old), "main");
     assert_eq!(e.rows[0].lines[0].label, "バッチ");
     close(&e.rows[0].lines[0].costs, &[0.75, 0.75, 0.75]);
+}
+
+/// AI の換算の比のある工数の表。画面だけに比がある。
+const AI_RATES: &str = r#"
+unit = "人日"
+
+[factors]
+requirement-only = 1.5
+designed = 1.2
+implemented = 1.0
+
+[kinds.screen]
+label = "画面"
+design = 0.5
+impl = 2.0
+unit-test = 1.0
+modify = 0.5
+ai-hours = 0.5
+ai-tokens = 400000
+
+[kinds.api]
+label = "API"
+design = 0.3
+impl = 1.0
+unit-test = 0.5
+modify = 0.4
+"#;
+
+// owldex-test: plugins.estimate.rates
+#[test]
+fn 係数は三つとも書いて順に小さくし_ai_の比は二つとも_0_以上で書く() {
+    let r = rates::parse(AI_RATES).unwrap();
+    let screen = r.kinds["screen"].ai.unwrap();
+    assert_eq!((screen.hours, screen.tokens), (0.5, 400000.0));
+    assert_eq!(r.kinds["api"].ai, None);
+    assert!(r.has_ai());
+    assert!(!rates::parse(RATES).unwrap().has_ai());
+
+    let messages = |text: &str| -> Vec<String> {
+        rates::parse(text)
+            .unwrap_err()
+            .into_iter()
+            .map(|p| p.message)
+            .collect()
+    };
+    let head = "unit = \"人日\"\n[factors]\nrequirement-only = 1.5\ndesigned = 1.2\n";
+    // implemented がない。
+    let m = messages(head);
+    assert!(m.iter().any(|m| m.contains("`implemented` を")), "{m:?}");
+    // 設計ありより大きい。
+    let m = messages(&format!("{head}implemented = 1.2\n"));
+    assert!(m.iter().any(|m| m.contains("順に小さく")), "{m:?}");
+
+    let kind = |extra: &str| {
+        format!(
+            "{head}implemented = 1.0\n[kinds.screen]\nlabel = \"画面\"\ndesign = 0\nimpl = 1\nunit-test = 0\nmodify = 0.5\n{extra}"
+        )
+    };
+    let m = messages(&kind("ai-hours = 0.5\n"));
+    assert!(m.iter().any(|m| m.contains("2 つとも書く")), "{m:?}");
+    let m = messages(&kind("ai-hours = -1\nai-tokens = 10\n"));
+    assert!(m.iter().any(|m| m.contains("0 以上の数で書く")), "{m:?}");
+    let m = messages(&kind("ai-hours = 1\nai-tokens = \"多い\"\n"));
+    assert!(m.iter().any(|m| m.contains("0 以上の数で書く")), "{m:?}");
+    // 比の欄は工程にない欄として扱わない。
+    assert!(rates::parse(&kind("ai-hours = 0\nai-tokens = 0\n")).is_ok());
+}
+
+// owldex-test: plugins.estimate.stage
+#[test]
+fn 実装から指された要件を実装ありとし_設計ありより先に決める() {
+    let side = Side {
+        designed: ["a.both".to_string(), "a.designed".to_string()].into(),
+        implemented: ["a.both".to_string(), "a.implemented".to_string()].into(),
+        ..Side::default()
+    };
+    assert_eq!(side.stage("a.both"), Stage::Implemented);
+    assert_eq!(side.stage("a.implemented"), Stage::Implemented);
+    assert_eq!(side.stage("a.designed"), Stage::Designed);
+    assert_eq!(side.stage("a.none"), Stage::RequirementOnly);
+    assert_eq!(side.stage_without_impl("a.both"), Stage::Designed);
+    assert_eq!(
+        side.stage_without_impl("a.implemented"),
+        Stage::RequirementOnly
+    );
+
+    let r = rates::parse(RATES).unwrap();
+    assert_eq!(r.factor(Stage::Implemented), 1.0);
+    let side = Side {
+        requirements: vec![req("a.implemented", "docs/specs/a/requirements.adoc", "")],
+        breakdowns: [("a.implemented".to_string(), counts(&[("screen", 1)]))].into(),
+        ..side
+    };
+    let e = calc::estimate(&side, &r);
+    assert_eq!(e.rows[0].stage, Stage::Implemented);
+    assert_eq!(e.rows[0].factor, 1.0);
+    close(&e.rows[0].costs(3), &[0.5, 2.0, 1.0]);
+}
+
+// owldex-test: plugins.estimate.diff
+#[test]
+fn 差分の見積もりの段階は_今ある要件は今の_消えた要件は比べる側の実装のコメントで決める() {
+    let r = rates::parse(RATES).unwrap();
+    let path = "docs/specs/shop/requirements.adoc";
+    let base = Side {
+        requirements: vec![req("shop.changed", path, "前"), req("shop.gone", path, "")],
+        designed: BTreeSet::new(),
+        implemented: ["shop.gone".to_string()].into(),
+        breakdowns: [
+            ("shop.changed".to_string(), counts(&[("screen", 1)])),
+            ("shop.gone".to_string(), counts(&[("screen", 1)])),
+        ]
+        .into(),
+    };
+    let current = Side {
+        requirements: vec![req("shop.changed", path, "後")],
+        designed: BTreeSet::new(),
+        implemented: ["shop.changed".to_string()].into(),
+        breakdowns: [("shop.changed".to_string(), counts(&[("screen", 1)]))].into(),
+    };
+    let e = calc::diff(&current, &r, &base, None, "main");
+    let stages: Vec<(&str, Stage, f64)> = e
+        .rows
+        .iter()
+        .map(|r| (r.id.as_str(), r.stage, r.factor))
+        .collect();
+    assert_eq!(
+        stages,
+        [
+            ("shop.changed", Stage::Implemented, 1.0),
+            ("shop.gone", Stage::Implemented, 1.0),
+        ]
+    );
+    // 差分の見積もりには 3 つの合計を出さない。
+    assert_eq!(e.summary, None);
+}
+
+// owldex-test: plugins.estimate.summary
+#[test]
+fn 残りと全体と実装ありで補正した全体を計算する() {
+    let r = rates::parse(RATES).unwrap();
+    let path = "docs/specs/shop/requirements.adoc";
+    let side = Side {
+        requirements: vec![
+            req("shop.done", path, ""),
+            req("shop.done-designed", path, ""),
+            req("shop.designed", path, ""),
+            req("shop.todo", path, ""),
+        ],
+        designed: [
+            "shop.done-designed".to_string(),
+            "shop.designed".to_string(),
+        ]
+        .into(),
+        implemented: ["shop.done".to_string(), "shop.done-designed".to_string()].into(),
+        breakdowns: [
+            "shop.done",
+            "shop.done-designed",
+            "shop.designed",
+            "shop.todo",
+        ]
+        .into_iter()
+        .map(|id| (id.to_string(), counts(&[("screen", 1)])))
+        .collect(),
+    };
+    let e = calc::estimate(&side, &r);
+    let s = e.summary.unwrap();
+    // 画面 1 つは 3.5。
+    let screen = 3.5;
+    // 残り: 設計ありと要件だけの 2 つ。
+    assert!(
+        (s.remaining - (screen * 1.2 + screen * 1.5)).abs() < 1e-9,
+        "{s:?}"
+    );
+    // 全体: 実装ありの 2 つを、コメントがないものとした段階（要件だけ、設計あり）で数える。
+    assert!(
+        (s.whole - (screen * 1.5 + screen * 1.2 + screen * 1.2 + screen * 1.5)).abs() < 1e-9,
+        "{s:?}"
+    );
+    // 補正した全体: 今の段階の係数で数える。
+    assert!(
+        (s.corrected - (screen * 1.0 + screen * 1.0 + screen * 1.2 + screen * 1.5)).abs() < 1e-9,
+        "{s:?}"
+    );
+}
+
+// owldex-test: plugins.estimate.ai
+#[test]
+fn ai_の比のある種類は工数に比を掛けて時間とトークンを出し_比のない種類は人に残る() {
+    let r = rates::parse(AI_RATES).unwrap();
+    let side = Side {
+        requirements: vec![req("shop.pay", "docs/specs/shop/requirements.adoc", "")],
+        designed: ["shop.pay".to_string()].into(),
+        implemented: BTreeSet::new(),
+        breakdowns: [("shop.pay".to_string(), counts(&[("screen", 2), ("api", 1)]))].into(),
+    };
+    let e = calc::estimate(&side, &r);
+    assert!(e.ai);
+    let lines = &e.rows[0].lines;
+    // 画面 2 つ: 2 × 3.5 × 1.2 = 8.4 人日。AI の時間 8.4 × 0.5、トークン 8.4 × 400000。
+    let screen = lines.iter().find(|l| l.kind == "screen").unwrap();
+    let ai = screen.ai.unwrap();
+    assert!((ai.hours - 8.4 * 0.5).abs() < 1e-9);
+    assert!((ai.tokens - 8.4 * 400000.0).abs() < 1e-6);
+    assert_eq!(screen.ai_sum().human, 0.0);
+    // API 1 つ: 1.8 × 1.2 = 2.16 人日が人に残る。
+    let api = lines.iter().find(|l| l.kind == "api").unwrap();
+    assert_eq!(api.ai, None);
+    let sum = calc::ai_sum(lines.iter());
+    assert!((sum.hours - 4.2).abs() < 1e-9);
+    assert!((sum.tokens - 3_360_000.0).abs() < 1e-6);
+    assert!((sum.human - 2.16).abs() < 1e-9);
+
+    // 改修の率を掛けた後の工数に比を掛ける。
+    let path = "docs/specs/shop/requirements.adoc";
+    let base = Side {
+        requirements: vec![req("shop.gone", path, "")],
+        breakdowns: [("shop.gone".to_string(), counts(&[("screen", 1)]))].into(),
+        ..Side::default()
+    };
+    let e = calc::diff(&Side::default(), &r, &base, None, "main");
+    let gone = e.rows[0].lines[0].ai.unwrap();
+    assert!((gone.hours - 3.5 * 0.5 * 1.5 * 0.5).abs() < 1e-9);
+
+    // どの種類にも比がなければ試算を出さない。
+    assert!(!calc::estimate(&side, &rates::parse(RATES).unwrap()).ai);
+}
+
+#[test]
+fn トークンは整数に切り上げ_浮動小数の誤差では切り上げない() {
+    assert_eq!(ceil0(1.2), 2.0);
+    assert_eq!(ceil0(3.0), 3.0);
+    assert_eq!(ceil0(0.1 * 3.0 * 400000.0), 120000.0);
+    assert_eq!(ceil0(8.4 * 400000.0), 3_360_000.0);
+    assert_eq!(ceil0(0.0).to_string(), "0");
 }

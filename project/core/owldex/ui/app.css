@@ -505,6 +505,8 @@ pre:has(> .layer) > code { position: relative; z-index: 1; }
 /* ---- 標準の部品 ---- */
 
 .std-table { margin: 0 0 1.5em; overflow-x: auto; overflow-wrap: normal; font-size: 14px; line-height: 1.7; }
+.std-lead { margin: 0; font-variant-numeric: tabular-nums; }
+.std-lead:last-of-type { margin-bottom: 12px; }
 .std-filter {
   display: block; width: 16rem; max-width: 100%; margin: 0 0 12px; padding: 4px 10px;
   font: inherit; color: var(--fg); background: var(--line); border: 0; border-radius: 6px; outline: none;

@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::rates::{Kind, Phase, Rates};
+use crate::rates::{Kind, Phase, Rates, Stage};
 
 /// 正本の要件。
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -21,8 +21,31 @@ pub struct Side {
     pub requirements: Vec<Requirement>,
     /// 設計から参照された要件の ID
     pub designed: BTreeSet<String>,
+    /// 実装のコードの `owldex-impl:` のコメントが指した要件の ID
+    pub implemented: BTreeSet<String>,
     /// 要件の ID ごとの、作業の種類ごとの個数
     pub breakdowns: BTreeMap<String, BTreeMap<String, u64>>,
+}
+
+impl Side {
+    // owldex-impl: plugins.estimate.stage
+    /// 要件の段階。実装から指されていれば「実装あり」、設計から参照されていれば「設計あり」、ほかは「要件だけ」。
+    pub fn stage(&self, id: &str) -> Stage {
+        if self.implemented.contains(id) {
+            Stage::Implemented
+        } else {
+            self.stage_without_impl(id)
+        }
+    }
+
+    /// `owldex-impl:` のコメントがないものとした段階。
+    pub fn stage_without_impl(&self, id: &str) -> Stage {
+        if self.designed.contains(id) {
+            Stage::Designed
+        } else {
+            Stage::RequirementOnly
+        }
+    }
 }
 
 /// 要件を書いた文書のパスから、最上位のノードの名前。ルートのノードは `index`。
@@ -44,7 +67,6 @@ pub struct Xref {
     pub anchor: Option<String>,
 }
 
-// owldex-impl: plugins.estimate.stage
 /// いずれかの `design.adoc` か `architecture.adoc` から xref で示された要件の ID。
 pub fn designed(requirements: &[Requirement], xrefs: &[Xref]) -> BTreeSet<String> {
     let at: BTreeMap<&str, &str> = requirements
@@ -91,6 +113,57 @@ pub struct Line {
     pub count: u64,
     /// 工程ごとの工数。係数と改修の率を掛けたもの。丸めない
     pub costs: Vec<f64>,
+    /// AI で作る場合の時間とトークン。種類に AI の換算の比がなければ `None`
+    pub ai: Option<AiCost>,
+}
+
+/// AI で作る場合の時間とトークン。丸めない。
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct AiCost {
+    pub hours: f64,
+    pub tokens: f64,
+}
+
+/// 作業の AI の試算。
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct AiSum {
+    pub hours: f64,
+    pub tokens: f64,
+    /// 人に残る工数
+    pub human: f64,
+}
+
+impl Line {
+    pub fn total(&self) -> f64 {
+        self.costs.iter().sum()
+    }
+
+    /// AI の時間とトークンと、人に残る工数。
+    pub fn ai_sum(&self) -> AiSum {
+        match self.ai {
+            Some(a) => AiSum {
+                hours: a.hours,
+                tokens: a.tokens,
+                human: 0.0,
+            },
+            None => AiSum {
+                human: self.total(),
+                ..AiSum::default()
+            },
+        }
+    }
+}
+
+/// 行の AI の試算を足す。
+pub fn ai_sum<'a>(lines: impl Iterator<Item = &'a Line>) -> AiSum {
+    let mut out = AiSum::default();
+    for l in lines {
+        let a = l.ai_sum();
+        out.hours += a.hours;
+        out.tokens += a.tokens;
+        out.human += a.human;
+    }
+    out
 }
 
 /// 見積もり表の 1 行。
@@ -100,7 +173,7 @@ pub struct Row {
     pub group: String,
     pub id: String,
     pub heading: String,
-    pub designed: bool,
+    pub stage: Stage,
     pub factor: f64,
     pub change: Option<Change>,
     pub lines: Vec<Line>,
@@ -131,7 +204,22 @@ pub struct Estimate {
     pub phases: Vec<Phase>,
     /// 比べた相手。差分の見積もりでなければ `None`
     pub against: Option<String>,
+    /// AI の試算を出すか。いずれかの種類に AI の換算の比があれば出す
+    pub ai: bool,
+    /// 表の前に示す 3 つの合計。差分の見積もりでは `None`
+    pub summary: Option<Summary>,
     pub rows: Vec<Row>,
+}
+
+/// 差分でない見積もりで表の前に示す、3 つの合計。丸めない。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Summary {
+    /// 「実装あり」でない要件だけの合計
+    pub remaining: f64,
+    /// すべての要件の合計。「実装あり」の要件は、`owldex-impl:` のコメントがないものとした段階の係数で計算する
+    pub whole: f64,
+    /// すべての要件を今の段階の係数で計算した合計
+    pub corrected: f64,
 }
 
 impl Estimate {
@@ -169,16 +257,22 @@ fn line(
     } else {
         1.0
     };
+    let costs: Vec<f64> = rates
+        .phases
+        .iter()
+        .map(|p| count as f64 * k.costs.get(&p.id).copied().unwrap_or(0.0) * rate * factor)
+        .collect();
+    let total: f64 = costs.iter().sum();
     Some(Line {
         kind: kind_id.to_string(),
         label: k.label.clone(),
         change,
         count,
-        costs: rates
-            .phases
-            .iter()
-            .map(|p| count as f64 * k.costs.get(&p.id).copied().unwrap_or(0.0) * rate * factor)
-            .collect(),
+        ai: k.ai.map(|a| AiCost {
+            hours: total * a.hours,
+            tokens: total * a.tokens,
+        }),
+        costs,
     })
 }
 
@@ -199,24 +293,42 @@ fn lines_of(
 // owldex-impl: plugins.estimate.all-requirements
 // owldex-impl: plugins.estimate.calculation
 // owldex-impl: plugins.estimate.kinds-only
+// owldex-impl: plugins.estimate.ai
+// owldex-impl: plugins.estimate.summary
 /// すべての要件の工数を計算する。内訳のない要件も、工数 0 の行にする。
 pub fn estimate(side: &Side, rates: &Rates) -> Estimate {
     let empty = BTreeMap::new();
+    let total = |lines: &[Line]| -> f64 { lines.iter().map(Line::total).sum() };
+    let mut summary = Summary {
+        remaining: 0.0,
+        whole: 0.0,
+        corrected: 0.0,
+    };
     let rows = side
         .requirements
         .iter()
         .map(|r| {
-            let designed = side.designed.contains(&r.id);
-            let factor = rates.factor(designed);
+            let stage = side.stage(&r.id);
+            let factor = rates.factor(stage);
             let counts = side.breakdowns.get(&r.id).unwrap_or(&empty);
+            let lines = lines_of(rates, counts, factor, None);
+            let cost = total(&lines);
+            summary.corrected += cost;
+            if stage == Stage::Implemented {
+                let plain = rates.factor(side.stage_without_impl(&r.id));
+                summary.whole += total(&lines_of(rates, counts, plain, None));
+            } else {
+                summary.remaining += cost;
+                summary.whole += cost;
+            }
             Row {
                 group: top_node(&r.path),
                 id: r.id.clone(),
                 heading: r.heading.clone(),
-                designed,
+                stage,
                 factor,
                 change: None,
-                lines: lines_of(rates, counts, factor, None),
+                lines,
             }
         })
         .collect();
@@ -224,6 +336,8 @@ pub fn estimate(side: &Side, rates: &Rates) -> Estimate {
         unit: rates.unit.clone(),
         phases: rates.phases.clone(),
         against: None,
+        ai: rates.has_ai(),
+        summary: Some(summary),
         rows: group_rows(rows),
     }
 }
@@ -247,8 +361,8 @@ pub fn diff(
     let current_ids: BTreeSet<&str> = current.requirements.iter().map(|r| r.id.as_str()).collect();
     let mut rows = vec![];
     for r in &current.requirements {
-        let designed = current.designed.contains(&r.id);
-        let factor = rates.factor(designed);
+        let stage = current.stage(&r.id);
+        let factor = rates.factor(stage);
         let counts = current.breakdowns.get(&r.id).unwrap_or(&empty);
         let (change, lines) = match base_reqs.get(r.id.as_str()) {
             None => (
@@ -291,7 +405,7 @@ pub fn diff(
             group: top_node(&r.path),
             id: r.id.clone(),
             heading: r.heading.clone(),
-            designed,
+            stage,
             factor,
             change: Some(change),
             lines,
@@ -301,14 +415,14 @@ pub fn diff(
         if current_ids.contains(b.id.as_str()) {
             continue;
         }
-        let designed = base.designed.contains(&b.id);
-        let factor = rates.factor(designed);
+        let stage = base.stage(&b.id);
+        let factor = rates.factor(stage);
         let counts = base.breakdowns.get(&b.id).unwrap_or(&empty);
         rows.push(Row {
             group: top_node(&b.path),
             id: b.id.clone(),
             heading: b.heading.clone(),
-            designed,
+            stage,
             factor,
             change: Some(Change::Delete),
             lines: counts
@@ -321,6 +435,8 @@ pub fn diff(
         unit: rates.unit.clone(),
         phases: rates.phases.clone(),
         against: Some(against.to_string()),
+        ai: rates.has_ai(),
+        summary: None,
         rows: group_rows(rows),
     }
 }
@@ -334,4 +450,9 @@ fn group_rows(mut rows: Vec<Row>) -> Vec<Row> {
 /// 表と書き出しで示す値。小数第 1 位に切り上げる。浮動小数の誤差で切り上がらないよう、わずかに引いてから切り上げる。
 pub fn ceil1(x: f64) -> f64 {
     ((x * 10.0 - 1e-9).ceil() / 10.0) + 0.0
+}
+
+/// トークンを示す値。整数に切り上げる。値が大きいので、引く量を値に比べて決める。
+pub fn ceil0(x: f64) -> f64 {
+    (x - x.abs() * 1e-12 - 1e-9).ceil() + 0.0
 }

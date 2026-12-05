@@ -23,6 +23,7 @@ use wasmtime::{
 };
 
 pub use declaration::{Declaration, PLUGIN_LIMIT, Source, read_declarations};
+pub use host::{Opened, Others};
 pub use manifest::{
     AttachedForm, CheckScope, Command, Guide, INSTRUCTIONS_LIMIT, Instructions, Manifest, Named,
     Page, Ui, guide_uri, index_line,
@@ -37,8 +38,13 @@ pub enum RenderTarget {
     BlockMacro(PlacedCall),
     /// 文書の横。正本の文書のパス。
     BesideDocument(String),
-    /// プラグインのページ。`manifest` の `page` の名前。
-    Page(String),
+    /// プラグインのページ。
+    Page {
+        /// `manifest` の `page` の名前。
+        name: String,
+        /// UI で差分を表示している間の、比べる相手の worktree の名前（メインの worktree は `main`）。
+        against: Option<String>,
+    },
     /// 付随ファイルそのものの表示。付随ファイルのパス。
     AttachedFileView(String),
 }
@@ -93,6 +99,7 @@ pub(crate) mod bindings {
         with: {
             "owldex:plugin/host.document": crate::host::DocumentRep,
             "owldex:plugin/host.block": crate::host::BlockRep,
+            "owldex:plugin/host.worktree": crate::host::WorktreeRep,
         },
     });
 }
@@ -236,6 +243,7 @@ impl PluginHost {
             ws,
             Arc::new(CodeRefs::default()),
             vec![],
+            Others::none(),
         );
         let mut store = Store::new(&self.engine, host::State::new(ctx));
         let pre = self
@@ -302,7 +310,7 @@ impl PluginHost {
         code: Arc<CodeRefs>,
         changed: Option<&[String]>,
     ) -> Result<Vec<(String, Vec<PluginFinding>)>, Error> {
-        let ctx = self.context(root, files, ws, code);
+        let ctx = self.context(root, files, ws, code, Others::none());
         let mut out = vec![];
         for plugin in &self.plugins {
             let name = plugin.manifest.name.as_str();
@@ -347,15 +355,19 @@ impl PluginHost {
     }
 
     /// プラグイン `plugin` の書き出しを呼び、書き出し先からの相対パスと中身の組を返す。
-    /// `format` を指定しなければ、プラグインの先頭の形式とする。ファイルは書かない。
+    /// `format` を指定しなければ、プラグインの先頭の形式とする。`against` は比べる相手の worktree の名前で、
+    /// プラグインに渡すだけで本体は確かめない。ファイルは書かない。
+    #[allow(clippy::too_many_arguments)]
     pub fn export(
         &self,
         root: &Path,
         files: BTreeSet<String>,
         ws: Arc<Workspace>,
         code: Arc<CodeRefs>,
+        others: Others,
         plugin: &str,
         format: Option<&str>,
+        against: Option<&str>,
     ) -> Result<Vec<(String, Vec<u8>)>, Error> {
         let p = self.plugin(plugin)?;
         if !p.manifest.implements("exporter") {
@@ -383,7 +395,7 @@ impl PluginHost {
                 .copied()
                 .ok_or_else(|| Error::plugin(plugin, "書き出しの形式を申告していない"))?,
         };
-        let ctx = self.context(root, files, ws, code);
+        let ctx = self.context(root, files, ws, code, others);
         let (mut store, pre) = self.instance_pre(p, &ctx)?;
         let indices = wit_exporter::GuestIndices::new(&pre)
             .map_err(|e| Error::plugin(plugin, format!("`exporter` を実装していない: {e}")))?;
@@ -394,7 +406,7 @@ impl PluginHost {
             .load(&mut store, &instance)
             .map_err(|e| Error::plugin(plugin, e))?;
         let result = guest
-            .call_build(&mut store, format)
+            .call_build(&mut store, format, against)
             .map_err(|e| Error::plugin(plugin, format!("書き出しが止まった: {e}")))?
             .map_err(|m| Error::plugin(plugin, format!("書き出せない: {m}")))?;
         Ok(result.into_iter().map(|f| (f.path, f.data)).collect())
@@ -408,6 +420,7 @@ impl PluginHost {
         files: BTreeSet<String>,
         ws: Arc<Workspace>,
         code: Arc<CodeRefs>,
+        others: Others,
         plugin: &str,
         command: &str,
         input: &str,
@@ -419,7 +432,7 @@ impl PluginHost {
                 format!("コマンド `{command}` を持たない"),
             ));
         }
-        let ctx = self.context(root, files, ws, code);
+        let ctx = self.context(root, files, ws, code, others);
         let (mut store, pre) = self.instance_pre(p, &ctx)?;
         let indices = wit_command::GuestIndices::new(&pre)
             .map_err(|e| Error::plugin(plugin, format!("`command` を実装していない: {e}")))?;
@@ -435,12 +448,14 @@ impl PluginHost {
     }
 
     /// プラグイン `plugin` の `render` を、表示を置く位置 `target` で呼ぶ。表示するものがなければ `None`。
+    #[allow(clippy::too_many_arguments)]
     pub fn render(
         &self,
         root: &Path,
         files: BTreeSet<String>,
         ws: Arc<Workspace>,
         code: Arc<CodeRefs>,
+        others: Others,
         plugin: &str,
         target: &RenderTarget,
     ) -> Result<Option<Fragment>, Error> {
@@ -448,7 +463,7 @@ impl PluginHost {
         if !p.manifest.implements("render") {
             return Err(Error::plugin(plugin, "表示を持たない"));
         }
-        let ctx = self.context(root, files, ws, code);
+        let ctx = self.context(root, files, ws, code, others);
         let (mut store, pre) = self.instance_pre(p, &ctx)?;
         let indices = wit_render::GuestIndices::new(&pre)
             .map_err(|e| Error::plugin(plugin, format!("`render` を実装していない: {e}")))?;
@@ -481,6 +496,7 @@ impl PluginHost {
             BTreeSet::new(),
             Arc::new(Workspace::default()),
             Arc::new(CodeRefs::default()),
+            Others::none(),
         );
         let (mut store, pre) = self.instance_pre(p, &ctx)?;
         let indices = bindings::exports::owldex::plugin::manifest::GuestIndices::new(&pre)
@@ -510,12 +526,13 @@ impl PluginHost {
         files: BTreeSet<String>,
         ws: Arc<Workspace>,
         code: Arc<CodeRefs>,
+        others: Others,
     ) -> Arc<host::Context> {
         let macros = self
             .manifests()
             .flat_map(|m| m.block_macros.iter().cloned())
             .collect();
-        host::Context::new(root.to_path_buf(), files, ws, code, macros)
+        host::Context::new(root.to_path_buf(), files, ws, code, macros, others)
     }
 
     fn instance_pre(
@@ -579,7 +596,10 @@ fn wit_target(target: &RenderTarget) -> wit_render::Target {
             attributes: attributes(c),
         }),
         RenderTarget::BesideDocument(p) => wit_render::Target::BesideDocument(p.clone()),
-        RenderTarget::Page(p) => wit_render::Target::Page(p.clone()),
+        RenderTarget::Page { name, against } => wit_render::Target::Page(wit_render::PageCall {
+            name: name.clone(),
+            against: against.clone(),
+        }),
         RenderTarget::AttachedFileView(p) => wit_render::Target::AttachedFileView(p.clone()),
     }
 }

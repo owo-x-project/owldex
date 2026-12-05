@@ -60,6 +60,9 @@ enum Command {
         /// 書き出し先のディレクトリ。省略すると `.owldex/out/<プラグインの名前>/`
         #[arg(long)]
         out: Option<PathBuf>,
+        /// 比べる相手の worktree の名前。メインの worktree は `main`。差分を書き出すプラグインだけが使う
+        #[arg(long)]
+        against: Option<String>,
     },
     /// 常駐プロセスが動いていなければ起動し、UI を既定のブラウザで開く
     Webui,
@@ -178,6 +181,7 @@ fn run() -> Result<ExitCode> {
             plugin,
             format,
             out,
+            against,
         } => {
             let cwd = std::env::current_dir().context("今のディレクトリが分からない")?;
             let root = find_root(&cwd)?;
@@ -185,7 +189,16 @@ fn run() -> Result<ExitCode> {
             let files = owldex_model::code_refs::tracked_files(&root)?;
             let code = Arc::new(CodeRefs::scan(&root)?);
             let ws = Arc::new(Workspace::load(&root)?);
-            let produced = host.export(&root, files, ws, code, &plugin, format.as_deref())?;
+            let produced = host.export(
+                &root,
+                files,
+                ws,
+                code,
+                others(&root),
+                &plugin,
+                format.as_deref(),
+                against.as_deref(),
+            )?;
             let out = out.map(|o| lexical(&cwd.join(o)));
             let written = report::write_export(&root, &plugin, out.as_deref(), produced)?;
             let mut stdout = std::io::stdout().lock();
@@ -224,6 +237,25 @@ fn run() -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
     }
+}
+
+/// プラグインがほかの worktree を名前で開く口。開くときに、その worktree の正本を読む。
+fn others(root: &Path) -> owldex_plugin_host::Others {
+    let root = root.to_path_buf();
+    owldex_plugin_host::Others::new(move |name| {
+        let wt = repo::worktrees(&root).ok()?.into_iter().find(|w| {
+            if name == daemon::tools::MAIN_NAME {
+                w.name.is_empty()
+            } else {
+                w.name == name
+            }
+        })?;
+        let ws = Workspace::load(&wt.root).ok()?;
+        Some(owldex_plugin_host::Opened {
+            root: wt.root,
+            ws: Arc::new(ws),
+        })
+    })
 }
 
 /// 編集されたファイルが worktree の `docs/` の配下なら検査し、問題を `additionalContext` で返す。

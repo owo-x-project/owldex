@@ -130,6 +130,20 @@ interface host {
     references: func() -> list<reference>;
     test-references: func() -> list<test-reference>;
 
+    // ---- ほかの worktree ----
+
+    /// 同じリポジトリの worktree を名前で開く。メインの worktree は main とする。
+    /// 差分の見積もりのような、比べる側を読むのに使う。なければ none
+    open-worktree: func(name: string) -> option<worktree>;
+
+    /// 開いた worktree。読める範囲とパスの形は、今の worktree と同じ
+    resource worktree {
+        read-text: func(path: string) -> result<string, file-error>;
+        list-files: func(dir: string) -> result<list<string>, file-error>;
+        requirements: func() -> list<requirement>;
+        references: func() -> list<reference>;
+    }
+
     // ---- 標準の部品 ----
 
     /// 表を Markdown の表にする。MCP のツールの結果と書き出しで、UI と同じ形の表を出すのに使う
@@ -355,8 +369,9 @@ interface exporter {
         data: list<u8>,
     }
 
-    /// format は manifest の export-formats のどれか。本体が既定を補ってから呼ぶ
-    build: func(format: string) -> result<list<output-file>, string>;
+    /// format は manifest の export-formats のどれか。本体が既定を補ってから呼ぶ。
+    /// against は比べる相手の worktree の名前（メインの worktree は main）。指定がなければ none
+    build: func(format: string, against: option<string>) -> result<list<output-file>, string>;
 }
 
 interface command {
@@ -386,13 +401,21 @@ interface render {
         attributes: list<attribute>,
     }
 
+    /// プラグインのページ
+    record page-call {
+        /// manifest の page の name
+        name: string,
+        /// UI で差分を表示している間の、比べる相手の worktree の名前（メインの worktree は main）。
+        /// 相手が worktree でなければ none
+        against: option<string>,
+    }
+
     variant target {
         attached-image(image-call),
         block-macro(macro-call),
         /// 正本の文書のパス
         beside-document(string),
-        /// manifest の page の name
-        page(string),
+        page(page-call),
         /// 付随ファイルのパス
         attached-file-view(string),
     }

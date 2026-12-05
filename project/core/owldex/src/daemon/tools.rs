@@ -99,6 +99,7 @@ pub fn list(state: &State) -> Vec<Value> {
                     "plugin": { "type": "string", "description": "プラグインの名前" },
                     "format": { "type": "string", "description": "書き出しの形式。省略するとプラグインの既定の形式" },
                     "out": { "type": "string", "description": "書き出し先のディレクトリ。worktree の直下からのパス" },
+                    "against": { "type": "string", "description": "比べる相手の worktree の名前。メインの worktree は main。差分を書き出すプラグインだけが使う" },
                 },
                 "required": ["plugin"],
                 "additionalProperties": false,
@@ -272,6 +273,7 @@ fn export(state: &State, worktree: &str, args: &Value) -> Result<String, String>
     let plugin = string_arg(args, "plugin")?;
     let format = args.get("format").and_then(Value::as_str);
     let out = args.get("out").and_then(Value::as_str).map(PathBuf::from);
+    let against = args.get("against").and_then(Value::as_str);
     let host = state
         .host
         .as_ref()
@@ -283,8 +285,10 @@ fn export(state: &State, worktree: &str, args: &Value) -> Result<String, String>
             wt.files.clone(),
             wt.ws.clone(),
             wt.code.clone(),
+            state.others(),
             plugin,
             format,
+            against,
         )
         .map_err(|e| e.to_string())?;
     let written = report::write_export(&wt.root, plugin, out.as_deref(), files)
@@ -355,6 +359,7 @@ fn command(state: &State, worktree: &str, name: &str, args: &Value) -> Result<St
         wt.files.clone(),
         wt.ws.clone(),
         wt.code.clone(),
+        state.others(),
         &plugin,
         &command,
         &args.to_string(),

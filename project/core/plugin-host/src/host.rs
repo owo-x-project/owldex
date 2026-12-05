@@ -8,7 +8,7 @@ use std::{
 
 use owldex_model::{
     Pos, ReferenceKind as ModelReferenceKind, Workspace,
-    code_refs::CodeRefs,
+    code_refs::{self, CodeRefs},
     paths, tree,
     tree::{BlockKind as K, Link as ModelLink},
 };
@@ -37,34 +37,64 @@ pub struct BlockRep {
     block: Arc<tree::Block>,
 }
 
-/// 1 回の呼び出しで、すべてのプラグインが共有する worktree の情報。
-pub(crate) struct Context {
+/// `worktree` の resource の中身。
+pub struct WorktreeRep {
+    source: Arc<Source>,
+}
+
+/// ほかの worktree を開いたもの。
+pub struct Opened {
+    /// worktree の直下。
+    pub root: PathBuf,
+    pub ws: Arc<Workspace>,
+}
+
+/// 同じリポジトリのほかの worktree を、名前（メインの worktree は `main`）で開く口。
+/// 本体の呼び出し元が、自分の知っている worktree に合わせて作る。
+#[derive(Clone, Default)]
+pub struct Others(Option<Arc<OpenFn>>);
+
+type OpenFn = dyn Fn(&str) -> Option<Opened> + Send + Sync;
+
+impl Others {
+    /// ほかの worktree を開けない口。
+    pub fn none() -> Self {
+        Self(None)
+    }
+
+    pub fn new(open: impl Fn(&str) -> Option<Opened> + Send + Sync + 'static) -> Self {
+        Self(Some(Arc::new(open)))
+    }
+
+    fn open(&self, name: &str) -> Option<Opened> {
+        self.0.as_ref().and_then(|f| f(name))
+    }
+}
+
+/// 1 つの worktree の、ファイルと文書モデル。
+pub(crate) struct Source {
     root: PathBuf,
     /// git が無視していないファイル。worktree の直下からのパス
     files: BTreeSet<String>,
     ws: Arc<Workspace>,
-    /// コードからの参照
-    code: Arc<CodeRefs>,
     macros: Vec<String>,
     trees: Mutex<HashMap<usize, Arc<tree::Tree>>>,
 }
 
-impl Context {
-    pub fn new(
+impl Source {
+    fn new(
         root: PathBuf,
         files: BTreeSet<String>,
         ws: Arc<Workspace>,
-        code: Arc<CodeRefs>,
         macros: Vec<String>,
-    ) -> Arc<Self> {
-        Arc::new(Self {
+    ) -> Self {
+        Self {
             root,
             files,
             ws,
-            code,
             macros,
             trees: Mutex::new(HashMap::new()),
-        })
+        }
     }
 
     fn tree(&self, index: usize) -> Arc<tree::Tree> {
@@ -73,37 +103,6 @@ impl Context {
             .entry(index)
             .or_insert_with(|| Arc::new(tree::build(&self.ws.documents[index], &self.macros)))
             .clone()
-    }
-
-    /// プラグインの検査が見る範囲にかかるファイル。テストのコードの範囲では、
-    /// `owldex-test:` のコメントがあるファイルとする。
-    pub fn in_scope(&self, manifest: &Manifest) -> Vec<String> {
-        let scope = manifest.check_scope;
-        let own = manifest.directory.as_ref().map(|d| format!("docs/{d}/"));
-        let tests: BTreeSet<&str> = if scope.test_code {
-            self.code.test_files().collect()
-        } else {
-            BTreeSet::new()
-        };
-        self.files
-            .iter()
-            .filter(|f| {
-                let spec = f.strip_prefix("docs/specs/");
-                tests.contains(f.as_str())
-                    || (scope.own_directory
-                        && own.as_ref().is_some_and(|d| f.starts_with(d.as_str())))
-                    || (scope.spec_documents && spec.is_some_and(|s| s.ends_with(".adoc")))
-                    || (scope.attached_files
-                        && spec.is_some_and(|s| {
-                            let name = s.rsplit('/').next().unwrap_or(s);
-                            manifest.attached_forms.iter().any(|form| {
-                                name.strip_suffix(&format!(".{}.{}", form.kind, form.extension))
-                                    .is_some_and(|n| !n.is_empty())
-                            })
-                        }))
-            })
-            .cloned()
-            .collect()
     }
 
     /// worktree の直下からのパスを正規の形にする。外に出るなら `None`。
@@ -123,6 +122,142 @@ impl Context {
         } else {
             Err(host::FileError::NotFound)
         }
+    }
+
+    fn read_file(&self, path: &str) -> Result<Vec<u8>, host::FileError> {
+        let path = self.lookup(path)?;
+        std::fs::read(self.root.join(path)).map_err(|_| host::FileError::NotFound)
+    }
+
+    fn read_text(&self, path: &str) -> Result<String, host::FileError> {
+        let bytes = self.read_file(path)?;
+        String::from_utf8(bytes).map_err(|_| host::FileError::NotText)
+    }
+
+    fn list_files(&self, dir: &str) -> Result<Vec<String>, host::FileError> {
+        let dir = self.normalize(dir).ok_or(host::FileError::OutOfScope)?;
+        if dir.is_empty() {
+            return Ok(self.files.iter().cloned().collect());
+        }
+        let prefix = format!("{dir}/");
+        let found: Vec<String> = self
+            .files
+            .range(prefix.clone()..)
+            .take_while(|f| f.starts_with(&prefix))
+            .cloned()
+            .collect();
+        if found.is_empty() && !self.root.join(&dir).is_dir() {
+            return Err(host::FileError::NotFound);
+        }
+        Ok(found)
+    }
+
+    fn requirements(&self) -> Vec<host::Requirement> {
+        let mut out = vec![];
+        for i in 0..self.ws.documents.len() {
+            for r in &self.tree(i).requirements {
+                out.push(host::Requirement {
+                    id: r.id.clone(),
+                    heading: r.heading.clone(),
+                    body: r.body.clone(),
+                    path: r.path.clone(),
+                    span: span(r.start, r.end),
+                });
+            }
+        }
+        out
+    }
+
+    fn references(&self) -> Vec<host::Reference> {
+        let mut out = vec![];
+        for doc in &self.ws.documents {
+            for r in &doc.references {
+                let target = paths::target_of(doc, r);
+                let (resolved, anchor) = match &target {
+                    paths::Target::SameDocument(a) => (Some(spec_path(&doc.path)), Some(a.clone())),
+                    paths::Target::Spec { path, anchor } => (
+                        paths::exists(&self.ws, &target).then(|| spec_path(path)),
+                        anchor.clone(),
+                    ),
+                    paths::Target::Outside(p) => {
+                        let rel = paths::normalize("docs/specs", p).ok();
+                        (rel.filter(|p| self.files.contains(p)), None)
+                    }
+                    paths::Target::External => (None, None),
+                };
+                let len = r.target.chars().count().max(1);
+                out.push(host::Reference {
+                    kind: match r.kind {
+                        ModelReferenceKind::Xref => host::ReferenceKind::Xref,
+                        ModelReferenceKind::Include => host::ReferenceKind::Include,
+                        ModelReferenceKind::Image => host::ReferenceKind::Image,
+                    },
+                    path: spec_path(&doc.path),
+                    span: span(r.pos, Pos::new(r.pos.line, r.pos.col + len - 1)),
+                    target: r.target.clone(),
+                    resolved_path: resolved,
+                    anchor,
+                });
+            }
+        }
+        out
+    }
+}
+
+/// 1 回の呼び出しで、すべてのプラグインが共有する worktree の情報。
+pub(crate) struct Context {
+    current: Source,
+    /// コードからの参照
+    code: Arc<CodeRefs>,
+    others: Others,
+}
+
+impl Context {
+    pub fn new(
+        root: PathBuf,
+        files: BTreeSet<String>,
+        ws: Arc<Workspace>,
+        code: Arc<CodeRefs>,
+        macros: Vec<String>,
+        others: Others,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            current: Source::new(root, files, ws, macros),
+            code,
+            others,
+        })
+    }
+
+    /// プラグインの検査が見る範囲にかかるファイル。テストのコードの範囲では、
+    /// `owldex-test:` のコメントがあるファイルとする。
+    pub fn in_scope(&self, manifest: &Manifest) -> Vec<String> {
+        let scope = manifest.check_scope;
+        let own = manifest.directory.as_ref().map(|d| format!("docs/{d}/"));
+        let tests: BTreeSet<&str> = if scope.test_code {
+            self.code.test_files().collect()
+        } else {
+            BTreeSet::new()
+        };
+        self.current
+            .files
+            .iter()
+            .filter(|f| {
+                let spec = f.strip_prefix("docs/specs/");
+                tests.contains(f.as_str())
+                    || (scope.own_directory
+                        && own.as_ref().is_some_and(|d| f.starts_with(d.as_str())))
+                    || (scope.spec_documents && spec.is_some_and(|s| s.ends_with(".adoc")))
+                    || (scope.attached_files
+                        && spec.is_some_and(|s| {
+                            let name = s.rsplit('/').next().unwrap_or(s);
+                            manifest.attached_forms.iter().any(|form| {
+                                name.strip_suffix(&format!(".{}.{}", form.kind, form.extension))
+                                    .is_some_and(|n| !n.is_empty())
+                            })
+                        }))
+            })
+            .cloned()
+            .collect()
     }
 }
 
@@ -263,7 +398,15 @@ impl State {
 
     fn document(&self, r: &Resource<DocumentRep>) -> &owldex_model::Document {
         let rep = self.table.get(r).expect("渡した document の取っ手");
-        &self.ctx.ws.documents[rep.index]
+        &self.ctx.current.ws.documents[rep.index]
+    }
+
+    fn worktree(&self, r: &Resource<WorktreeRep>) -> Arc<Source> {
+        self.table
+            .get(r)
+            .expect("渡した worktree の取っ手")
+            .source
+            .clone()
     }
 
     fn block(&self, r: &Resource<BlockRep>) -> Arc<tree::Block> {
@@ -279,39 +422,20 @@ impl types::Host for State {}
 
 impl host::Host for State {
     fn read_file(&mut self, path: String) -> Result<Vec<u8>, host::FileError> {
-        let path = self.ctx.lookup(&path)?;
-        std::fs::read(self.ctx.root.join(path)).map_err(|_| host::FileError::NotFound)
+        self.ctx.current.read_file(&path)
     }
 
     fn read_text(&mut self, path: String) -> Result<String, host::FileError> {
-        let bytes = self.read_file(path)?;
-        String::from_utf8(bytes).map_err(|_| host::FileError::NotText)
+        self.ctx.current.read_text(&path)
     }
 
     fn list_files(&mut self, dir: String) -> Result<Vec<String>, host::FileError> {
-        let dir = self
-            .ctx
-            .normalize(&dir)
-            .ok_or(host::FileError::OutOfScope)?;
-        if dir.is_empty() {
-            return Ok(self.ctx.files.iter().cloned().collect());
-        }
-        let prefix = format!("{dir}/");
-        let found: Vec<String> = self
-            .ctx
-            .files
-            .range(prefix.clone()..)
-            .take_while(|f| f.starts_with(&prefix))
-            .cloned()
-            .collect();
-        if found.is_empty() && !self.ctx.root.join(&dir).is_dir() {
-            return Err(host::FileError::NotFound);
-        }
-        Ok(found)
+        self.ctx.current.list_files(&dir)
     }
 
     fn nodes(&mut self) -> Vec<host::Node> {
         self.ctx
+            .current
             .ws
             .nodes
             .iter()
@@ -328,54 +452,29 @@ impl host::Host for State {
     }
 
     fn requirements(&mut self) -> Vec<host::Requirement> {
-        let mut out = vec![];
-        for i in 0..self.ctx.ws.documents.len() {
-            for r in &self.ctx.tree(i).requirements {
-                out.push(host::Requirement {
-                    id: r.id.clone(),
-                    heading: r.heading.clone(),
-                    body: r.body.clone(),
-                    path: r.path.clone(),
-                    span: span(r.start, r.end),
-                });
-            }
-        }
-        out
+        self.ctx.current.requirements()
     }
 
     fn references(&mut self) -> Vec<host::Reference> {
-        let mut out = vec![];
-        for doc in &self.ctx.ws.documents {
-            for r in &doc.references {
-                let target = paths::target_of(doc, r);
-                let (resolved, anchor) = match &target {
-                    paths::Target::SameDocument(a) => (Some(spec_path(&doc.path)), Some(a.clone())),
-                    paths::Target::Spec { path, anchor } => (
-                        paths::exists(&self.ctx.ws, &target).then(|| spec_path(path)),
-                        anchor.clone(),
-                    ),
-                    paths::Target::Outside(p) => {
-                        let rel = paths::normalize("docs/specs", p).ok();
-                        (rel.filter(|p| self.ctx.files.contains(p)), None)
-                    }
-                    paths::Target::External => (None, None),
-                };
-                let len = r.target.chars().count().max(1);
-                out.push(host::Reference {
-                    kind: match r.kind {
-                        ModelReferenceKind::Xref => host::ReferenceKind::Xref,
-                        ModelReferenceKind::Include => host::ReferenceKind::Include,
-                        ModelReferenceKind::Image => host::ReferenceKind::Image,
-                    },
-                    path: spec_path(&doc.path),
-                    span: span(r.pos, Pos::new(r.pos.line, r.pos.col + len - 1)),
-                    target: r.target.clone(),
-                    resolved_path: resolved,
-                    anchor,
-                });
-            }
-        }
-        out
+        self.ctx.current.references()
+    }
+
+    fn open_worktree(&mut self, name: String) -> Option<Resource<WorktreeRep>> {
+        let opened = self.ctx.others.open(&name)?;
+        let files = code_refs::tracked_files(&opened.root).ok()?;
+        let source = Source::new(
+            opened.root,
+            files,
+            opened.ws,
+            self.ctx.current.macros.clone(),
+        );
+        Some(
+            self.table
+                .push(WorktreeRep {
+                    source: Arc::new(source),
+                })
+                .expect("resource の表があふれた"),
+        )
     }
 
     fn test_references(&mut self) -> Vec<host::TestReference> {
@@ -395,16 +494,17 @@ impl host::Host for State {
     }
 
     fn documents(&mut self) -> Vec<Resource<DocumentRep>> {
-        (0..self.ctx.ws.documents.len())
+        (0..self.ctx.current.ws.documents.len())
             .map(|i| self.new_document(i))
             .collect()
     }
 
     fn find_document(&mut self, path: String) -> Option<Resource<DocumentRep>> {
-        let rel = self.ctx.normalize(&path)?;
+        let rel = self.ctx.current.normalize(&path)?;
         let rel = rel.strip_prefix("docs/specs/")?;
         let index = self
             .ctx
+            .current
             .ws
             .documents
             .binary_search_by(|d| d.path.as_str().cmp(rel))
@@ -440,7 +540,7 @@ impl host::HostDocument for State {
 
     fn blocks(&mut self, r: Resource<DocumentRep>) -> Vec<Resource<BlockRep>> {
         let index = self.table.get(&r).expect("渡した document の取っ手").index;
-        let tree = self.ctx.tree(index);
+        let tree = self.ctx.current.tree(index);
         tree.blocks
             .iter()
             .map(|b| self.new_block(Arc::new(b.clone())))
@@ -448,6 +548,37 @@ impl host::HostDocument for State {
     }
 
     fn drop(&mut self, r: Resource<DocumentRep>) -> wasmtime::Result<()> {
+        self.table.delete(r)?;
+        Ok(())
+    }
+}
+
+impl host::HostWorktree for State {
+    fn read_text(
+        &mut self,
+        r: Resource<WorktreeRep>,
+        path: String,
+    ) -> Result<String, host::FileError> {
+        self.worktree(&r).read_text(&path)
+    }
+
+    fn list_files(
+        &mut self,
+        r: Resource<WorktreeRep>,
+        dir: String,
+    ) -> Result<Vec<String>, host::FileError> {
+        self.worktree(&r).list_files(&dir)
+    }
+
+    fn requirements(&mut self, r: Resource<WorktreeRep>) -> Vec<host::Requirement> {
+        self.worktree(&r).requirements()
+    }
+
+    fn references(&mut self, r: Resource<WorktreeRep>) -> Vec<host::Reference> {
+        self.worktree(&r).references()
+    }
+
+    fn drop(&mut self, r: Resource<WorktreeRep>) -> wasmtime::Result<()> {
         self.table.delete(r)?;
         Ok(())
     }

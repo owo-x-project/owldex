@@ -10,7 +10,9 @@ use std::{
     time::Duration,
 };
 
-use common::{decisions_wasm, git, git_repo, plan_wasm, probe_wasm, state_dir, wait_until};
+use common::{
+    decisions_wasm, estimate_repo, git, git_repo, plan_wasm, probe_wasm, state_dir, wait_until,
+};
 
 /// テストのために起動した常駐プロセスと、止めないための SSE の接続。
 struct Ui {
@@ -606,4 +608,55 @@ fn 作業計画のページに早見表を標準の部品の表で出す() {
     );
     // 行が 10 以下なので、絞り込みの欄は置かない。
     assert!(!table.contains("std-filter"), "{table}");
+}
+
+// owldex-test: plugins.estimate.table
+// owldex-test: plugins.estimate.diff
+#[test]
+fn 見積もりのページに見積もり表を出し_差分の設定で選んだ_worktree_と比べた差分の見積もりを出す() {
+    let (main, _wt, name) = estimate_repo("estimate");
+    let ui = Ui::start(&main);
+
+    let page = ui.page("/specs/index.adoc");
+    assert!(
+        page.contains("href=\"/pages/estimate/table\">見積もり表</a>"),
+        "{page}"
+    );
+    let page = ui.page("/pages/estimate/table");
+    // 内訳の表が中に入るので、外側の表の終わりまでを取る。
+    let table = between(&page, "<div class=\"std-table\">", "</tfoot>");
+    assert!(table.contains(">合計（人日）</th>"), "{table}");
+    assert!(
+        table.contains("<tbody class=\"std-group\" data-name=\"a\">"),
+        "{table}"
+    );
+    // a.one: 2 × (0.5, 2.0, 1.0) × 1.2。行を開くと種類ごとの工数が見える。
+    assert!(table.contains(">設計あり<"), "{table}");
+    assert!(table.contains(">8.4<"), "{table}");
+    assert!(table.contains("std-detail"), "{table}");
+    // 合計: 8.4 + 5.25
+    let foot = between(table, "<tfoot>", "</tfoot>");
+    assert!(foot.contains(">13.7<"), "{foot}");
+
+    // worktree のページで main と比べる。
+    let diff = ui.page(&format!("/w/{name}/pages/estimate/table?diff=main"));
+    let table = between(&diff, "<div class=\"std-table\">", "</tfoot>");
+    assert!(table.contains(">区分</th>"), "{table}");
+    for kind in [">改修<", ">削除<", ">新規<"] {
+        assert!(table.contains(kind), "{kind}: {table}");
+    }
+    let foot = between(table, "<tfoot>", "</tfoot>");
+    // 新規: a.one の増えた画面 1 × 3.5 × 1.2 と a.three の画面 1 × 3.5 × 1.5 = 9.45
+    // 改修: a.one の画面 2 × 3.5 × 0.5 × 1.2 と a.two の画面 1 × 3.5 × 0.5 × 1.5 = 6.825
+    assert!(
+        foot.contains(">新規分<") && foot.contains(">9.5<"),
+        "{foot}"
+    );
+    assert!(
+        foot.contains(">改修分（削除を含む）<") && foot.contains(">6.9<"),
+        "{foot}"
+    );
+    assert!(foot.contains(">16.3<"), "{foot}");
+    // 差分の設定の小窓は、比べる相手を選んだ状態で出る。
+    assert!(diff.contains("diff=main"), "{diff}");
 }

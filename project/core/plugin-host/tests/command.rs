@@ -8,7 +8,7 @@ use owldex_model::{
     Workspace,
     code_refs::{CodeRefs, tracked_files},
 };
-use owldex_plugin_host::PluginHost;
+use owldex_plugin_host::{Opened, Others, PluginHost};
 
 fn args(
     root: &Path,
@@ -41,6 +41,7 @@ fn コマンドに引数の_json_を渡し_結果の文字列を受け取る() {
             files.clone(),
             ws.clone(),
             code.clone(),
+            Others::none(),
             "probe",
             "echo",
             r#"{"say":"hi"}"#,
@@ -55,6 +56,7 @@ fn コマンドに引数の_json_を渡し_結果の文字列を受け取る() {
             files.clone(),
             ws.clone(),
             code.clone(),
+            Others::none(),
             "probe",
             "echo",
             r#"{"say":"fail"}"#,
@@ -69,6 +71,7 @@ fn コマンドに引数の_json_を渡し_結果の文字列を受け取る() {
             files.clone(),
             ws.clone(),
             code.clone(),
+            Others::none(),
             "probe",
             "nothing",
             "{}"
@@ -76,8 +79,17 @@ fn コマンドに引数の_json_を渡し_結果の文字列を受け取る() {
         .is_err()
     );
     assert!(
-        host.run_command(&root, files, ws, code, "other", "echo", "{}")
-            .is_err()
+        host.run_command(
+            &root,
+            files,
+            ws,
+            code,
+            Others::none(),
+            "other",
+            "echo",
+            "{}"
+        )
+        .is_err()
     );
 }
 
@@ -95,7 +107,9 @@ fn 書き出しは形式を省くと先頭の形式で呼び_中身を返すだ�
             files.clone(),
             ws.clone(),
             code.clone(),
+            Others::none(),
             "probe",
+            None,
             None,
         )
         .unwrap();
@@ -117,8 +131,10 @@ fn 書き出しは形式を省くと先頭の形式で呼び_中身を返すだ�
             files.clone(),
             ws.clone(),
             code.clone(),
+            Others::none(),
             "probe",
             Some("count"),
+            None,
         )
         .unwrap();
     assert_eq!(
@@ -130,8 +146,71 @@ fn 書き出しは形式を省くと先頭の形式で呼び_中身を返すだ�
     );
 
     let err = host
-        .export(&root, files, ws, code, "probe", Some("pdf"))
+        .export(
+            &root,
+            files,
+            ws,
+            code,
+            Others::none(),
+            "probe",
+            Some("pdf"),
+            None,
+        )
         .unwrap_err();
     assert!(err.to_string().contains("`list`、`count`"), "{err}");
     assert_eq!(tracked_files(&root).unwrap(), before);
+}
+
+#[test]
+fn ほかの_worktree_を名前で開き_正本の要件と参照とファイルを読める() {
+    let root = common::temp_repo("probe");
+    let other = common::temp_repo("plans");
+    let host = probe(&root);
+    let (files, ws, code) = args(&root);
+    let other_ws = Arc::new(Workspace::load(&other).unwrap());
+    let others = Others::new(move |name| {
+        (name == "main").then(|| Opened {
+            root: other.clone(),
+            ws: other_ws.clone(),
+        })
+    });
+    let open = |name: &str| {
+        host.run_command(
+            &root,
+            files.clone(),
+            ws.clone(),
+            code.clone(),
+            others.clone(),
+            "probe",
+            "open",
+            &format!("\"{name}\""),
+        )
+        .unwrap()
+        .unwrap()
+    };
+    let out = open("main");
+    assert!(out.starts_with("ids="), "{out}");
+    assert!(out.contains("files=1 title== 見本"), "{out}");
+    // 開いた worktree でも、外を指すパスは読めない。
+    assert!(out.contains("outside=Some(FileError"), "{out}");
+    assert_eq!(open("nothing"), "nothing はない");
+
+    // 書き出しには比べる相手の名前を渡す。
+    let out = host
+        .export(
+            &root,
+            files.clone(),
+            ws.clone(),
+            code.clone(),
+            Others::none(),
+            "probe",
+            Some("count"),
+            Some("main"),
+        )
+        .unwrap();
+    assert!(
+        String::from_utf8(out[0].1.clone())
+            .unwrap()
+            .ends_with(" against main")
+    );
 }

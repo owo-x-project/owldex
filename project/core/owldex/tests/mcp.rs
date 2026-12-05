@@ -185,7 +185,15 @@ fn 有効なプラグインの指示文とコマンドとリソースは_つな�
     let (mut other, init) = Mcp::start(&main);
     assert_eq!(
         tool_names(&mut other),
-        ["check", "search", "refs", "export", "mv", "probe_echo"]
+        [
+            "check",
+            "search",
+            "refs",
+            "export",
+            "mv",
+            "probe_echo",
+            "probe_open"
+        ]
     );
     assert_eq!(
         init["instructions"].as_str().unwrap(),

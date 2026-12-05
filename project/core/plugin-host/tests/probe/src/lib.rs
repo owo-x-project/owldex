@@ -40,12 +40,21 @@ impl manifest::Guest for Probe {
                     description: "文書の数".to_string(),
                 },
             ],
-            commands: vec![manifest::Command {
-                name: "echo".to_string(),
-                description: "引数の JSON と文書の数を返す".to_string(),
-                input_schema: r#"{"type":"object","properties":{"say":{"type":"string"}}}"#
-                    .to_string(),
-            }],
+            commands: vec![
+                manifest::Command {
+                    name: "echo".to_string(),
+                    description: "引数の JSON と文書の数を返す".to_string(),
+                    input_schema: r#"{"type":"object","properties":{"say":{"type":"string"}}}"#
+                        .to_string(),
+                },
+                manifest::Command {
+                    name: "open".to_string(),
+                    description:
+                        "名前で開いた worktree の要件の ID、正本のファイルの数、題、参照の数を返す"
+                            .to_string(),
+                    input_schema: r#"{"type":"string"}"#.to_string(),
+                },
+            ],
             ui: manifest::Ui {
                 beside_document: true,
                 pages: vec![manifest::Page {
@@ -263,12 +272,15 @@ mod export {
 }
 
 impl exporter::Guest for Probe {
-    fn build(format: String) -> Result<Vec<exporter::OutputFile>, String> {
+    fn build(format: String, against: Option<String>) -> Result<Vec<exporter::OutputFile>, String> {
         let paths: Vec<String> = host::documents().iter().map(|d| d.path()).collect();
-        let data = match format.as_str() {
+        let mut data = match format.as_str() {
             "list" => paths.join("\n"),
             _ => paths.len().to_string(),
         };
+        if let Some(name) = against {
+            data.push_str(&format!(" against {name}"));
+        }
         Ok(vec![exporter::OutputFile {
             path: format!("{format}.txt"),
             data: data.into_bytes(),
@@ -280,6 +292,24 @@ impl command::Guest for Probe {
     fn run(name: String, input: String) -> Result<String, String> {
         if input.contains("fail") {
             return Err(format!("{name} failed"));
+        }
+        if name == "open" {
+            // input は worktree の名前の JSON の文字列。
+            let wt_name = input.trim_matches('"');
+            let Some(wt) = host::open_worktree(wt_name) else {
+                return Ok(format!("{wt_name} はない"));
+            };
+            let ids: Vec<String> = wt.requirements().into_iter().map(|r| r.id).collect();
+            let files = wt.list_files("docs/specs").unwrap_or_default();
+            let index = wt.read_text("docs/specs/index.adoc").unwrap_or_default();
+            let xrefs = wt.references().len();
+            return Ok(format!(
+                "ids={} files={} title={} refs={xrefs} outside={:?}",
+                ids.join(","),
+                files.len(),
+                index.lines().next().unwrap_or(""),
+                wt.read_text("../x").err()
+            ));
         }
         if input.contains("table") {
             return Ok(host::table_markdown(&sample_table()));
@@ -319,7 +349,10 @@ impl render::Guest for Probe {
                     data: format!("{{\"beside\":\"{path}\"}}"),
                 })
             }
-            render::Target::Page(name) => render::Fragment::Markup(format!("<p>page {name}</p>")),
+            render::Target::Page(call) => render::Fragment::Markup(match call.against {
+                Some(a) => format!("<p>page {} against {a}</p>", call.name),
+                None => format!("<p>page {}</p>", call.name),
+            }),
             render::Target::AttachedFileView(path) => render::Fragment::Diagram(format!(
                 "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"400\" height=\"200\" data-probe=\"file {path}\"><rect width=\"400\" height=\"200\" fill=\"none\" stroke=\"currentColor\"/></svg>"
             )),

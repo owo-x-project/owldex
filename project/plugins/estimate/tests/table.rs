@@ -1,0 +1,242 @@
+//! 見積もりを、標準の部品の表と CSV にする。
+
+use std::collections::BTreeMap;
+
+use owldex_plugin_estimate::{
+    calc::{self, Requirement, Side},
+    rates,
+    table::{self, Cell},
+};
+
+const RATES: &str = r#"
+unit = "人日"
+
+[factors]
+requirement-only = 1.5
+designed = 1.2
+
+[kinds.screen]
+label = "画面"
+design = 0.5
+impl = 2.0
+unit-test = 1.0
+modify = 0.5
+"#;
+
+fn req(id: &str, path: &str, body: &str) -> Requirement {
+    Requirement {
+        id: id.to_string(),
+        heading: format!("{id} の見出し"),
+        body: body.to_string(),
+        path: path.to_string(),
+    }
+}
+
+fn side(reqs: Vec<Requirement>, designed: &[&str], counts: &[(&str, u64)]) -> Side {
+    Side {
+        requirements: reqs,
+        designed: designed.iter().map(|s| s.to_string()).collect(),
+        breakdowns: counts
+            .iter()
+            .map(|(id, n)| (id.to_string(), BTreeMap::from([("screen".to_string(), *n)])))
+            .collect(),
+    }
+}
+
+fn text(s: &str) -> Cell {
+    Cell::Text(s.to_string())
+}
+
+fn n(x: f64) -> Cell {
+    Cell::Number(x)
+}
+
+// owldex-test: plugins.estimate.table
+#[test]
+fn 一行を一要件とし最上位のノードごとにまとめて小計を出し_行を開くと種類ごとの工数が見える() {
+    let r = rates::parse(RATES).unwrap();
+    let s = side(
+        vec![
+            req("commerce.pay", "docs/specs/commerce/requirements.adoc", ""),
+            req("commerce.list", "docs/specs/commerce/requirements.adoc", ""),
+            req("top", "docs/specs/requirements.adoc", ""),
+        ],
+        &["commerce.pay"],
+        &[("commerce.pay", 2), ("top", 1)],
+    );
+    let t = table::table(&calc::estimate(&s, &r));
+    let headings: Vec<&str> = t.columns.iter().map(|c| c.heading.as_str()).collect();
+    assert_eq!(
+        headings,
+        [
+            "要件",
+            "ID",
+            "段階",
+            "係数",
+            "設計",
+            "実装",
+            "単体テスト",
+            "合計（人日）"
+        ]
+    );
+    assert!(t.columns[3].numeric && t.columns[4].numeric && !t.columns[2].numeric);
+    assert_eq!(t.columns[4].decimals, 1);
+
+    assert_eq!(t.groups.len(), 2);
+    assert_eq!(t.groups[0].name, "commerce");
+    assert_eq!(t.groups[1].name, "index");
+    let pay = &t.groups[0].rows[0];
+    // 2 × (0.5, 2.0, 1.0) × 1.2 = (1.2, 4.8, 2.4)、合計 8.4
+    assert_eq!(
+        pay.cells,
+        [
+            text("commerce.pay の見出し"),
+            text("commerce.pay"),
+            text("設計あり"),
+            n(1.2),
+            n(1.2),
+            n(4.8),
+            n(2.4),
+            n(8.4),
+        ]
+    );
+    let detail = pay.detail.as_ref().unwrap();
+    assert_eq!(
+        detail
+            .columns
+            .iter()
+            .map(|c| c.heading.as_str())
+            .collect::<Vec<_>>(),
+        ["作業の種類", "個数", "設計", "実装", "単体テスト", "合計"]
+    );
+    assert_eq!(
+        detail.rows,
+        [vec![text("画面"), n(2.0), n(1.2), n(4.8), n(2.4), n(8.4)]]
+    );
+    // 内訳のない要件は、開けない工数 0 の行。
+    let list = &t.groups[0].rows[1];
+    assert_eq!(list.detail, None);
+    assert_eq!(list.cells[2], text("要件だけ"));
+    assert_eq!(list.cells[7], n(0.0));
+    assert_eq!(
+        t.groups[0].subtotal.as_ref().unwrap(),
+        &[
+            text("小計"),
+            text(""),
+            text(""),
+            text(""),
+            n(1.2),
+            n(4.8),
+            n(2.4),
+            n(8.4)
+        ]
+    );
+    // 1 × (0.5, 2.0, 1.0) × 1.5 = (0.75, 3.0, 1.5) を切り上げて示す。合計は丸めずに足してから切り上げる。
+    assert_eq!(t.totals.len(), 1);
+    assert_eq!(
+        t.totals[0],
+        [
+            text("合計"),
+            text(""),
+            text(""),
+            text(""),
+            n(2.0),
+            n(7.8),
+            n(3.9),
+            n(13.7)
+        ]
+    );
+}
+
+// owldex-test: plugins.estimate.table
+#[test]
+fn 差分の見積もりでは区分を示し_新規分と改修分を分けて合計する() {
+    let r = rates::parse(RATES).unwrap();
+    let path = "docs/specs/shop/requirements.adoc";
+    let base = side(
+        vec![req("shop.a", path, "前"), req("shop.gone", path, "")],
+        &[],
+        &[("shop.a", 1), ("shop.gone", 1)],
+    );
+    let current = side(
+        vec![req("shop.a", path, "後"), req("shop.b", path, "")],
+        &[],
+        &[("shop.a", 2), ("shop.b", 1)],
+    );
+    let t = table::table(&calc::diff(&current, &r, &base, None, "main"));
+    assert_eq!(t.columns[2].heading, "区分");
+    let kinds: Vec<&Cell> = t.groups[0].rows.iter().map(|r| &r.cells[2]).collect();
+    assert_eq!(kinds, [&text("改修"), &text("新規"), &text("削除")]);
+    let detail = t.groups[0].rows[0].detail.as_ref().unwrap();
+    assert_eq!(detail.columns[1].heading, "区分");
+    assert_eq!(detail.rows[0][..3], [text("画面"), text("改修"), n(1.0)]);
+    assert_eq!(detail.rows[1][..3], [text("画面"), text("新規"), n(1.0)]);
+    let labels: Vec<&Cell> = t.totals.iter().map(|r| &r[0]).collect();
+    assert_eq!(
+        labels,
+        [
+            &text("新規分"),
+            &text("改修分（削除を含む）"),
+            &text("合計")
+        ]
+    );
+    // 新規: 2 つの画面 × 3.5 × 1.5 = 10.5。改修: 2 つの画面 × 3.5 × 0.5 × 1.5 = 5.25
+    assert_eq!(t.totals[0].last(), Some(&n(10.5)));
+    assert_eq!(t.totals[1].last(), Some(&n(5.3)));
+    assert_eq!(t.totals[2].last(), Some(&n(15.8)));
+}
+
+// owldex-test: plugins.estimate.export
+#[test]
+fn csv_は一行を要件の中の一つの作業の種類とし_差分では区分の列を足す() {
+    let r = rates::parse(RATES).unwrap();
+    let s = side(
+        vec![
+            req(
+                "commerce.checkout.card-payment",
+                "docs/specs/commerce/requirements.adoc",
+                "",
+            ),
+            req("commerce.memo", "docs/specs/commerce/requirements.adoc", ""),
+        ],
+        &["commerce.checkout.card-payment"],
+        &[("commerce.checkout.card-payment", 2)],
+    );
+    let mut e = calc::estimate(&s, &r);
+    e.rows[0].heading = "カードで支払える, \"すぐに\"".to_string();
+    let csv = table::csv(&e);
+    assert!(csv.starts_with('\u{feff}'));
+    let lines: Vec<&str> = csv.trim_start_matches('\u{feff}').split("\r\n").collect();
+    assert_eq!(
+        lines,
+        [
+            "大項目,中項目,小項目,要件ID,個数,段階,係数,設計,実装,単体テスト,合計",
+            "commerce,\"カードで支払える, \"\"すぐに\"\"\",画面,commerce.checkout.card-payment,2,設計あり,1.2,1.2,4.8,2.4,8.4",
+            "commerce,commerce.memo の見出し,,commerce.memo,0,要件だけ,1.5,0.0,0.0,0.0,0.0",
+            "",
+        ]
+    );
+
+    let path = "docs/specs/commerce/requirements.adoc";
+    let base = side(
+        vec![req("commerce.old", path, "")],
+        &[],
+        &[("commerce.old", 1)],
+    );
+    let csv = table::csv(&calc::diff(
+        &side(vec![], &[], &[]),
+        &r,
+        &base,
+        None,
+        "main",
+    ));
+    let lines: Vec<&str> = csv.trim_start_matches('\u{feff}').split("\r\n").collect();
+    assert_eq!(
+        lines[0],
+        "大項目,中項目,小項目,要件ID,区分,個数,段階,係数,設計,実装,単体テスト,合計"
+    );
+    assert_eq!(
+        lines[1],
+        "commerce,commerce.old の見出し,画面,commerce.old,削除,1,要件だけ,1.5,0.4,1.5,0.8,2.7"
+    );
+}

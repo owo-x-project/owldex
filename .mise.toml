@@ -11,6 +11,7 @@ description = "公式プラグインを wasm にビルドする"
 run = [
     "cd project/plugins/plan && cargo build --release --target wasm32-wasip2",
     "cd project/plugins/decisions && cargo build --release --target wasm32-wasip2",
+    "cd project/plugins/estimate && cargo build --release --target wasm32-wasip2",
 ]
 
 [tasks.test]
@@ -20,6 +21,7 @@ run = [
     "cd project/core && cargo test --release -p owldex --test output",
     "cd project/plugins/plan && cargo test",
     "cd project/plugins/decisions && cargo test",
+    "cd project/plugins/estimate && cargo test",
 ]
 
 [tasks.lint]
@@ -33,6 +35,9 @@ run = [
     "cd project/plugins/decisions && cargo fmt --check",
     "cd project/plugins/decisions && cargo clippy --all-targets -- -D warnings",
     "cd project/plugins/decisions && cargo clippy --target wasm32-wasip2 -- -D warnings",
+    "cd project/plugins/estimate && cargo fmt --check",
+    "cd project/plugins/estimate && cargo clippy --all-targets -- -D warnings",
+    "cd project/plugins/estimate && cargo clippy --target wasm32-wasip2 -- -D warnings",
     "cd project/core/plugin-host/tests/probe && cargo fmt --check",
 ]
 
@@ -42,6 +47,7 @@ run = [
     "cd project/core && cargo fmt",
     "cd project/plugins/plan && cargo fmt",
     "cd project/plugins/decisions && cargo fmt",
+    "cd project/plugins/estimate && cargo fmt",
     "cd project/core/plugin-host/tests/probe && cargo fmt",
 ]
 

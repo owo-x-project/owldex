@@ -29,7 +29,7 @@ use owldex_model::{
     paths::normalize,
     tree::{self, Block, BlockKind},
 };
-use owldex_plugin_host::{Fragment, PlacedCall, PluginHost, RenderTarget};
+use owldex_plugin_host::{Fragment, Others, PlacedCall, PluginHost, RenderTarget};
 use owldex_search::{Query, UnitKind, search_worktrees};
 
 use crate::{
@@ -158,6 +158,8 @@ struct Snap {
     code: Arc<CodeRefs>,
     files: BTreeSet<String>,
     host: Option<Arc<PluginHost>>,
+    /// プラグインがほかの worktree を開く口。
+    others: Others,
     /// すべての worktree の名前と直下。
     worktrees: Vec<(String, PathBuf)>,
 }
@@ -173,6 +175,7 @@ impl Snap {
             code: wt.code.clone(),
             files: wt.files.clone(),
             host: state.host.clone(),
+            others: state.others(),
             worktrees: state
                 .worktrees
                 .values()
@@ -570,6 +573,7 @@ impl Ctx<'_> {
             self.snap.files.clone(),
             self.snap.ws.clone(),
             self.snap.code.clone(),
+            self.snap.others.clone(),
             plugin,
             target,
         );
@@ -737,8 +741,21 @@ impl Ctx<'_> {
         let Some(p) = m.ui.pages.iter().find(|p| p.name == name) else {
             return not_found();
         };
+        // ページでは、比べる相手を worktree だけから選ぶ。
+        let target = self.target(None).ok().flatten();
+        let against = match &target {
+            Some(Target::Worktree(n, _)) => Some(label_of(n).to_string()),
+            _ => None,
+        };
         let body = self
-            .render_plugin(&host, plugin, &RenderTarget::Page(name.to_string()))
+            .render_plugin(
+                &host,
+                plugin,
+                &RenderTarget::Page {
+                    name: name.to_string(),
+                    against,
+                },
+            )
             .unwrap_or_else(|| html! {});
         let main = html! {
             article .doc .plugin-page {
@@ -747,8 +764,17 @@ impl Ctx<'_> {
             }
         };
         let links = self.page_links();
-        let f = self.base_frame(p.title.clone(), "", None, vec![], links, main, None);
-        html_response(page::page(&f))
+        self.frame_with_diff(
+            p.title.clone(),
+            "",
+            None,
+            vec![],
+            links,
+            main,
+            None,
+            None,
+            target.as_ref(),
+        )
     }
 
     /// `…/files/<パス>`。付随ファイルの表示を登録したプラグインがあればそれを、なければ中身を出す。

@@ -3,7 +3,7 @@
 //! localhost の HTTP を 1 つ待ち受け、UI のページ、SSE、MCP サーバーとフックからの頼みを受ける。
 //! SSE の接続（MCP サーバーと UI）がすべてなくなって `IDLE` たったら止まる。
 
-mod tools;
+pub(crate) mod tools;
 mod watch;
 mod worktree;
 
@@ -27,7 +27,7 @@ use axum::{
     routing::{get, post},
 };
 use owldex_check::Registry;
-use owldex_plugin_host::PluginHost;
+use owldex_plugin_host::{Opened, Others, PluginHost};
 use serde::Deserialize;
 use tokio::sync::{broadcast, watch as tokio_watch};
 use tokio_stream::{Stream, StreamExt, wrappers::BroadcastStream};
@@ -65,6 +65,28 @@ impl State {
     pub fn worktree_at(&mut self, root: &Path) -> Option<&mut Worktree> {
         let root = repo::canonical(root);
         self.worktrees.values_mut().find(|w| w.root == root)
+    }
+
+    /// プラグインがほかの worktree を名前で開く口。今持っている文書モデルを渡す。
+    pub fn others(&self) -> Others {
+        let map: BTreeMap<String, (PathBuf, Arc<owldex_model::Workspace>)> = self
+            .worktrees
+            .values()
+            .map(|w| {
+                let name = if w.name.is_empty() {
+                    tools::MAIN_NAME.to_string()
+                } else {
+                    w.name.clone()
+                };
+                (name, (w.root.clone(), w.ws.clone()))
+            })
+            .collect();
+        Others::new(move |name| {
+            map.get(name).map(|(root, ws)| Opened {
+                root: root.clone(),
+                ws: ws.clone(),
+            })
+        })
     }
 
     /// プラグインを読み直し、すべての worktree を検査し直す。

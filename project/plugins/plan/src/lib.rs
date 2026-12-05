@@ -174,7 +174,7 @@ impl command::Guest for Plan {
 impl render::Guest for Plan {
     fn render(target: render::Target) -> Result<Option<render::Fragment>, String> {
         match target {
-            render::Target::Page(name) if name == "overview" => {
+            render::Target::Page(call) if call.name == "overview" => {
                 Ok(Some(render::Fragment::Table(overview_table()?)))
             }
             _ => Ok(None),

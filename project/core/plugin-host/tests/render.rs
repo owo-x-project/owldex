@@ -9,7 +9,7 @@ use owldex_model::{
     code_refs::{CodeRefs, tracked_files},
 };
 use owldex_plugin_host::{
-    Fragment, PlacedCall, PluginHost, RenderTarget,
+    Fragment, Others, PlacedCall, PluginHost, RenderTarget,
     table::{Cell, Table},
 };
 
@@ -35,7 +35,7 @@ fn call(target: RenderTarget) -> Option<Fragment> {
     let root = common::temp_repo("probe");
     let host = probe(&root);
     let (files, ws, code) = args(&root);
-    host.render(&root, files, ws, code, "probe", &target)
+    host.render(&root, files, ws, code, Others::none(), "probe", &target)
         .unwrap()
 }
 
@@ -88,8 +88,20 @@ fn 置く位置を渡して表示を呼び_静的な断片と標準の部品と�
         None
     );
     assert_eq!(
-        call(RenderTarget::Page("overview".to_string())),
+        call(RenderTarget::Page {
+            name: "overview".to_string(),
+            against: None,
+        }),
         Some(Fragment::Markup("<p>page overview</p>".to_string()))
+    );
+    assert_eq!(
+        call(RenderTarget::Page {
+            name: "overview".to_string(),
+            against: Some("main".to_string()),
+        }),
+        Some(Fragment::Markup(
+            "<p>page overview against main</p>".to_string()
+        ))
     );
     assert_eq!(
         call(RenderTarget::AttachedFileView(
@@ -105,7 +117,7 @@ fn sample(root: &Path, host: &PluginHost) -> Table {
     let (files, ws, code) = args(root);
     let target = RenderTarget::BlockMacro(placed("api-index", ""));
     match host
-        .render(root, files, ws, code, "probe", &target)
+        .render(root, files, ws, code, Others::none(), "probe", &target)
         .unwrap()
     {
         Some(Fragment::Table(t)) => t,
@@ -158,6 +170,7 @@ fn host_の関数で表を_markdown_にし_まとまりの名前と小計と合�
             files,
             ws,
             code,
+            Others::none(),
             "probe",
             "echo",
             r#"{"say":"table"}"#,

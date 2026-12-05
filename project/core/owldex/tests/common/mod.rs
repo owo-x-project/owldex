@@ -92,6 +92,76 @@ pub fn decisions_wasm() -> PathBuf {
     build_plugin(&dir, &dir.join("target"), "owldex_plugin_decisions.wasm")
 }
 
+/// 公式プラグイン `estimate` の wasm。
+pub fn estimate_wasm() -> PathBuf {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/estimate");
+    build_plugin(&dir, &dir.join("target"), "owldex_plugin_estimate.wasm")
+}
+
+/// 見積もりの工数の表。
+pub const ESTIMATE_RATES: &str = r#"unit = "人日"
+
+[factors]
+requirement-only = 1.5
+designed = 1.2
+
+[kinds.screen]
+label = "画面"
+design = 0.5
+impl = 2.0
+unit-test = 1.0
+modify = 0.5
+"#;
+
+/// UI の fixture に `estimate` を宣言し、`a.one`（設計あり、画面 2）と `a.two`（要件だけ、画面 1）の内訳を書いてコミットする。
+/// さらに worktree を作り、`a.one` の本文を変えて画面を 3 にし、`a.two` を消し、`a.three`（画面 1）を足す。
+/// メインの worktree と、worktree の直下と名前を返す。
+pub fn estimate_repo(name: &str) -> (PathBuf, PathBuf, String) {
+    let main = git_repo("ui", name);
+    std::fs::copy(probe_wasm(), main.join("probe.wasm")).unwrap();
+    std::fs::copy(decisions_wasm(), main.join("decisions.wasm")).unwrap();
+    std::fs::copy(estimate_wasm(), main.join("estimate.wasm")).unwrap();
+    let toml = main.join("docs/owldex.toml");
+    let mut decl = std::fs::read_to_string(&toml).unwrap();
+    decl.push_str("\n[plugins.estimate]\npath = \"estimate.wasm\"\n");
+    std::fs::write(&toml, decl).unwrap();
+    std::fs::create_dir_all(main.join("docs/estimates/breakdowns")).unwrap();
+    std::fs::write(main.join("docs/estimates/rates.toml"), ESTIMATE_RATES).unwrap();
+    std::fs::write(
+        main.join("docs/estimates/breakdowns/a.toml"),
+        "[\"a.one\"]\nnote = \"画面 2 つ\"\nscreen = 2\n\n[\"a.two\"]\nnote = \"画面 1 つ\"\nscreen = 1\n",
+    )
+    .unwrap();
+    git(&main, &["add", "-A"]);
+    git(&main, &["commit", "-q", "-m", "estimate"]);
+
+    let wt = main.with_file_name(format!(
+        "{}-wt",
+        main.file_name().unwrap().to_string_lossy()
+    ));
+    let _ = std::fs::remove_dir_all(&wt);
+    git(
+        &main,
+        &["worktree", "add", "-q", "-b", "side", wt.to_str().unwrap()],
+    );
+    let doc = wt.join("docs/specs/a/index.adoc");
+    let text = std::fs::read_to_string(&doc).unwrap();
+    std::fs::write(
+        &doc,
+        text.replace("最初の文。", "最初の新しい文。")
+            .replace("[[a.two]]二つめ::\n二つめの文。\n", "")
+            .replace("== 表示", "[[a.three]]三つめ::\n足した文。\n\n== 表示"),
+    )
+    .unwrap();
+    std::fs::write(
+        wt.join("docs/estimates/breakdowns/a.toml"),
+        "[\"a.one\"]\nnote = \"画面 3 つ\"\nscreen = 3\n\n[\"a.three\"]\nnote = \"画面 1 つ\"\nscreen = 1\n",
+    )
+    .unwrap();
+    let wt_name = wt.file_name().unwrap().to_string_lossy().into_owned();
+    (main, wt, wt_name)
+}
+
 /// host が渡すものを書き出す、テスト用のプラグインの wasm。
 pub fn probe_wasm() -> PathBuf {
     let core = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");

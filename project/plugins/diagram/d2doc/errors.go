@@ -39,7 +39,8 @@ func (e *Error) Error() string {
 // owldex-impl: plugins.diagram.errors
 // compileError は D2 の誤りを Problem に直す。D2 の桁は 0 から数えたバイトの数なので、
 // その行の文字の数に数え直し、D2 が文の頭に付けた位置も外す。
-func compileError(files Files, inputPath, src string, err error) error {
+// offset は、D2 のファイルの頭に足した行の数。
+func compileError(files Files, inputPath, src string, offset int, err error) error {
 	var pe *d2parser.ParseError
 	if !errors.As(err, &pe) || len(pe.Errors) == 0 {
 		var one d2ast.Error
@@ -49,11 +50,11 @@ func compileError(files Files, inputPath, src string, err error) error {
 			return &Error{Problems: []Problem{{Path: inputPath, Line: 1, Column: 1, Message: err.Error()}}}
 		}
 	}
-	return &Error{Problems: problems(files, inputPath, src, pe.Errors)}
+	return &Error{Problems: problems(files, inputPath, src, offset, pe.Errors)}
 }
 
-// problems は D2 の誤りや警告を Problem に直す。
-func problems(files Files, inputPath, src string, errs []d2ast.Error) []Problem {
+// problems は D2 の誤りや警告を Problem に直す。offset は、D2 のファイルの頭に足した行の数。
+func problems(files Files, inputPath, src string, offset int, errs []d2ast.Error) []Problem {
 	texts := map[string]string{inputPath: src}
 	text := func(p string) string {
 		if t, ok := texts[p]; ok {
@@ -74,6 +75,9 @@ func problems(files Files, inputPath, src string, errs []d2ast.Error) []Problem 
 			p = inputPath
 		}
 		start := e.Range.Start
+		if p == inputPath {
+			start.Line = max(start.Line-offset, 0)
+		}
 		msg := strings.TrimPrefix(e.Message, e.Range.String()+": ")
 		out = append(out, Problem{
 			Path:    p,

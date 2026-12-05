@@ -603,14 +603,16 @@ fn 標準の部品の図は_svg_を拡大と移動のための層に入れて埋
     let main = repo("diagram");
     let ui = Ui::start(&main);
     let page = ui.page("/files/a/refund.flow.d2");
+    // viewBox のない SVG には、幅に収めて縮められるよう、width と height から viewBox を足す。
     assert!(
-        page.contains("<div class=\"std-diagram\" title=\"Ctrl か ⌘ を押しながらホイールで拡大、ドラッグで移動、ダブルクリックで元に戻す\"><div class=\"std-diagram-view\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"400\""),
+        page.contains("<div class=\"std-diagram\" title=\"Ctrl か ⌘ を押しながらホイールで拡大、ドラッグで移動、ダブルクリックで元に戻す。タッチでは 2 本の指で移動し、つまんで拡大する\"><div class=\"std-diagram-view\"><svg viewBox=\"0 0 400 200\" xmlns=\"http://www.w3.org/2000/svg\" width=\"400\""),
         "{page}"
     );
     // 拡大と移動ができると分かるよう、移動の印と、縮小、倍率、拡大、元に戻すのボタンを置く。
     let tools = between(&page, "<div class=\"std-diagram-tools\">", "</div>");
     for part in [
         "ドラッグで移動",
+        "2 本の指で移動",
         "data-zoom=\"out\"",
         ">100%<",
         "data-zoom=\"in\"",
@@ -626,6 +628,9 @@ fn 標準の部品の図は_svg_を拡大と移動のための層に入れて埋
     let js = ui.page("/assets/app.js");
     // 何も押さないホイールはページのスクロールに任せる。
     assert!(js.contains("if (!(e.ctrlKey || e.metaKey)) return;"));
+    // タッチは 1 本の指をページのスクロールに任せ、2 本の指で図を動かす。
+    assert!(css.contains("touch-action: pan-x pan-y;"));
+    assert!(js.contains("if (touch && pointers.size < 2) return;"));
     assert!(js.contains("document.querySelectorAll('.std-diagram').forEach(applyDiagram);"));
 }
 
@@ -757,7 +762,7 @@ fn 図のプラグインは_image_の位置に図を描き_描けない図には
     let mut ui = Ui::start(&main);
     let page = ui.page("/specs/architecture.adoc");
     assert!(
-        page.contains("<div class=\"std-diagram\" title=\"Ctrl か ⌘ を押しながらホイールで拡大、ドラッグで移動、ダブルクリックで元に戻す\"><div class=\"std-diagram-view\"><?xml"),
+        page.contains("<div class=\"std-diagram\" title=\"Ctrl か ⌘ を押しながらホイールで拡大、ドラッグで移動、ダブルクリックで元に戻す。タッチでは 2 本の指で移動し、つまんで拡大する\"><div class=\"std-diagram-view\"><?xml"),
         "{page}"
     );
     assert!(page.contains("開発者"), "{page}");

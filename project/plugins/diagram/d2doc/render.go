@@ -20,6 +20,7 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2renderers/d2svg"
+	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 
@@ -58,20 +59,26 @@ func Compile(ctx context.Context, files Files, inputPath string) ([]byte, []Prob
 	if err != nil {
 		return nil, nil, &Error{Problems: []Problem{{Path: inputPath, Line: 1, Column: 1, Message: err.Error()}}}
 	}
+	// 警告は本番の処理でだけ集めるので、D2 のファイルの設定を先に調べる。
+	config := readConfig(ctx, inputPath, src, worktreeFS{files})
 	// owldex-impl: plugins.diagram.layout
-	// 警告は本番の処理でだけ集めるので、先に調べる。
 	layout := DefaultLayout
-	if setsLayout(ctx, inputPath, src, worktreeFS{files}) {
+	if config != nil && config.LayoutEngine != nil {
 		layout = ""
 	}
+	// owldex-impl: plugins.diagram.look
+	look := config == nil || config.ThemeID == nil && config.ThemeOverrides == nil
 	warnings := &collected{files: files, inputPath: inputPath, src: string(src)}
+	if look {
+		warnings.offset = lookLines
+	}
 	ctx = d2compiler.WithWarningHandler(ctx, warnings.add)
-	svg, err := compile(ctx, files, inputPath, src, layout)
+	svg, err := compile(ctx, files, inputPath, src, layout, look)
 	return svg, warnings.problems, err
 }
 
-// layout が空でなければ、その配置の処理を使う。
-func compile(ctx context.Context, files Files, inputPath string, src []byte, layout string) ([]byte, error) {
+// layout が空でなければ、その配置の処理を使う。look なら owldex の既定の見た目で描く。
+func compile(ctx context.Context, files Files, inputPath string, src []byte, layout string, look bool) ([]byte, error) {
 	ruler, err := textmeasure.NewRuler()
 	if err != nil {
 		return nil, err
@@ -91,9 +98,25 @@ func compile(ctx context.Context, files Files, inputPath string, src []byte, lay
 		compileOpts.Layout = &layout
 	}
 	renderOpts := &d2svg.RenderOpts{}
-	diagram, _, err := d2lib.Compile(ctx, string(src), compileOpts, renderOpts)
+	input, offset := string(src), 0
+	if look {
+		input, offset = lookD2+input, lookLines
+		renderOpts.ThemeOverrides = lookLight
+	}
+	diagram, _, err := d2lib.Compile(ctx, input, compileOpts, renderOpts)
 	if err != nil {
-		return nil, compileError(files, inputPath, string(src), err)
+		return nil, compileError(files, inputPath, string(src), offset, err)
+	}
+	if look {
+		// 図の中身から作る名前（CSS のクラス）を、既定の見た目に合わせる。
+		diagram.Config.ThemeOverrides = lookLight
+		if renderOpts.DarkThemeID == nil && renderOpts.DarkThemeOverrides == nil {
+			id := DarkThemeID
+			renderOpts.DarkThemeID = &id
+			renderOpts.DarkThemeOverrides = lookDark
+			diagram.Config.DarkThemeID = &id
+			diagram.Config.DarkThemeOverrides = lookDark
+		}
 	}
 	// owldex-impl: plugins.diagram.dark
 	if renderOpts.DarkThemeID == nil {
@@ -111,11 +134,14 @@ func compile(ctx context.Context, files Files, inputPath string, src []byte, lay
 	return images.embed(ctx, svg, string(src))
 }
 
-// setsLayout は、D2 のファイルが layout-engine を書いているかを返す。
-// 読めないファイルは書いていないとみなし、誤りは続く本番の処理で返す。
-func setsLayout(ctx context.Context, inputPath string, src []byte, fsys fs.FS) bool {
+// readConfig は、D2 のファイルが vars の d2-config に書いた設定を返す。
+// 読めないファイルは何も書いていないとみなし、誤りは続く本番の処理で返す。
+func readConfig(ctx context.Context, inputPath string, src []byte, fsys fs.FS) *d2target.Config {
 	_, config, err := d2compiler.Compile(inputPath, bytes.NewReader(src), &d2compiler.CompileOptions{Context: ctx, FS: fsys})
-	return err == nil && config != nil && config.LayoutEngine != nil
+	if err != nil {
+		return nil
+	}
+	return config
 }
 
 func layoutResolver(engine string) (d2graph.LayoutGraph, error) {
@@ -177,9 +203,11 @@ type collected struct {
 	files     Files
 	inputPath string
 	src       string
-	problems  []Problem
+	// D2 のファイルの頭に足した行の数
+	offset   int
+	problems []Problem
 }
 
 func (c *collected) add(w d2ast.Error) {
-	c.problems = append(c.problems, problems(c.files, c.inputPath, c.src, []d2ast.Error{w})...)
+	c.problems = append(c.problems, problems(c.files, c.inputPath, c.src, c.offset, []d2ast.Error{w})...)
 }

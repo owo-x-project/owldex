@@ -175,20 +175,113 @@ fn cell(
     }
 }
 
+/// D2 の SVG が OS の暗い設定で切り替える色を、UI の見た目の切り替え（`html` の `data-theme`）で切り替える。
+/// 暗い色の規則を包む `@media` を、CSS の入れ子の `:root[data-theme="dark"]` に置き換える。
+fn follow_theme(svg: &str) -> String {
+    svg.replace(
+        "@media screen and (prefers-color-scheme:dark){",
+        ":root[data-theme=\"dark\"]{",
+    )
+}
+
+/// 外側の `<svg>` に、本文の幅まで縮められ、元の大きさより大きくならないよう、
+/// `viewBox` と `width` のうち欠けているほうを足す。
+/// `viewBox` がなければ `width` と `height` から作り、`width` がなければ `viewBox` の幅にする。
+fn fit_size(svg: &str) -> String {
+    let Some(start) = svg.find("<svg") else {
+        return svg.to_string();
+    };
+    let Some(len) = svg[start..].find('>') else {
+        return svg.to_string();
+    };
+    let tag = &svg[start..start + len];
+    let number = |name: &str| {
+        attribute(tag, name)
+            .map(|v| v.trim_end_matches("px"))
+            .and_then(|v| v.parse::<f64>().ok())
+    };
+    let mut add = String::new();
+    match attribute(tag, "viewBox") {
+        Some(view_box) if number("width").is_none() => {
+            if let Some(w) = view_box.split([' ', ',']).filter(|v| !v.is_empty()).nth(2) {
+                add.push_str(&format!(" width=\"{w}\""));
+            }
+        }
+        None => {
+            if let (Some(w), Some(h)) = (number("width"), number("height")) {
+                add.push_str(&format!(" viewBox=\"0 0 {w} {h}\""));
+            }
+        }
+        _ => {}
+    }
+    let at = start + "<svg".len();
+    format!("{}{}{}", &svg[..at], add, &svg[at..])
+}
+
+/// 開始タグ tag の属性 name の値。
+fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+    let mut rest = tag;
+    while let Some(i) = rest.find(name) {
+        let before = rest[..i].chars().last();
+        let after = &rest[i + name.len()..];
+        if before.is_some_and(char::is_whitespace)
+            && let Some(after) = after.trim_start().strip_prefix('=')
+        {
+            let after = after.trim_start();
+            let quote = after.chars().next()?;
+            if quote == '"' || quote == '\'' {
+                let value = &after[1..];
+                return value.find(quote).map(|end| &value[..end]);
+            }
+        }
+        rest = after;
+    }
+    None
+}
+
 // owldex-impl: ui.standard-diagram
 /// 図。プラグインの返した SVG をそのまま埋め込み、拡大と移動は `app.js` が中の層に施す。
 /// 右上に、拡大と移動ができると分かるよう、縮小、倍率、拡大、元に戻すのボタンと、移動の印を置く。
 pub fn diagram(svg: &str) -> Markup {
     html! {
-        div .std-diagram title="Ctrl か ⌘ を押しながらホイールで拡大、ドラッグで移動、ダブルクリックで元に戻す" {
-            div .std-diagram-view { (PreEscaped(svg)) }
+        div .std-diagram title="Ctrl か ⌘ を押しながらホイールで拡大、ドラッグで移動、ダブルクリックで元に戻す。タッチでは 2 本の指で移動し、つまんで拡大する" {
+            div .std-diagram-view { (PreEscaped(fit_size(&follow_theme(svg)))) }
             div .std-diagram-tools {
-                span .std-diagram-hint title="ドラッグで移動" { (PreEscaped(icons::MOVE)) "ドラッグで移動" }
+                span .std-diagram-hint { (PreEscaped(icons::MOVE)) span .mouse { "ドラッグで移動" } span .touch { "2 本の指で移動" } }
                 button .ib type="button" data-zoom="out" aria-label="縮小" title="縮小" { (PreEscaped(icons::MINUS)) }
                 span .std-diagram-scale aria-live="polite" { "100%" }
                 button .ib type="button" data-zoom="in" aria-label="拡大" title="拡大（Ctrl か ⌘ を押しながらホイールでも）" { (PreEscaped(icons::PLUS)) }
                 button .ib type="button" data-zoom="reset" aria-label="元に戻す" title="元に戻す（ダブルクリックでも）" { (PreEscaped(icons::FIT)) }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // owldex-test: ui.standard-diagram
+    #[test]
+    fn 図を元の大きさより大きくしない() {
+        assert_eq!(
+            fit_size(r#"<?xml?><svg xmlns="x" viewBox="0 0 548 300"><svg width="1"/></svg>"#),
+            r#"<?xml?><svg width="548" xmlns="x" viewBox="0 0 548 300"><svg width="1"/></svg>"#
+        );
+        assert_eq!(
+            fit_size(r#"<svg width="40px" height="20"/>"#),
+            r#"<svg viewBox="0 0 40 20" width="40px" height="20"/>"#
+        );
+        let both = r#"<svg width="10" viewBox="0 0 10 10"/>"#;
+        assert_eq!(fit_size(both), both);
+    }
+
+    #[test]
+    fn 図の暗い色を見た目の切り替えに従わせる() {
+        let svg = "<style>.a{}@media screen and (prefers-color-scheme:dark){.a{}}</style>";
+        assert_eq!(
+            follow_theme(svg),
+            r#"<style>.a{}:root[data-theme="dark"]{.a{}}</style>"#
+        );
     }
 }

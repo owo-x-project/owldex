@@ -21,6 +21,8 @@
   --field: #f5f5f5;
   --panel: #fafafa;
   --code-bg: #f7f7f7;
+  /* 図の地。図のプラグインの既定の見た目の背景と同じ色にする。 */
+  --diagram-bg: #f5f5f5;
   --line: #f0f0f0;
   --glass: rgba(255, 255, 255, 0.78);
   --glass-strong: rgba(255, 255, 255, 0.92);
@@ -59,6 +61,7 @@
   --field: #1c1c1c;
   --panel: #161616;
   --code-bg: #181818;
+  --diagram-bg: #181818;
   --line: #222222;
   --glass: rgba(24, 24, 24, 0.78);
   --glass-strong: rgba(28, 28, 28, 0.92);
@@ -670,8 +673,9 @@ pre:has(> .layer) > code { position: relative; z-index: 1; }
 .std-diagram {
   position: relative;
   margin: 0 0 1.5em; max-height: 100vh; overflow: hidden;
-  border-radius: 12px; background: var(--panel);
-  cursor: grab; touch-action: none; user-select: none;
+  border-radius: 12px; background: var(--diagram-bg);
+  cursor: grab; touch-action: pan-x pan-y; user-select: none;
+  container-type: inline-size;
 }
 /* 拡大と移動ができると分かるよう、右上に操作を置く。普段は文字を控えめにし、図に載せると濃くする。 */
 .std-diagram-tools {
@@ -686,10 +690,17 @@ pre:has(> .layer) > code { position: relative; z-index: 1; }
 .std-diagram-scale { min-width: 3.4em; font-size: 12px; color: var(--muted); text-align: center; font-variant-numeric: tabular-nums; }
 .std-diagram-hint { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px 0 6px; font-size: 12px; color: var(--soft); white-space: nowrap; }
 .std-diagram.moved .std-diagram-hint { display: none; }
+/* タッチの画面では、1 本の指をスクロールに任せるので、2 本の指で動かすと示す。 */
+.std-diagram-hint .touch { display: none; }
+@media (pointer: coarse) { .std-diagram-hint .touch { display: inline; } .std-diagram-hint .mouse { display: none; } }
+/* 図が狭いときは、操作が図からはみ出さないよう、文を隠してボタンだけにする。 */
+@container (max-width: 420px) { .std-diagram-hint { display: none; } }
 .std-diagram:not(.moved) [data-zoom="reset"] { opacity: .35; }
 .std-diagram.dragging { cursor: grabbing; }
 .std-diagram-view { transform-origin: 0 0; }
 .std-diagram-view > svg { display: block; max-width: 100%; height: auto; }
+/* 暗い表示では、黒いアイコンが背景に沈まないよう、図の中の画像を明るい縁で囲む。 */
+[data-theme="dark"] .std-diagram-view image { filter: drop-shadow(0 0 1px rgba(255, 255, 255, .9)) drop-shadow(0 0 2px rgba(255, 255, 255, .5)); }
 
 /* ---- コードの色分け（highlight.js のクラスに、自分で色を付ける） ---- */
 

@@ -12,3 +12,5 @@
 {"id": "standard-tabs", "about": "ui/requirements.adoc#ui.plugin-tiers", "rejected": "標準の部品にタブを置く", "reason": "タブを要する正本がなく、中に部品を入れ子で入れる分だけ作る量が増える"}
 {"id": "diagram-zoom-by-wheel", "about": "ui/requirements.adoc#ui.standard-diagram", "rejected": "図の上では何も押さないホイールで拡大する", "reason": "ポインターが図の上に来るたびに、ページのスクロールが止まる"}
 {"id": "headless-browser-tests", "about": "ui/requirements.adoc#ui.live-update", "rejected": "標準の部品の並べ替えや描き直しで状態を保つことを、headless ブラウザを起こすテストで確かめる", "reason": "ユーザーと相談し、ブラウザのない環境（公開の前に確かめる Windows と macOS の CI など）で動かない依存を足さないことにした"}
+{"id": "diagram-dark-invert-black-images", "about": "ui/requirements.adoc#ui.standard-diagram", "rejected": "暗い表示で、黒い単色の画像だけを調べて白く反転する", "reason": "画像の中身を調べる処理が要る。ユーザーは、すべての画像を明るい縁で囲む単純な形を選んだ"}
+{"id": "diagram-min-shrink", "about": "ui/requirements.adoc#ui.standard-diagram", "rejected": "狭い画面では図を縮める下限を決め、はみ出す分はドラッグで見る", "reason": "ユーザーは、狭い画面でも常に全体を収め、読むときは拡大する形を選んだ"}

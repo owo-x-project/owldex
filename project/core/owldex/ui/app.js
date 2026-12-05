@@ -552,7 +552,7 @@
     zoomAt(d, e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * 0.002));
   }, { passive: false });
 
-  // ドラッグで動かし、2 本の指でつまむと拡大する。
+  // マウスはドラッグで動かす。タッチは、1 本の指をページのスクロールに任せ、2 本の指で動かし、つまんで拡大する。
   const pointers = new Map();
   let gesture = null;
   document.addEventListener('pointerdown', (e) => {
@@ -560,25 +560,37 @@
     if (!d || (e.pointerType === 'mouse' && e.button !== 0)) return;
     if (e.target.closest('.std-diagram-tools')) return;
     if (gesture && gesture.d !== d) return;
-    e.preventDefault();
-    d.setPointerCapture(e.pointerId);
-    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const touch = e.pointerType === 'touch';
+    // 2 本目の指が同じ図に来るまでは、1 本目の指を覚えるだけにする。
+    if (touch && !gesture && [...pointers.values()].some((p) => p.d !== d)) pointers.clear();
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, d });
+    if (touch && pointers.size < 2) return;
+    if (!touch) e.preventDefault();
+    for (const id of pointers.keys()) if (d.hasPointerCapture && !d.hasPointerCapture(id)) d.setPointerCapture(id);
     gesture = { d };
     d.classList.add('dragging');
   });
+  // 2 本の指の間は、ページのスクロールを止めて図を動かす。
+  document.addEventListener('touchmove', (e) => {
+    if (gesture && e.touches.length >= 2) e.preventDefault();
+  }, { passive: false });
   document.addEventListener('pointermove', (e) => {
     if (!gesture || !pointers.has(e.pointerId)) return;
     const d = gesture.d;
     const prev = [...pointers.values()];
-    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, d });
     const now = [...pointers.values()];
     const s = diagramState(d);
     if (now.length >= 2) {
       const dist = (p) => Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y);
+      const mid = (p) => [(p[0].x + p[1].x) / 2, (p[0].y + p[1].y) / 2];
+      const [px, py] = mid(prev);
+      const [nx, ny] = mid(now);
+      s.x += nx - px;
+      s.y += ny - py;
       const r = d.getBoundingClientRect();
-      const mx = (now[0].x + now[1].x) / 2 - r.left;
-      const my = (now[0].y + now[1].y) / 2 - r.top;
-      if (dist(prev) > 0) zoomAt(d, mx, my, dist(now) / dist(prev));
+      if (dist(prev) > 0) zoomAt(d, nx - r.left, ny - r.top, dist(now) / dist(prev));
+      else applyDiagram(d);
       return;
     }
     const before = prev[0];

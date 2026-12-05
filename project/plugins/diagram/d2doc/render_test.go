@@ -33,16 +33,21 @@ func repo() dirFiles { return dirFiles{root: "testdata/repo"} }
 // owldex-test: plugins.diagram.layout
 // owldex-test: plugins.diagram.dark
 // owldex-test: plugins.diagram.imports
+// owldex-test: plugins.diagram.look
 //
-// testdata/want は、本家の D2 v0.10.1 の CLI で、layout-engine を書いていない図には --layout tala を、
-// dark-theme を書いていない図には --dark-theme 200 を付けて描いたもの。
+// testdata/want は、本家の D2 v0.10.1 の CLI で、layout-engine を書いていない図には --layout tala を付けて描いたもの。
+// テーマを書いていない図は、頭に look.d2 と、look.go の色を書いた次の vars を足して描いた。
+//
+//	vars: {d2-config: {theme-overrides: {<lookLight>}; dark-theme-id: 200; dark-theme-overrides: {<lookDark>}}}
+//
+// テーマを書き、dark-theme を書いていない図には --dark-theme 200 を付ける。
 func Test本家の_CLI_と同じ図を描く(t *testing.T) {
 	names := []string{
 		"order.flow",       // dagre を書いた図、日本語
 		"layers.component", // ELK
 		"net.deployment",   // TALA
 		"call.sequence",    // シーケンス図
-		"door.state",       // dark-theme-id を自分で書いた図、既定の TALA
+		"door.state",       // テーマを自分で書いた図、既定の TALA
 		"system.context",   // docs/specs の外の取り込み、SVG と PNG の画像
 	}
 	for _, name := range names {
@@ -63,6 +68,23 @@ func Test本家の_CLI_と同じ図を描く(t *testing.T) {
 				t.Fatalf("本家の CLI と違う（長さ %d と %d）", len(g), len(w))
 			}
 		})
+	}
+}
+
+// owldex-test: plugins.diagram.look
+func TestD2_のファイルに書いた指定は既定の見た目に勝つ(t *testing.T) {
+	files := memFiles{"docs/specs/a/x.flow.d2": "a: {icon: ../../shared/owl.svg; shape: person}\nb: {style.stroke-width: 3}\na -> b\n"}
+	files["docs/shared/owl.svg"] = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>`
+	got, err := Render(context.Background(), files, "docs/specs/a/x.flow.d2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(got)
+	if !strings.Contains(s, "stroke-width:3;") {
+		t.Fatal("書いた線の太さが残っていない")
+	}
+	if !strings.Contains(s, `class="shape"><path`) {
+		t.Fatal("書いた形（人）が残っていない")
 	}
 }
 

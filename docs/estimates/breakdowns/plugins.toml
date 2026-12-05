@@ -49,8 +49,12 @@ rule = 2
 note = "本家の D2 と同じ出力にする組み込み"
 large-mechanism = 1
 
+["plugins.diagram.look"]
+note = "テーマを選んでいない図に、図形と線の指定と明るい色と暗い色を当て、誤りの行をずらし直す"
+mechanism = 1
+
 ["plugins.diagram.dark"]
-note = "dark-theme-id がなければ暗いテーマを足す"
+note = "暗いテーマがなければ暗い色を足す"
 small-mechanism = 1
 
 ["plugins.diagram.export"]

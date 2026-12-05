@@ -1,4 +1,6 @@
-//! 取捨選択の記録の `about` の検査。wasm の外でも確かめられるよう、host に頼らない。
+//! 取捨選択の記録の `about` と `id` の検査。wasm の外でも確かめられるよう、host に頼らない。
+
+use std::collections::BTreeMap;
 
 /// 取捨選択の記録を置くディレクトリ。worktree の直下からのパス。
 pub const DECISIONS_DIR: &str = "docs/decisions";
@@ -7,10 +9,16 @@ pub const DECISIONS_DIR: &str = "docs/decisions";
 pub const SPECS_DIR: &str = "docs/specs";
 
 /// 検査の規則の名前と説明。manifest でもこの一覧を申告する。
-pub const RULES: [(&str, &str); 1] = [(
-    "about-target",
-    "about の指す文書が docs/specs/ にあり、# の後ろの ID がその文書にある",
-)];
+pub const RULES: [(&str, &str); 2] = [
+    (
+        "about-target",
+        "about の指す文書が docs/specs/ にあり、# の後ろの ID がその文書にある",
+    ),
+    (
+        "duplicate-id",
+        "id が docs/decisions/ のすべての記録の中で一意である",
+    ),
+];
 
 /// 正本の文書と ID を引く口。wasm では host に問い合わせ、テストでは手で作る。
 pub trait Specs {
@@ -30,12 +38,13 @@ pub struct Finding {
     pub message: String,
 }
 
-/// 行の中で `about` の値が始まる桁（文字の数で 1 から）。見つからなければ 1。
-fn about_column(line: &str) -> u32 {
-    let Some(key) = line.find("\"about\"") else {
+/// 行の中で項目 `key` の値が始まる桁（文字の数で 1 から）。見つからなければ 1。
+fn value_column(line: &str, key: &str) -> u32 {
+    let key = format!("\"{key}\"");
+    let Some(at) = line.find(&key) else {
         return 1;
     };
-    let after = key + "\"about\"".len();
+    let after = at + key.len();
     let Some(colon) = line[after..].find(':') else {
         return 1;
     };
@@ -95,6 +104,10 @@ fn check_line(line: &str, specs: &dyn Specs) -> Option<String> {
 /// `docs/decisions/` の下の `.jsonl` を検査する。`files` は worktree の直下からのパスと中身の組。
 pub fn check(files: &[(String, String)], specs: &dyn Specs) -> Vec<Finding> {
     let mut out = vec![];
+    // id ごとに、最初に書かれた場所。ファイルの名前の順に読み、後から出たものを示す。
+    let mut first: BTreeMap<String, (String, u32)> = BTreeMap::new();
+    let mut files: Vec<&(String, String)> = files.iter().collect();
+    files.sort();
     for (path, text) in files {
         if !path.ends_with(".jsonl") {
             continue;
@@ -107,10 +120,27 @@ pub fn check(files: &[(String, String)], specs: &dyn Specs) -> Vec<Finding> {
                 out.push(Finding {
                     path: path.clone(),
                     line: i as u32 + 1,
-                    column: about_column(line),
+                    column: value_column(line, "about"),
                     rule: "about-target",
                     message,
                 });
+            }
+            let id = serde_json::from_str::<serde_json::Value>(line)
+                .ok()
+                .and_then(|v| v.get("id").and_then(|id| id.as_str()).map(str::to_string));
+            if let Some(id) = id {
+                match first.get(&id) {
+                    Some((at, at_line)) => out.push(Finding {
+                        path: path.clone(),
+                        line: i as u32 + 1,
+                        column: value_column(line, "id"),
+                        rule: "duplicate-id",
+                        message: format!("id `{id}` は `{at}` の {at_line} 行目にもある"),
+                    }),
+                    None => {
+                        first.insert(id, (path.clone(), i as u32 + 1));
+                    }
+                }
             }
         }
     }

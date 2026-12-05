@@ -1,4 +1,4 @@
-//! 公式プラグイン `decisions`。`docs/decisions/` の取捨選択の記録の `about` の先を検査する。
+//! 公式プラグイン `decisions`。`docs/decisions/` の取捨選択の記録の `about` の先と `id` の重なりを検査する。
 
 pub mod beside;
 pub mod rules;

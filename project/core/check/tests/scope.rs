@@ -304,6 +304,20 @@ fn ソースのブロックの中の区切りでコメントと取り違えず�
 }
 
 // owldex-test: check.scope
+// owldex-test: conventions.code-text
+#[test]
+fn include_の範囲を行の番号で指していたら示す() {
+    let found = brief(&check("include-lines"));
+    assert_eq!(
+        found,
+        vec![
+            "docs/specs/index.adoc:17 include-lines",
+            "docs/specs/index.adoc:22 include-lines",
+        ]
+    );
+}
+
+// owldex-test: check.scope
 // owldex-test: conventions.id-form
 #[test]
 fn 改行が_crlf_の文書でも要件を読む() {

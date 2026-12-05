@@ -46,7 +46,7 @@
 [[plugins.decisions.no-conflict]]並列に書き足してもぶつからない::
 `.gitattributes` で `docs/decisions/*.jsonl` に `merge=union` を指定し、別々のブランチで書き足した行が取り込みでぶつからないようにする。
 
-[[plugins.decisions.check]]`about` の先を検査する::
+[[plugins.decisions.check]]`about` の先と `id` の重なりを検査する::
 `docs/decisions/` の下のファイルについて、次の規則を確かめる。
 +
 [cols="1,3"]
@@ -55,9 +55,12 @@
 
 |`about-target`
 |`about` の指す文書が `docs/specs/` にあり、`#` の後ろに書いた ID がその文書にあること
+
+|`duplicate-id`
+|`id` が `docs/decisions/` のすべての記録の中で一意であること。ファイルの名前の順に読み、後から出た方を示す
 |===
 +
-JSON として読めない行と、`about` を文字列で書いていない行も、この規則で示す。
+JSON として読めない行と、`about` を文字列で書いていない行も、`about-target` で示す。
 `#` の後ろの ID は、要件の ID と、節などのブロックに付けた ID のどれかとする。
 見る範囲は、自分のディレクトリと正本の文書とする。正本の文書が変わったときも、`about` の先を確かめ直す。
 

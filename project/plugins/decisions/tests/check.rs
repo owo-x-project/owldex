@@ -32,8 +32,8 @@ fn specs() -> FakeSpecs {
         .with("docs/specs/check/index.adoc", &["check.move"])
 }
 
-fn line(about: &str) -> String {
-    format!(r#"{{"id": "x", "about": "{about}", "rejected": "r", "reason": "y"}}"#)
+fn line(id: &str, about: &str) -> String {
+    format!(r#"{{"id": "{id}", "about": "{about}", "rejected": "r", "reason": "y"}}"#)
 }
 
 // owldex-test: plugins.decisions.check
@@ -41,9 +41,9 @@ fn line(about: &str) -> String {
 #[test]
 fn 正本の文書と_id_を指す記録には問題がない() {
     let text = [
-        line("index.adoc"),
-        line("search/design.adoc"),
-        line("check/index.adoc#check.move"),
+        line("a", "index.adoc"),
+        line("b", "search/design.adoc"),
+        line("c", "check/index.adoc#check.move"),
         String::new(),
     ]
     .join("\n");
@@ -58,11 +58,11 @@ fn 正本の文書と_id_を指す記録には問題がない() {
 #[test]
 fn about_の指す文書と_id_がないものを位置付きで示す() {
     let text = [
-        line("check/index.adoc#check.move"),
-        line("nothing.adoc"),
-        line("check/index.adoc#check.gone"),
-        line("../README.md"),
-        line("check/index.adoc#"),
+        line("d", "check/index.adoc#check.move"),
+        line("e", "nothing.adoc"),
+        line("f", "check/index.adoc#check.gone"),
+        line("g", "../README.md"),
+        line("h", "check/index.adoc#"),
         r#"{"id": "x", "rejected": "r", "reason": "y"}"#.to_string(),
         "{".to_string(),
     ]
@@ -121,4 +121,45 @@ fn jsonl_のほかのファイルは見ない() {
         &specs(),
     );
     assert_eq!(found, vec![]);
+}
+
+// owldex-test: plugins.decisions.check
+// owldex-test: plugins.decisions.jsonl
+#[test]
+fn ほかのファイルにもある_id_を後から出た方の位置で示す() {
+    let found = check(
+        &[
+            (
+                "docs/decisions/index.jsonl".to_string(),
+                [line("same", "index.adoc"), line("other", "index.adoc")].join("\n"),
+            ),
+            (
+                "docs/decisions/check.jsonl".to_string(),
+                line("same", "check/index.adoc#check.move"),
+            ),
+        ],
+        &specs(),
+    );
+    let at: Vec<_> = found
+        .iter()
+        .map(|f| {
+            (
+                f.path.as_str(),
+                f.rule,
+                f.line,
+                f.column,
+                f.message.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        at,
+        vec![(
+            "docs/decisions/index.jsonl",
+            "duplicate-id",
+            1,
+            8,
+            "id `same` は `docs/decisions/check.jsonl` の 1 行目にもある"
+        )]
+    );
 }

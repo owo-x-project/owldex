@@ -1,0 +1,23 @@
+= 例
+:description: 説明
+:toc: left
+
+[source,rust]
+----
+include::../../src/code.rs[tag=b]
+----
+
+[source,rust]
+----
+include::../../src/code.rs[]
+----
+
+[source,rust]
+----
+include::../../src/code.rs[lines=1..2]
+----
+
+[source,rust]
+----
+include::../../src/code.rs[indent=0,lines=1]
+----

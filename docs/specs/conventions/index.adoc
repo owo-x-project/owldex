@@ -56,7 +56,7 @@ architecture と design は、ノードに子があるかどうかではなく�
 `docs/specs/index.adoc` を正本全体の入口にする。
 
 [[conventions.index-links]]`index.adoc` から同じノードの文書と子のノードへつなぐ::
-`index.adoc` の末尾に「文書」と「ノード」の節を置き、同じノードのほかの文書と、子のノードの `index.adoc` へのリンクを xref で並べる。
+`index.adoc` の末尾に「文書」の節を、子のノードがあれば「ノード」の節を置き、同じノードのほかの文書と、子のノードの `index.adoc` へのリンクを xref で並べる。
 並べる順は index の後の requirements、architecture、design の順と、子のノードの名前の順とする。
 +
 [source,asciidoc]
@@ -68,8 +68,8 @@ architecture と design は、ノードに子があるかどうかではなく�
 
 == ノード
 
-* xref:checkout/index.adoc[決済]
 * xref:billing/index.adoc[請求]
+* xref:checkout/index.adoc[決済]
 ----
 
 [[conventions.no-orphans]]孤立した正本を作らない::
@@ -80,6 +80,7 @@ architecture と design は、ノードに子があるかどうかではなく�
 [[conventions.node-split]]独自の要件を持つまとまりをノードにする::
 ノード（ディレクトリ）は、独自の要件を持つまとまり（ドメインやサブシステム）が現れたときに切る。
 ファイルが長くなったことだけを理由に切らない。
+同じことを複数のノードの要件に書かない。ほかのノードの要件が決めることは、そのノードの要件を xref で指す。
 
 [[conventions.names]]名前は小文字の英語で書く::
 ノードの名前と付随ファイルの名前は、内容が分かる短い英語を小文字で書き、単語はハイフンでつなぐ。
@@ -146,12 +147,14 @@ ID はリポジトリ全体で一意とする。
 連番は使わない。
 
 [[conventions.xref]]参照は AsciiDoc の標準の xref で書く::
-ほかの文書への参照は、`+xref:<相対パス>#<ID>[]+` の形で書き、owldex がなくても AsciiDoc として正しく読めるようにする。
+ほかの文書への参照は `+xref:<相対パス>#<ID>[]+`、同じ文書の中の参照は `+xref:#<ID>[]+` の形で書き、owldex がなくても AsciiDoc として正しく読めるようにする。
 
 [[conventions.code-reference]]コードからは `owldex-test:` と `owldex-impl:` のコメントで要件を指す::
 テストのコードから要件を指すときは `owldex-test: <要件の ID>`、実装のコードから指すときは `owldex-impl: <要件の ID>` とコメントに書く。
 コメントはそのコードの言語の書き方で書き、言語を限らない。
 1 行に 1 件だけを、コードの後ろに続けずに単独の行で書く。
+ファイルの頭か、要件を実装する・確かめる関数やテストの直前に置く。shebang のような先頭に置くことが決まっている行の後ろに置き、ドキュメントのコメント（Go の package の説明など）に混ぜない。
+テストは、ほかのノードの要件や、要件の一部だけを確かめるものでも、確かめている要件を指す。
 owldex は、`docs/` の外にあって git が無視していないすべてのファイルから、このコメントを拾う。
 `owldex-impl:` で指した要件を `owldex-test:` で指すテストがなければ、検査が `untested-requirement` で示す。
 
@@ -161,6 +164,7 @@ owldex は、`docs/` の外にあって git が無視していないすべての
 [[conventions.code-text]]コードが使う文面や値は、コードの中のタグで囲んだ範囲を include で示す::
 コードが使う文面や値を正本で示すときは、書き写さず、コードの中のタグで囲んだ範囲を include で示す。
 タグは、そのコードの言語のコメントで `tag::<名前>[]` と `end::<名前>[]` を書いて囲み、正本では `include::<相対パス>[tag=<名前>]` をソースのブロックの中に書く。
+範囲を行の番号（`lines=`）では指さない。コードが変わると、示す範囲が黙ってずれるため。
 include の先は、worktree の中のファイルとする。
 
 [[conventions.writing]]自然な日本語で今の事実を書く::

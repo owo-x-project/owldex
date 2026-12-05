@@ -25,7 +25,7 @@ func instructions() m.Instructions {
 	return m.Instructions{
 		Summary: summary,
 		Guides: []m.Guide{{
-			When:    "図を描く・直すとき",
+			When:    "図を描く・直すときと、architecture.adoc を書くとき（構成図を置く）",
 			Name:    "writing",
 			Content: writing,
 		}},

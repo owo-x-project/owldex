@@ -9,7 +9,8 @@
 ----
 <git の共通ディレクトリ>/owldex/
 ├── daemon.lock   OS のファイルロック。持てるのは 1 プロセスだけ
-└── daemon.json   待ち受けのポートとプロセス ID
+├── daemon.json   待ち受けのポート、プロセス ID、owldex の版
+└── next-version  入れ替わる先の owldex の版。入れ替わりの間だけ置く
 ----
 
 これで xref:requirements.adoc#workspace.clean-worktree[作業ツリーを汚さないこと] を満たす。
@@ -28,6 +29,26 @@
 人が `owldex webui` を打ったときも、同じ手順で常駐プロセスを起動する。UI のページは SSE でつなぎ、ページを開いている間は止まらない。
 
 これで xref:requirements.adoc#workspace.one-process[1 つだけ動かすこと] と xref:requirements.adoc#workspace.lifecycle[使われている間だけ動くこと] を満たす。
+
+== 版の入れ替わり
+
+MCP サーバーと `owldex webui` は、つなぐ前に `daemon.json` の版を自分の版と比べる。
+
+* 常駐プロセスが自分より古ければ、`/api/shutdown` で止めるよう頼み、止まるのを待ってから、起動からやり直す
+* 自分より新しいか同じなら、そのままつなぐ
+
+止めるよう頼まれた常駐プロセスは、新しい接続を受けず、頼んだ側の版を `next-version` に書き、`daemon.json` を消してから終わる。
+錠を取った常駐プロセスは、自分の版が `next-version` より古ければ、`daemon.json` を書かずに終わる。古くなければ `next-version` を消して動き始める。
+これで、接続が切れた古い版の MCP サーバーが常駐プロセスを起動し直しても、新しい版より先に古い版が立たない。
+新しい版の常駐プロセスが止まった後は `next-version` がないので、版を下げて起動することも妨げない。
+
+つないでいた古い版の MCP サーバーは、接続が切れるとつなぎ直し、新しい版の常駐プロセスを使う。
+常駐プロセスの `/api/` の形は版を跨いで保たないので、形が変わっていれば、古い版のセッションのツールの呼び出しは失敗しうる。
+古い版のセッションは、最初につないだときのツールの一覧と指示文を持ったままになる。どちらも Claude Code を起動し直せば直る。
+
+版は番号の大小だけで比べる。手元でビルドし直しても版の番号が同じなら、入れ替わらない。
+
+これで xref:requirements.adoc#workspace.newest-version[新しい版の本体に入れ替わること] を満たす。
 
 == 待ち受け
 
@@ -51,6 +72,9 @@
 
 |`/api/check`
 |ツールの直後のフックから、AI が書いたファイルと読んだファイルの検査を頼まれる
+
+|`/api/shutdown`
+|新しい版の MCP サーバーか `owldex webui` から、止まるよう頼まれる
 
 |そのほか
 |UI のページと部品（xref:../ui/design.adoc[UI の設計] を参照）

@@ -56,3 +56,10 @@ note = "コメントの書き方の決まりで、拾う仕組みは正本の規
 
 ["code.test-names"]
 note = "名前の決まりで、作業はない"
+
+["code.ci"]
+note = "Linux、macOS、Windows でタスクを動かすワークフロー"
+small-mechanism = 1
+
+["code.try-official-plugins"]
+note = "試し方の決まりで、作業はない"

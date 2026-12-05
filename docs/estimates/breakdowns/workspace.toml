@@ -17,3 +17,7 @@ mechanism = 1
 ["workspace.clean-worktree"]
 note = "錠と状態を git の共通ディレクトリに置く"
 small-mechanism = 1
+
+["workspace.newest-version"]
+note = "daemon.json に版を書き、つなぐ前に比べ、古ければ止めるよう頼んで起動し直す"
+small-mechanism = 1

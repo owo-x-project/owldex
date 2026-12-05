@@ -12,3 +12,6 @@
 {"id": "fetch-with-os-curl", "about": "code/index.adoc#code.crates", "rejected": "プラグインの取得に OS の curl や PowerShell を呼ぶ", "reason": "OS ごとにコードが分かれ、誤りの文面を整えにくい"}
 {"id": "nfkc-with-unicode-normalization", "about": "code/index.adoc#code.crates", "rejected": "検索の NFKC の正規化に `unicode-normalization` を使う", "reason": "`icu_normalizer` は `wasmtime-wasi` の依存としてすでに実行ファイルに入っており、同じ働きの crate を 2 つ持つことになる"}
 {"id": "fonts-fetched-at-build", "about": "code/index.adoc#code.plugin-projects", "rejected": "プラグインに埋め込むフォントを、git で管理せずビルドのときに取る", "reason": "ネットにつながらないとビルドできず、取り先が消えるとビルドできなくなる。リポジトリが約 10 MB 大きくなることより、どこでも同じ wasm をビルドできることを選んだ"}
+{"id": "official-plugin-source-env", "about": "code/index.adoc#code.try-official-plugins", "rejected": "公式のプラグインの取得先を手元のディレクトリに差し替える環境変数を本体に足し、ほかのリポジトリで試す", "reason": "試すためだけの仕組みが本体に入る。パスでの宣言なら、中身が変われば読み込み直されるので、今ある仕組みで足りる"}
+{"id": "own-toml-official-declaration", "about": "code/index.adoc#code.try-official-plugins", "rejected": "最初のリリースの後に、このリポジトリの docs/owldex.toml を公式の宣言に切り替える", "reason": "このリポジトリは公式プラグインを作る場所で、公式の宣言にするとプラグインを直すたびにパスの宣言へ戻さないと、出す前の直しを自分の検査で確かめられない。Releases から取る流れはリリースの確認で確かめる"}
+{"id": "readme-english", "about": "code/index.adoc#code.repository-root", "rejected": "README を英語で書くか、日本語と英語の 2 つを置く", "reason": "owldex が AI と人に出す案内は日本語で、ユーザーは README も日本語だけにすることを選んだ"}

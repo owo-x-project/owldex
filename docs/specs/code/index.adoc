@@ -28,6 +28,15 @@ git で管理するもののうち、リポジトリの直下に置くのは次�
 |`.mise.toml`
 |ツールの版とタスク
 
+|`.github/workflows/`
+|GitHub Actions のワークフロー。普段の CI、リリースのビルド、リリースの確認
+
+|`README.md`
+|導入の手引き。日本語で書く
+
+|`LICENSE-MIT`、`LICENSE-APACHE`
+|owldex 自身のライセンスの文面
+
 |`.gitignore`、`.gitattributes`、`CLAUDE.md`
 |git と Claude Code の設定
 |===
@@ -103,6 +112,15 @@ Rust は `profile = "minimal"` とし、`rustfmt` と `clippy` を加え、プ�
 `rust-toolchain.toml` は置かない。
 ビルド、テスト、リント、書式の整形はタスクにし、リポジトリの直下から `mise run <タスク>` で動かす。
 タスクは本体と公式プラグインの両方を受け持つ。公式プラグインの wasm のビルドは `build-plugins` とし、このリポジトリの検査（`check`）はその後に動かす。
+
+[[code.ci]]main に push するたびに CI を動かす::
+GitHub Actions で、Linux では書式とリントのタスクと、本体と公式プラグインのテストのタスクを動かす。
+macOS と Windows では本体のテストを動かす。公式プラグインは wasm で、どの OS でも同じものが動くので、Linux だけで確かめる。
+
+[[code.try-official-plugins]]出す前の公式プラグインはパスで宣言して試す::
+このリポジトリの `docs/owldex.toml` は、公式プラグインを、手元でビルドした wasm へのパスで宣言する。
+ほかのリポジトリで出す前の公式プラグインを試すときは、そのリポジトリの git が無視する場所に wasm を写し、試す間だけパスで宣言する。
+パスで宣言した wasm は中身が変われば読み込み直されるので、置き場を手で作り直さなくてよい。
 
 [[code.edition]]edition は 2024 とする::
 本体の crate は Rust の edition 2024 で書く。

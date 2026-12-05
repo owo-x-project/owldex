@@ -2,3 +2,5 @@
 {"id": "worktree-hooks", "about": "workspace/design.adoc", "rejected": "Claude Code の worktree の作成と削除のフックで常駐プロセスに知らせる", "reason": "作成のフックを登録すると git の worktree の作成を置き換え、作成を owldex が行うことになる。共通ディレクトリを見張れば足りる"}
 {"id": "watch-recursive", "about": "workspace/design.adoc", "rejected": "worktree の直下からまるごと見張り、git が無視するパスの変更は捨てる", "reason": "Linux ではビルドの出力や依存のパッケージのディレクトリまで 1 つずつ見張り、worktree の数だけ増えて上限に届きうる。上限に届くと変更に気付かなくなる。ビルドの間は捨てる変更が大量に届く"}
 {"id": "debouncer-full", "about": "workspace/design.adoc", "rejected": "変更をまとめるのに notify-debouncer-full を使う", "reason": "名前の変更を前後の組にする必要がなく、変わったパスごとに読み直すか消すだけで足りる"}
+{"id": "daemon-per-version", "about": "workspace/requirements.adoc#workspace.newest-version", "rejected": "owldex の版ごとに常駐プロセスを分け、新旧を並べて動かす", "reason": "同じ worktree を 2 つのプロセスで見張ることになり、メインの worktree に 1 組だけ置くプラグインの置き場を、それぞれが自分と組になる版で置き換え合う"}
+{"id": "daemon-api-cross-version", "about": "workspace/design.adoc", "rejected": "常駐プロセスの /api/ の形を版を跨いで保ち、古い版の MCP サーバーが新しい常駐プロセスでも必ず動くようにする", "reason": "版を跨いだ取り決めを背負うことになる。古い版のセッションは Claude Code を起動し直せば新しい版になるので、ユーザーは保たない方を選んだ"}

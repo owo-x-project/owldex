@@ -17,3 +17,12 @@ small-mechanism = 1
 ["distribution.no-stale-versions"]
 note = "使われていない版だけを消す片付け"
 small-mechanism = 1
+
+["distribution.verified-before-delivery"]
+note = "リリースのビルドのワークフロー、版とチェックサムを書き込むタスク、全 OS のリリースの確認のワークフロー"
+mechanism = 1
+small-mechanism = 1
+
+["distribution.license-notice"]
+note = "本体と公式プラグインの依存のライセンスの一覧をビルドで作り、リリースに添える"
+small-mechanism = 1

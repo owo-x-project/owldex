@@ -29,6 +29,8 @@
 
 Linux 向けは musl で静的にリンクし、ディストリビューションの glibc の版によらずに動くようにする。
 
+owldex は `MIT OR Apache-2.0`（MIT と Apache-2.0 のどちらかを選べる形）で配る。
+
 == 起動スクリプト
 
 プラグインの `bin/` に、2 つの起動スクリプトを置く。
@@ -170,3 +172,32 @@ Windows では、引数の配列を使う形で `.cmd` を起動できない。
 そのため、パスを `cd` に渡し、起動は引用符の要らない相対パスで行う。
 フックの中で作業ディレクトリが変わるので、owldex は対象のディレクトリを、フックの入力の `cwd`、フックに渡る `CLAUDE_PROJECT_DIR`、作業ディレクトリの順に、先にあるものから知る。
 
+== リリース
+
+ビルドと GitHub Releases への載せ方は GitHub Actions が行い、版の番号とチェックサムの書き込みは手元の mise のタスクで行う。
+リリースは次の順に進める。
+
+. 中身の変わった公式のプラグインの版を上げ、`plugin-<名前>-v<版>` のタグを付ける。Actions が wasm をビルドし、そのタグのリリースに `<名前>.wasm` を載せる。
+. 本体が持つ公式のプラグインの組の版（xref:../plugin-host/design.adoc[プラグインホストの設計] の「公式のプラグインの組」）を更新し、本体の版を上げて `v<版>` のタグを付ける。Actions が「公開の場所」の表のターゲットをそれぞれの OS のランナーでビルドし、そのタグのリリースに載せる。
+. mise のタスクが、リリースに載せた実行ファイルのチェックサムを取り、版の番号と一緒に、起動スクリプト（`owldex` の `version=` と `sha256_<ターゲット>=`、`owldex.cmd` の `OWLDEX_VERSION` と `OWLDEX_SHA256`）、`plugin.json` の `version`、`.mcp.json` の `command` の版に書き込む。人が確かめ、main とは別のブランチにコミットする。
+. そのブランチで「リリースの確認」を通し、通ったら main に入れる。
+
+Claude Code は、`plugin.json` の `version` が変わったときだけプラグインの更新を届ける。
+書き込みは実行ファイルを載せて確かめた後に main に入るので、実行ファイルのない版や確かめていない版の起動スクリプトは届かない。
+確認に失敗したら、リリースとタグを消し、直してから付け直す。
+
+依存のライセンスの一覧は、ビルドのときに Actions が作り、本体と各プラグインのリリースに添える。
+これで xref:requirements.adoc#distribution.license-notice[同梱したもののライセンスを示すこと] を満たす。
+
+== リリースの確認
+
+Actions が、Linux、macOS、Windows（Git Bash のあるときと、ないとき）のランナーで、次を確かめる。
+
+. `claude plugin validate --strict` で、Claude Code プラグインの宣言を確かめる。
+. 書き込みのブランチを指した marketplace（`owo-x-project/owldex#<ブランチ>`）から、`claude plugin install` でプラグインを入れる。
+. 入った場所から、フックと MCP サーバーの宣言のコマンドを直接起動し、実行ファイルと公式のプラグインを GitHub Releases から取得できることと、MCP サーバーがツールの一覧を返すことを確かめる。
+
+Claude Code にモデルを呼ばせる確認はしない。
+Windows で Claude Code がフックのコマンドをどのシェルで解釈するかは、「フックからの起動」のとおりに作り、この確認では確かめない。
+
+これで xref:requirements.adoc#distribution.verified-before-delivery[全 OS で確かめてから届けること] を満たす。

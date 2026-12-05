@@ -64,3 +64,7 @@ api = 1
 
 ["plugin-host.no-writes"]
 note = "プラグインに書かせない方針で、作業はない"
+
+["plugin-host.official-paired"]
+note = "本体に組の版の一覧を持ち、版のない公式の宣言をその版で取得し、記録と比べる"
+small-mechanism = 1

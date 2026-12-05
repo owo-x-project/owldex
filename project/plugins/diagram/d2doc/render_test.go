@@ -34,14 +34,15 @@ func repo() dirFiles { return dirFiles{root: "testdata/repo"} }
 // owldex-test: plugins.diagram.dark
 // owldex-test: plugins.diagram.imports
 //
-// testdata/want は、本家の D2 v0.10.1 の CLI で、dark-theme を書いていない図には --dark-theme 200 を付けて描いたもの。
+// testdata/want は、本家の D2 v0.10.1 の CLI で、layout-engine を書いていない図には --layout tala を、
+// dark-theme を書いていない図には --dark-theme 200 を付けて描いたもの。
 func Test本家の_CLI_と同じ図を描く(t *testing.T) {
 	names := []string{
-		"order.flow",       // dagre、日本語
+		"order.flow",       // dagre を書いた図、日本語
 		"layers.component", // ELK
 		"net.deployment",   // TALA
 		"call.sequence",    // シーケンス図
-		"door.state",       // dark-theme-id を自分で書いた図
+		"door.state",       // dark-theme-id を自分で書いた図、既定の TALA
 		"system.context",   // docs/specs の外の取り込み、SVG と PNG の画像
 	}
 	for _, name := range names {

@@ -3,6 +3,7 @@
 package d2doc
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -29,6 +30,10 @@ var Kinds = []string{"context", "component", "deployment", "sequence", "flow", "
 // DarkThemeID は、D2 のファイルが dark-theme-id を書いていないときに足す暗いテーマ（Dark Mauve）。
 const DarkThemeID int64 = 200
 
+// DefaultLayout は、D2 のファイルが layout-engine を書いていないときに使う配置の処理。
+// 本家の CLI の既定（dagre）と違い、線を直角に引き、構成図を囲みごとに整えて並べる TALA にする。
+const DefaultLayout = "tala"
+
 // ErrNotFound と ErrOutOfScope は、Files がファイルを読めないときに返す。
 var (
 	ErrNotFound   = errors.New("ファイルがない")
@@ -53,13 +58,20 @@ func Compile(ctx context.Context, files Files, inputPath string) ([]byte, []Prob
 	if err != nil {
 		return nil, nil, &Error{Problems: []Problem{{Path: inputPath, Line: 1, Column: 1, Message: err.Error()}}}
 	}
+	// owldex-impl: plugins.diagram.layout
+	// 警告は本番の処理でだけ集めるので、先に調べる。
+	layout := DefaultLayout
+	if setsLayout(ctx, inputPath, src, worktreeFS{files}) {
+		layout = ""
+	}
 	warnings := &collected{files: files, inputPath: inputPath, src: string(src)}
 	ctx = d2compiler.WithWarningHandler(ctx, warnings.add)
-	svg, err := compile(ctx, files, inputPath, src)
+	svg, err := compile(ctx, files, inputPath, src, layout)
 	return svg, warnings.problems, err
 }
 
-func compile(ctx context.Context, files Files, inputPath string, src []byte) ([]byte, error) {
+// layout が空でなければ、その配置の処理を使う。
+func compile(ctx context.Context, files Files, inputPath string, src []byte, layout string) ([]byte, error) {
 	ruler, err := textmeasure.NewRuler()
 	if err != nil {
 		return nil, err
@@ -74,6 +86,9 @@ func compile(ctx context.Context, files Files, inputPath string, src []byte) ([]
 		LayoutContinuations: map[string]d2graph.LayoutContinuation{
 			"tala": d2talalayout.ContinueBoard,
 		},
+	}
+	if layout != "" {
+		compileOpts.Layout = &layout
 	}
 	renderOpts := &d2svg.RenderOpts{}
 	diagram, _, err := d2lib.Compile(ctx, string(src), compileOpts, renderOpts)
@@ -96,7 +111,13 @@ func compile(ctx context.Context, files Files, inputPath string, src []byte) ([]
 	return images.embed(ctx, svg, string(src))
 }
 
-// owldex-impl: plugins.diagram.layout
+// setsLayout は、D2 のファイルが layout-engine を書いているかを返す。
+// 読めないファイルは書いていないとみなし、誤りは続く本番の処理で返す。
+func setsLayout(ctx context.Context, inputPath string, src []byte, fsys fs.FS) bool {
+	_, config, err := d2compiler.Compile(inputPath, bytes.NewReader(src), &d2compiler.CompileOptions{Context: ctx, FS: fsys})
+	return err == nil && config != nil && config.LayoutEngine != nil
+}
+
 func layoutResolver(engine string) (d2graph.LayoutGraph, error) {
 	switch strings.ToLower(engine) {
 	case "dagre":

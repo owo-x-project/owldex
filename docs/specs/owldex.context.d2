@@ -1,11 +1,15 @@
-dev: 開発者 {shape: person}
-ai: AI（Claude Code） {shape: person}
-owldex: owldex
-repo: git のリポジトリ\n（正本、記録、計画、コード） {shape: cylinder}
-releases: GitHub Releases {shape: cloud}
+(** -> **)[*].style.stroke-width: 1
+
+dev: 開発者 {icon: ../shared/icons/developer.svg}
+ai: AI（Claude Code） {icon: ../shared/icons/ai.svg}
+browser: ブラウザー {icon: ../shared/icons/browser.svg}
+owldex: owldex {icon: ../shared/icons/owldex.svg}
+repo: git のリポジトリ\n（正本、記録、計画、コード） {icon: ../shared/icons/git.svg}
+releases: GitHub Releases {icon: ../shared/icons/github.svg}
 
 dev -> ai: 作業を頼む
-dev -> owldex: ブラウザーで正本を読む
+dev -> browser: 正本を読む
+browser -> owldex: UI を開く
 ai -> owldex: MCP とフックで探し、検査する
 ai -> repo: 正本とコードを書く
 owldex -> repo: 読み、変更を見張る

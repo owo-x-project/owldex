@@ -31,6 +31,9 @@ goto start
 
 :fetch
 set "OWLDEX_SELF=%~f0"
+rem Windows PowerShell cannot load its own modules with the module path
+rem inherited from PowerShell 7, so let it use its default.
+set "PSModulePath="
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$s = [IO.File]::ReadAllText($env:OWLDEX_SELF); iex $s.Substring($s.IndexOf('#' + '#powershell'))"
 if errorlevel 1 exit /b 1
 

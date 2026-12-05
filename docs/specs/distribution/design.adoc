@@ -51,6 +51,7 @@ cmd は、改行が LF だけのバッチファイルでラベルを探し損ね
 1 行目の末尾の `#` は、CRLF の CR を sh のコメントにし、引数に混ぜないためのものである。
 `.gitattributes` で `*.cmd` の改行を CRLF に固定する。
 取得、確かめ、置くこと、片付けは、`owldex.cmd` の後ろに置いた PowerShell の部分が行う。cmd はその手前で終わり、PowerShell は自分のファイルからその部分を読んで実行する。
+この PowerShell は Windows に入っている Windows PowerShell で、起動する前に `PSModulePath` を空にする。PowerShell 7 から起動されると、引き継いだ `PSModulePath` のために自分のモジュール（`Get-FileHash` など）を読めないからである。
 これで xref:requirements.adoc#distribution.launchers[どのシェルからでも起動できること] を満たす。
 
 どちらも、自分の版の番号と、ターゲットごとのチェックサム（SHA-256）を中に直接持つ。

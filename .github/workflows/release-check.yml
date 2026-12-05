@@ -42,7 +42,7 @@ jobs:
         run: |
           claude plugin marketplace add "owo-x-project/owldex#${GITHUB_REF_NAME}"
           claude plugin install owldex@owldex
-          version=$(jq -r .version project/claude-code/.claude-plugin/plugin.json)
+          version=$(jq -r .version project/claude-code/.claude-plugin/plugin.json | tr -d '\r')
           root="$CLAUDE_CONFIG_DIR/plugins/cache/owldex/owldex/$version"
           test -f "$root/.claude-plugin/plugin.json"
           echo "VERSION=$version" >> "$GITHUB_ENV"
@@ -57,7 +57,7 @@ jobs:
         if: ${{ !matrix.no_git_bash }}
         run: |
           # Claude Code と同じく、宣言の中の変数を置き換える。
-          hook=$(jq -r '.hooks.SessionStart[0].hooks[0].command' "$CLAUDE_PLUGIN_ROOT/hooks/hooks.json")
+          hook=$(jq -r '.hooks.SessionStart[0].hooks[0].command' "$CLAUDE_PLUGIN_ROOT/hooks/hooks.json" | tr -d '\r')
           # shellcheck disable=SC2016
           hook="${hook//'${CLAUDE_PLUGIN_ROOT}'/$CLAUDE_PLUGIN_ROOT}"
           (cd "$CLAUDE_PROJECT_DIR" && sh -c "$hook")
@@ -85,10 +85,11 @@ jobs:
           done
       - name: MCP サーバーの宣言のコマンドがツールの一覧を返す
         run: |
-          command=$(jq -r '.mcpServers.owldex.command' "$CLAUDE_PLUGIN_ROOT/.mcp.json")
+          command=$(jq -r '.mcpServers.owldex.command' "$CLAUDE_PLUGIN_ROOT/.mcp.json" | tr -d '\r')
           # shellcheck disable=SC2016
           command="${command//'${CLAUDE_PLUGIN_DATA}'/$CLAUDE_PLUGIN_DATA}"
-          mapfile -t args < <(jq -r '.mcpServers.owldex.args[]' "$CLAUDE_PLUGIN_ROOT/.mcp.json")
+          # macOS の bash 3.2 には mapfile がない。Windows の jq は行の終わりに CR を付ける。
+          read -r -a args <<< "$(jq -r '.mcpServers.owldex.args | join(" ")' "$CLAUDE_PLUGIN_ROOT/.mcp.json" | tr -d '\r')"
           reply=$(cd "$CLAUDE_PROJECT_DIR" && printf '%s\n' \
             '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"release-check","version":"0"}}}' \
             '{"jsonrpc":"2.0","method":"notifications/initialized"}' \

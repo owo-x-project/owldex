@@ -6,6 +6,11 @@ use crate::calc::{AiSum, Change, Estimate, Line, Row, ai_sum, ceil0, ceil1, sum}
 pub enum Cell {
     Text(String),
     Number(f64),
+    /// 要件の ID と見出し。表示では見出しだけを示す
+    Requirement {
+        id: String,
+        heading: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -13,6 +18,8 @@ pub struct Column {
     pub heading: String,
     pub numeric: bool,
     pub decimals: u8,
+    /// 千以上の数値を K、M、G で縮めて示す
+    pub compact: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -52,6 +59,7 @@ fn column(heading: &str, numeric: bool, decimals: u8) -> Column {
         heading: heading.to_string(),
         numeric,
         decimals,
+        compact: false,
     }
 }
 
@@ -82,7 +90,10 @@ fn cost_cells(costs: &[f64]) -> Vec<Cell> {
 fn ai_columns(e: &Estimate) -> Vec<Column> {
     vec![
         column("AI の時間", true, 1),
-        column("AI のトークン", true, 0),
+        Column {
+            compact: true,
+            ..column("AI のトークン", true, 0)
+        },
         column(&format!("人に残る工数（{}）", e.unit), true, 1),
     ]
 }
@@ -170,7 +181,7 @@ pub fn lead(e: &Estimate) -> Vec<String> {
 pub fn table(e: &Estimate) -> Table {
     let diff = e.against.is_some();
     let n = e.phases.len();
-    let mut columns = vec![column("要件", false, 0), column("ID", false, 0)];
+    let mut columns = vec![column("要件", false, 0)];
     if diff {
         columns.push(column("区分", false, 0));
     }
@@ -199,7 +210,10 @@ pub fn table(e: &Estimate) -> Table {
                 members.push(vec![]);
             }
         }
-        let mut cells = vec![text(&r.heading), text(&r.id)];
+        let mut cells = vec![Cell::Requirement {
+            id: r.id.clone(),
+            heading: r.heading.clone(),
+        }];
         if let Some(c) = r.change {
             cells.push(text(c.label()));
         }

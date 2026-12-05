@@ -51,6 +51,10 @@ pub struct Decor<'a> {
     pub plugins: &'a BTreeMap<usize, String>,
     /// 右のパネルに開いている要件と種類（`test` か `impl`）。
     pub open_code: Option<(&'a str, &'a str)>,
+    /// 文書で使える用語と定義（文書のノードと、その上のノードの `用語` の節から）。
+    pub terms: &'a super::prose::Terms,
+    /// 最上位のノードごとの、名前と色相。ルートは空の名前。
+    pub nodes: &'a BTreeMap<String, (String, u16)>,
 }
 
 /// 目次の 1 項目。
@@ -59,23 +63,28 @@ pub struct TocEntry {
     pub level: usize,
     pub id: String,
     pub title: String,
+    /// 差分を出しているときの、節の中の変更の数。
+    pub changes: usize,
 }
 
-/// リンクを UI の URL にし、要件の見出しに数を添え、プラグインの表示を置く。目次を返す。
-pub fn decorate(nodes: &mut [Node], d: &Decor) -> Vec<TocEntry> {
+/// リンクを UI の URL にし、要件の見出しに数を添え、プラグインの表示を置き、用語、「」、数値に印を付ける。目次を返す。
+pub fn decorate(nodes: &mut Vec<Node>, d: &Decor) -> Vec<TocEntry> {
     replace_plugins(nodes, d.plugins);
     join_cjk_lines(nodes);
+    super::prose::enrich(nodes, d.terms);
     let mut toc = vec![];
     html::walk_mut(nodes, &mut |e| match e.name.as_str() {
         "a" => rewrite_href(e, "href", d, false),
         "img" => rewrite_href(e, "src", d, true),
         "dt" => requirement_heading(e, d),
+        "div" if e.has_class("listingblock") => code_head(e),
         "h2" | "h3" | "h4" => {
             if let Some(id) = e.attr("id") {
                 toc.push(TocEntry {
                     level: e.name[1..].parse::<usize>().unwrap_or(2) - 1,
                     id: id.to_string(),
                     title: e.text(),
+                    changes: 0,
                 });
             }
         }
@@ -153,6 +162,48 @@ fn rewrite_href(e: &mut Element, attr: &str, d: &Decor, raw: bool) {
         url.push_str(a);
     }
     e.set_attr(attr, &url);
+    // ほかの文書への参照には、行き先の最上位のノードの色の印を付ける。
+    if !raw && resolved.ends_with(".adoc") && resolved != d.spec_path {
+        let top = resolved.split_once('/').map_or("", |(t, _)| t);
+        if let Some((title, hue)) = d.nodes.get(top) {
+            e.add_class("xref");
+            e.set_attr("style", &format!("--node-hue: {hue}"));
+            if e.attr("title").is_none() {
+                e.set_attr("title", title);
+            }
+        }
+    }
+}
+
+/// ソースのブロックの頭に、言語の名前とコピーのボタンの帯を置く。帯は中身（`.content`）の前に置く。
+fn code_head(e: &mut Element) {
+    if e.elements().any(|c| c.has_class("code-head")) {
+        return;
+    }
+    let mut lang = None;
+    html::walk(&e.children, &mut |x| {
+        if lang.is_none() && x.name == "code" {
+            lang = x.attr("data-lang").map(str::to_string);
+        }
+    });
+    let mut head = Element::new("div");
+    head.set_attr("class", "code-head");
+    let mut label = Element::new("span");
+    label.set_attr("class", "code-lang");
+    label.children.push(Node::Text(lang.unwrap_or_default()));
+    let mut copy = Element::new("button");
+    copy.set_attr("type", "button");
+    copy.set_attr("class", "code-copy");
+    copy.set_attr("title", "コピーする");
+    copy.set_attr("aria-label", "コピーする");
+    copy.children.push(Node::Raw(icons::COPY.to_string()));
+    head.children = vec![Node::Element(label), Node::Element(copy)];
+    let at = e
+        .children
+        .iter()
+        .position(|n| matches!(n, Node::Element(c) if c.has_class("content")))
+        .unwrap_or(0);
+    e.children.insert(at, Node::Element(head));
 }
 
 /// `<dt><a id="ID"></a>見出し</dt>` の要件の見出しに、ID と数を添える。
@@ -182,12 +233,14 @@ fn requirement_heading(e: &mut Element, d: &Decor) {
     title.set_attr("title", "本文を折りたたむ");
     title.children = children;
 
+    // owldex-impl: ui.no-requirement-ids
     let mut copy = Element::new("button");
     copy.set_attr("type", "button");
     copy.set_attr("class", "req-id");
     copy.set_attr("data-copy", &id);
     copy.set_attr("title", "ID をコピーする");
-    copy.children.push(Node::Text(id.clone()));
+    copy.set_attr("aria-label", "ID をコピーする");
+    copy.children.push(Node::Raw(icons::COPY.to_string()));
 
     let counts = d.counts.get(&id).cloned().unwrap_or_default();
     let mut box_ = Element::new("span");
@@ -288,7 +341,24 @@ mod tests {
             counts,
             plugins,
             open_code: None,
+            terms: &[],
+            nodes: Box::leak(Box::new(BTreeMap::new())),
         }
+    }
+
+    #[test]
+    fn ソースのブロックの頭に言語の名前とコピーのボタンを置く() {
+        let counts = BTreeMap::new();
+        let plugins = BTreeMap::new();
+        let mut nodes = html::parse(
+            "<div class=\"listingblock\"><div class=\"content\"><pre class=\"highlight\"><code class=\"language-json\" data-lang=\"json\">{}</code></pre></div></div>",
+        );
+        decorate(&mut nodes, &decor(&counts, &plugins));
+        let out = html::to_html(&nodes);
+        assert!(
+            out.starts_with("<div class=\"listingblock\"><div class=\"code-head\"><span class=\"code-lang\">json</span><button type=\"button\" class=\"code-copy\""),
+            "{out}"
+        );
     }
 
     // owldex-test: conventions.code-text

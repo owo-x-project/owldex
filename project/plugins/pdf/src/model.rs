@@ -920,6 +920,33 @@ pub fn number(n: f64, decimals: u8) -> String {
     format!("{n:.*}", decimals as usize)
 }
 
+/// 千以上の数値を、K（千）、M（百万）、G（十億）を付けて縮める。UI の標準の部品の表と同じ示し方にする。
+/// 縮めたときは 10 未満を小数 1 桁、それ以上を整数に丸めて示し、丸めて 1000 に届くときは 1 つ上の単位にする。
+pub fn compact_number(n: f64, decimals: u8) -> String {
+    let sign = if n < 0.0 { "-" } else { "" };
+    let a = n.abs();
+    if a < 1000.0 {
+        return number(n, decimals);
+    }
+    let units = [(1e9, "G"), (1e6, "M"), (1e3, "K")];
+    let mut i = units.iter().position(|(u, _)| a >= *u).unwrap_or(2);
+    loop {
+        let (u, s) = units[i];
+        let v = a / u;
+        let text = if v < 10.0 {
+            format!("{v:.1}")
+        } else {
+            format!("{v:.0}")
+        };
+        if text == "1000" && i > 0 {
+            i -= 1;
+            continue;
+        }
+        let text = text.strip_suffix(".0").unwrap_or(&text).to_string();
+        return format!("{sign}{text}{s}");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

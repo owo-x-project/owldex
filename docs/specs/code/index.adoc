@@ -191,6 +191,10 @@ UI に同梱する JavaScript は次のものとし、`owldex/ui/vendor/` に版
 |ソースのブロックとコードの色分け
 |`highlight.js`（よく使う言語を含むビルド済みの配布ファイル）
 |===
++
+UI に同梱する書体は、fontsource の可変の woff2 を Unicode の範囲ごとに分けた配布ファイルと、その `wght.css` とし、`owldex/ui/vendor/<書体>-<版>/` に版を固定してライセンスの文面と一緒に置く。
+書体は、欧文の Inter、和文の Noto Sans JP と Noto Serif JP、等幅の JetBrains Mono とする。
+`owldex/build.rs` が、置いた書体のファイルを実行ファイルに埋め込む表を作る。
 
 [[code.std-first]]標準ライブラリで足りることに crate を足さない::
 ディレクトリをたどる、テストから実行ファイルを起動するなど、標準ライブラリで足りることには crate を足さない。

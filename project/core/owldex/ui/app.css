@@ -1,5 +1,15 @@
 /* owldex の UI。白い地に黒い文字、差し色は 1 色。枠線と区切り線は引かず、余白で分ける。 */
 
+/* 英数字を組む欧文の書体。和文の約物（…、―、“” など）は和文の書体で組むよう、ラテン文字の範囲に限る。 */
+@font-face {
+  font-family: "owldex Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url(/assets/inter.woff2) format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+20AC, U+2122, U+2212;
+}
+
 :root {
   --bg: #ffffff;
   --fg: #0a0a0a;
@@ -17,41 +27,52 @@
   --shadow: 0 20px 50px rgba(0, 0, 0, 0.12);
   --accent: #2f6fed;
   --accent-soft: rgba(47, 111, 237, 0.1);
+  /* 本文の印。「」で囲んだ語、数値、参照の印の明るさ。 */
+  --quote: #8a4b0f;
+  --number: #0f6b80;
+  --term: #5a4bb5;
+  --xref-l: 48%;
   --ins: #1d7a3a;
   --ins-bg: #f0f9f1;
   --del: #b42318;
   --del-bg: #fdf2f2;
-  --serif: "Hiragino Mincho ProN", "Yu Mincho", YuMincho, "Noto Serif JP", "Noto Serif CJK JP", "Source Han Serif JP", serif;
-  --sans: system-ui, -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic", Meiryo, "Noto Sans JP", "Noto Sans CJK JP", sans-serif;
-  --mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  --serif: "Noto Serif JP Variable", "Hiragino Mincho ProN", "Yu Mincho", YuMincho, "Noto Serif JP", serif;
+  /* 書体はすべて同梱し、どの環境でも同じ見た目にする。英数字は Inter、かなと漢字は Noto Sans JP、見出しは Noto Serif JP、
+     コードは JetBrains Mono で組む。欧文の書体を先に並べ、欧文の書体にない文字は和文の書体に回る。後ろの書体は読めないときの控え。 */
+  --sans: "owldex Inter", "Noto Sans JP Variable", "Hiragino Sans", "Yu Gothic UI", "Yu Gothic", Meiryo, "Noto Sans JP", sans-serif;
+  --mono: "JetBrains Mono Variable", "Noto Sans JP Variable", ui-monospace, Menlo, Consolas, monospace;
   --panel-w: 620px;
   --ease: cubic-bezier(.2, .8, .2, 1);
-  color-scheme: light dark;
+  color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #111111;
-    --fg: #ededed;
-    --body: #c8c8c8;
-    --muted: #b0b0b0;
-    --soft: #8f8f8f;
-    --faint: #6b6b6b;
-    --hover: #1e1e1e;
-    --field: #1c1c1c;
-    --panel: #161616;
-    --code-bg: #181818;
-    --line: #222222;
-    --glass: rgba(24, 24, 24, 0.78);
-    --glass-strong: rgba(28, 28, 28, 0.92);
-    --shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
-    --accent: #6f9bff;
-    --accent-soft: rgba(111, 155, 255, 0.14);
-    --ins: #6fcf86;
-    --ins-bg: rgba(46, 160, 67, 0.16);
-    --del: #ff8a80;
-    --del-bg: rgba(248, 81, 73, 0.16);
-  }
+/* 暗い表示。html の data-theme は、選んだ表示か、選んでいなければ OS の設定に合わせて、頭のスクリプトが付ける。 */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #111111;
+  --fg: #ededed;
+  --body: #c8c8c8;
+  --muted: #b0b0b0;
+  --soft: #8f8f8f;
+  --faint: #6b6b6b;
+  --hover: #1e1e1e;
+  --field: #1c1c1c;
+  --panel: #161616;
+  --code-bg: #181818;
+  --line: #222222;
+  --glass: rgba(24, 24, 24, 0.78);
+  --glass-strong: rgba(28, 28, 28, 0.92);
+  --shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+  --accent: #6f9bff;
+  --accent-soft: rgba(111, 155, 255, 0.14);
+  --quote: #e3b47a;
+  --number: #7fc8da;
+  --term: #b9adff;
+  --xref-l: 66%;
+  --ins: #6fcf86;
+  --ins-bg: rgba(46, 160, 67, 0.16);
+  --del: #ff8a80;
+  --del-bg: rgba(248, 81, 73, 0.16);
 }
 
 * { box-sizing: border-box; }
@@ -69,6 +90,9 @@ body {
   -webkit-font-smoothing: antialiased;
   font-feature-settings: "palt" 0;
   line-break: strict;
+  /* 和文と英数字の間に四分のアキを入れ、行頭と連続する約物の余計なアキを詰める。 */
+  text-autospace: normal;
+  text-spacing-trim: normal;
 }
 
 a { color: var(--muted); text-decoration: none; }
@@ -107,6 +131,8 @@ button { font: inherit; color: inherit; }
 }
 .ib:hover { background: var(--hover); color: var(--fg); }
 .diff-btn.on { color: var(--accent); }
+#theme-toggle > span { display: contents; }
+[data-theme="dark"] #theme-toggle .theme-light, :root:not([data-theme="dark"]) #theme-toggle .theme-dark { display: none; }
 
 .crumbs { display: flex; align-items: center; gap: 2px; min-width: 0; color: var(--faint); }
 .crumbs .sep { color: var(--faint); opacity: .6; padding: 0 2px; }
@@ -123,6 +149,8 @@ button { font: inherit; color: inherit; }
   white-space: nowrap;
 }
 .crumb.strong { font-weight: 500; color: var(--fg); }
+a.crumb { display: inline-flex; align-items: center; text-decoration: none; }
+.crumb-more { width: 32px; height: 32px; margin-left: 2px; }
 .crumb:hover { background: var(--hover); }
 
 /* 重ねて出すもの（小窓、検索の結果、サイドバー）は半透明にし、後ろをぼかす。 */
@@ -293,13 +321,50 @@ table.help code { font: 13px var(--mono); color: var(--fg); }
 html.side-hover #side, html.side-pinned #side { transform: translateX(0); opacity: 1; pointer-events: auto; }
 #side a { padding: 8px 0; color: var(--soft); }
 #side a:hover, #side a.current { color: var(--fg); }
-#side a.l2 { padding-left: 14px; }
-#side a.l3 { padding-left: 28px; }
 #side .gap { height: 40px; flex: none; }
+/* 正本の目次。ノードは開閉でき、開いている文書の下に見出しを置く。 */
+#side .tree { display: flex; flex-direction: column; }
+#side .tree-item > summary { list-style: none; position: relative; cursor: pointer; }
+#side .tree-item > summary::-webkit-details-marker { display: none; }
+#side .tree-item > summary::before {
+  content: "";
+  position: absolute;
+  left: -16px;
+  top: 50%;
+  width: 5px;
+  height: 5px;
+  border-right: 1.5px solid var(--faint);
+  border-bottom: 1.5px solid var(--faint);
+  transform: translateY(-70%) rotate(-45deg);
+  transition: transform 160ms;
+}
+#side details.tree-item[open] > summary::before { transform: translateY(-70%) rotate(45deg); }
+#side .tree-items { padding-left: 14px; display: flex; flex-direction: column; }
+#side .tree-link, #side .toc a { display: flex; align-items: baseline; gap: 8px; padding: 5px 0; }
+#side .tree-link .label, #side .toc a .label { flex: 1; min-width: 0; }
+#side .tree-link.current { font-weight: 500; }
+#side .toc { display: flex; flex-direction: column; margin: 0 0 6px; padding-left: 12px; border-left: 1px solid var(--line); font-size: 13px; }
+#side .toc a { padding: 4px 0; }
+#side .toc a.l2 { padding-left: 12px; }
+#side .toc a.l3 { padding-left: 24px; }
+#side .chg {
+  flex: none;
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
 
 /* ---- 本文と右のパネル ---- */
 
-#body { flex: 1; display: flex; min-height: 0; }
+#body { flex: 1; display: flex; min-height: 0; transition: padding-left 280ms var(--ease); }
+/* 固定したサイドバーは本文に重ねず、本文を右に寄せる。 */
+html.side-pinned #body { padding-left: 280px; }
 
 #main {
   flex: 1 1 0;
@@ -357,6 +422,53 @@ html.dragging { cursor: col-resize; user-select: none; }
 /* ---- 文書 ---- */
 
 .doc { max-width: 40rem; margin: 0 auto; color: var(--fg); overflow-wrap: anywhere; }
+/* 見出しは字面に合わせて詰める。 */
+.doc h1, .doc h2, .doc h3, .doc h4 { font-feature-settings: "palt" 1; }
+/* 本文の印。「」で囲んだ語と数値は控えめな色に、括弧の中は薄く、用語は色と点線の下線にして、載せると定義を出す。 */
+.doc .q { color: var(--quote); }
+.doc .n { color: var(--number); font-variant-numeric: tabular-nums; }
+.doc .p { color: var(--soft); }
+.doc .term {
+  position: relative;
+  color: var(--term);
+  text-decoration: underline dotted color-mix(in srgb, var(--term) 55%, transparent);
+  text-underline-offset: 4px;
+  text-decoration-thickness: 1.5px;
+  cursor: help;
+}
+.doc .term:hover::after, .doc .term:focus-visible::after {
+  content: attr(data-def);
+  position: absolute;
+  left: 0;
+  top: calc(100% + 6px);
+  z-index: 10;
+  width: max-content;
+  max-width: 22rem;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--glass-strong);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  box-shadow: var(--shadow);
+  color: var(--body);
+  font-size: 13px;
+  line-height: 1.7;
+  font-weight: 400;
+  text-decoration: none;
+  white-space: normal;
+  pointer-events: none;
+}
+/* ほかの文書への参照は、行き先の最上位のノードの色の点を前に置く。色相はノードごとに決まる。 */
+.doc a.xref::before {
+  content: "";
+  display: inline-block;
+  width: .45em;
+  height: .45em;
+  margin: 0 .3em .12em .1em;
+  border-radius: 50%;
+  background: hsl(var(--node-hue, 220) 65% var(--xref-l));
+  vertical-align: middle;
+}
 .doc h1 { margin: 0 0 56px; font: 600 44px/1.4 var(--serif); letter-spacing: .04em; }
 .doc h2 { margin: 56px 0 16px; font: 500 21px/1.6 var(--serif); }
 .doc h3 { margin: 40px 0 12px; font: 500 18px/1.6 var(--serif); }
@@ -367,7 +479,8 @@ html.dragging { cursor: col-resize; user-select: none; }
 .doc a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .doc ul, .doc ol { margin: 0 0 1em; padding-left: 1.5em; }
 .doc li > p { margin: 0; }
-.doc code { font: .9em var(--mono); }
+/* 本文の中のコードは、語の途中で折り返さない。収まらないときだけ折り返す。 */
+.doc code { font: .9em var(--mono); overflow-wrap: break-word; }
 .doc :not(pre) > code { padding: 1px 5px; border-radius: 5px; background: var(--code-bg); }
 .doc .title { font-weight: 500; color: var(--soft); font-size: 14px; }
 .doc dl { margin: 0 0 1em; }
@@ -392,20 +505,24 @@ html.dragging { cursor: col-resize; user-select: none; }
 .doc dt.req + dd > :last-child { margin-bottom: 0; }
 .req-title { flex: 1; cursor: pointer; }
 .req-id {
-  position: absolute;
-  left: -6px;
-  top: -6px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  width: 24px;
+  height: 24px;
+  margin: 0 2px;
   border: 0;
   background: transparent;
-  padding: 2px 6px;
+  padding: 0;
   border-radius: 6px;
-  font: 11px/1.6 var(--mono);
   color: var(--faint);
   cursor: copy;
   opacity: 0;
   transition: opacity 160ms;
 }
-dt.req:hover .req-id, .req-id:focus-visible { opacity: 1; }
+dt.req:hover .req-id, .std-row:hover .req-id, .req-id:focus-visible { opacity: 1; }
 .req-id:hover { background: var(--hover); color: var(--fg); }
 .req-id.copied { color: var(--accent); }
 dt.req[data-folded] + dd { display: none; }
@@ -437,17 +554,35 @@ span.cnt { opacity: .6; }
 .doc pre, .code pre {
   position: relative;
   margin: 0;
-  font: 13.5px/1.9 var(--mono);
+  font: 13.5px/1.75 var(--mono);
   tab-size: 4;
   white-space: pre;
 }
 .doc .listingblock, .doc .literalblock { margin: 0 0 1.5em; }
-.doc .listingblock pre, .doc .literalblock pre {
+.doc .literalblock pre {
   padding: 16px 20px;
   border-radius: 10px;
   background: var(--code-bg);
   overflow-x: auto;
 }
+/* ソースのブロックは、言語の名前とコピーのボタンの帯を頭に置き、帯と中身を 1 つの地に載せる。 */
+.doc .listingblock > .content, .doc .listingblock > .code-head { background: var(--code-bg); }
+.doc .listingblock > .code-head {
+  display: flex; align-items: center; justify-content: space-between;
+  height: 34px; padding: 0 8px 0 20px;
+  border-radius: 10px 10px 0 0;
+  border-bottom: 1px solid var(--line);
+  font: 12px var(--mono); color: var(--soft); letter-spacing: .02em;
+}
+.doc .listingblock > .content { border-radius: 0 0 10px 10px; }
+.doc .listingblock pre { padding: 14px 20px 16px; overflow-x: auto; }
+.code-copy {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; padding: 0; border: 0; border-radius: 6px;
+  background: transparent; color: var(--faint); cursor: copy;
+}
+.code-copy:hover { background: var(--hover); color: var(--fg); }
+.code-copy.copied { color: var(--accent); }
 .doc pre code { font: inherit; background: none; padding: 0; }
 
 .code { display: grid; grid-template-columns: auto 1fr; font: 13.5px/2 var(--mono); }
@@ -456,6 +591,8 @@ span.cnt { opacity: .6; }
 .code .src { padding-right: 32px; overflow-x: auto; }
 .code .src code { font: inherit; }
 .source { max-width: 56rem; margin: 0 auto; }
+/* プラグインのページは表や図が広いので、本文より広く使う。 */
+.doc.plugin-page { max-width: 72rem; }
 .source .code .src { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* 行の印は、色分けとは別の層で後ろに敷く */
@@ -465,7 +602,7 @@ span.cnt { opacity: .6; }
 .layer > .d { background: var(--del-bg); }
 .layer > .f { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
 pre:has(> .layer) > code { position: relative; z-index: 1; }
-.doc .listingblock pre { --pad: 16px; }
+.doc .listingblock pre { --pad: 14px; }
 
 /* ---- 差分の強調 ---- */
 
@@ -524,13 +661,32 @@ pre:has(> .layer) > code { position: relative; z-index: 1; }
 .std-detail > td { padding: 0 12px 12px 2.4em; }
 .std-detail table { font-size: 13px; color: var(--muted); }
 .std-subtotal td { color: var(--muted); }
-.std-table tfoot td { font-weight: 600; }
-.std-table tfoot tr:first-child td { padding-top: 14px; }
+.std-table td.nw { white-space: nowrap; }
+.std-totals td { font-weight: 600; }
+.std-totals tr:last-child td { padding-bottom: 14px; }
+.std-table td.req-cell { min-width: 16em; }
+.std-table td > .req-id { margin-left: 4px; width: 20px; height: 20px; }
 .std-out { display: none; }
 .std-diagram {
+  position: relative;
   margin: 0 0 1.5em; max-height: 100vh; overflow: hidden;
+  border-radius: 12px; background: var(--panel);
   cursor: grab; touch-action: none; user-select: none;
 }
+/* 拡大と移動ができると分かるよう、右上に操作を置く。普段は文字を控えめにし、図に載せると濃くする。 */
+.std-diagram-tools {
+  position: absolute; top: 6px; right: 6px; z-index: 1;
+  display: flex; align-items: center; gap: 2px; padding: 2px;
+  border-radius: 10px; background: var(--bg);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, .08);
+  cursor: default; color: var(--soft); transition: color 160ms;
+}
+.std-diagram:hover .std-diagram-tools, .std-diagram-tools:focus-within { color: var(--muted); }
+.std-diagram-tools .ib { width: 28px; height: 28px; border-radius: 8px; color: inherit; }
+.std-diagram-scale { min-width: 3.4em; font-size: 12px; color: var(--muted); text-align: center; font-variant-numeric: tabular-nums; }
+.std-diagram-hint { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px 0 6px; font-size: 12px; color: var(--soft); white-space: nowrap; }
+.std-diagram.moved .std-diagram-hint { display: none; }
+.std-diagram:not(.moved) [data-zoom="reset"] { opacity: .35; }
 .std-diagram.dragging { cursor: grabbing; }
 .std-diagram-view { transform-origin: 0 0; }
 .std-diagram-view > svg { display: block; max-width: 100%; height: auto; }
@@ -548,16 +704,15 @@ pre:has(> .layer) > code { position: relative; z-index: 1; }
 .hljs-emphasis { font-style: italic; }
 .hljs-strong { font-weight: 600; }
 
-@media (prefers-color-scheme: dark) {
-  .hljs-comment, .hljs-quote { color: #7d7d7d; }
-  .hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-section, .hljs-doctag { color: #d38aea; }
-  .hljs-string, .hljs-regexp, .hljs-addition, .hljs-attribute, .hljs-meta .hljs-string { color: #9ccc7a; }
-  .hljs-number, .hljs-symbol, .hljs-bullet, .hljs-link { color: #e5a35a; }
-  .hljs-title, .hljs-title.function_, .hljs-function .hljs-title { color: #7fb0ff; }
-  .hljs-type, .hljs-built_in, .hljs-title.class_, .hljs-class .hljs-title { color: #e7c07b; }
-  .hljs-attr, .hljs-variable, .hljs-template-variable, .hljs-name, .hljs-selector-id, .hljs-selector-class { color: #f28b82; }
-  .hljs-meta, .hljs-deletion { color: #9a9a9a; }
-  .switch { background: #3a3a3a; }
+[data-theme="dark"] .hljs-comment, [data-theme="dark"] .hljs-quote { color: #7d7d7d; }
+[data-theme="dark"] .hljs-keyword, [data-theme="dark"] .hljs-selector-tag, [data-theme="dark"] .hljs-literal, [data-theme="dark"] .hljs-section, [data-theme="dark"] .hljs-doctag { color: #d38aea; }
+[data-theme="dark"] .hljs-string, [data-theme="dark"] .hljs-regexp, [data-theme="dark"] .hljs-addition, [data-theme="dark"] .hljs-attribute, [data-theme="dark"] .hljs-meta .hljs-string { color: #9ccc7a; }
+[data-theme="dark"] .hljs-number, [data-theme="dark"] .hljs-symbol, [data-theme="dark"] .hljs-bullet, [data-theme="dark"] .hljs-link { color: #e5a35a; }
+[data-theme="dark"] .hljs-title, [data-theme="dark"] .hljs-title.function_, [data-theme="dark"] .hljs-function .hljs-title { color: #7fb0ff; }
+[data-theme="dark"] .hljs-type, [data-theme="dark"] .hljs-built_in, [data-theme="dark"] .hljs-title.class_, [data-theme="dark"] .hljs-class .hljs-title { color: #e7c07b; }
+[data-theme="dark"] .hljs-attr, [data-theme="dark"] .hljs-variable, [data-theme="dark"] .hljs-template-variable, [data-theme="dark"] .hljs-name, [data-theme="dark"] .hljs-selector-id, [data-theme="dark"] .hljs-selector-class { color: #f28b82; }
+[data-theme="dark"] .hljs-meta, [data-theme="dark"] .hljs-deletion { color: #9a9a9a; }
+[data-theme="dark"] .switch { background: #3a3a3a; }
 }
 
 @media (prefers-reduced-motion: reduce) {

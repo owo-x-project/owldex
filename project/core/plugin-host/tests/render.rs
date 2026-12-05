@@ -160,7 +160,7 @@ fn 表の列とまとまりと小計と合計と内訳とセルの種類を受�
 
 // owldex-test: ui.standard-table
 #[test]
-fn host_の関数で表を_markdown_にし_前の文とまとまりの名前と小計と合計を並べ_内訳を入れない() {
+fn host_の関数で表を_markdown_にし_前の文と合計とまとまりの名前と小計を並べ_内訳を入れない() {
     let root = common::temp_repo("probe");
     let host = probe(&root);
     let (files, ws, code) = args(&root);
@@ -184,6 +184,8 @@ fn host_の関数で表を_markdown_にし_前の文とまとまりの名前と�
 
 | 名前 | 量 | 先 |
 | --- | ---: | --- |
+| 新規の合計 | 21.00 |  |
+| 合計 | 231.00 |  |
 | **新規** |  |  |
 | a1 | 1.00 |  |
 | a2 | 2.00 |  |
@@ -200,8 +202,6 @@ fn host_の関数で表を_markdown_にし_前の文とまとまりの名前と�
 | b5 | 50.00 |  |
 | b6 | 60.00 |  |
 | 小計 | 210.00 |  |
-| 新規の合計 | 21.00 |  |
-| 合計 | 231.00 |  |
 ";
     assert_eq!(md, expected);
     assert_eq!(

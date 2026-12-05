@@ -1,6 +1,10 @@
 ["ui.readable"]
-note = "日本語の組版、目次、ダークモード、コードの色分けを備えた文書のページ"
+note = "日本語の組版、目次、ライトとダークの切り替え、同梱した書体、コードの色分けを備えた文書のページ"
 screen = 2
+
+["ui.prose-marks"]
+note = "用語の定義、かぎ括弧、括弧の中、数値、リンクの行き先の色の印"
+mechanism = 1
 
 ["ui.minimal"]
 note = "見た目の方針で、作業は各ページで数える"
@@ -11,6 +15,14 @@ mechanism = 1
 
 ["ui.requirement-cards"]
 note = "要件の見出し、ID のコピー、設計とテストと実装の数の印"
+screen = 1
+
+["ui.no-requirement-ids"]
+note = "要件の ID を出さず、見出しとセルにコピーのボタンを置く"
+small-mechanism = 1
+
+["ui.spec-tree"]
+note = "サイドバーの正本全体の木と、ノードだけのパンくずと下の階層の一覧"
 screen = 1
 
 ["ui.code-preview"]
@@ -46,7 +58,7 @@ note = "正本の中、文書の横、プラグインのページ、付随ファ
 screen = 4
 
 ["ui.standard-table"]
-note = "並べ替え、絞り込み、行を開く、小計と合計の表の部品"
+note = "並べ替え、絞り込み、行を開く、小計と合計、要件のセル、縮めた数値の表の部品"
 screen = 1
 
 ["ui.standard-diagram"]

@@ -52,6 +52,59 @@ pub fn lines(old: &str, new: &str) -> Vec<Line> {
     out
 }
 
+/// `old` と `new` を行ごとに比べた、続いて変わった行のまとまりの数。
+pub fn change_count(old: &str, new: &str) -> usize {
+    TextDiff::from_lines(old, new)
+        .ops()
+        .iter()
+        .filter(|op| op.tag() != DiffTag::Equal)
+        .count()
+}
+
+/// 印を付けた文書の、目次に載せる見出し（`id` のある `h2` から `h4`）ごとの変更の数。
+/// 印の付いた要素を 1 つと数え、その中は数えない。印の付いた要素が見出しを含むときは、含む見出しごとに 1 つと数える。
+pub fn section_changes(nodes: &[Node]) -> BTreeMap<String, usize> {
+    fn heading_id(e: &Element) -> Option<&str> {
+        matches!(e.name.as_str(), "h2" | "h3" | "h4")
+            .then(|| e.attr("id"))
+            .flatten()
+    }
+    fn marked(e: &Element) -> bool {
+        e.has_class("diff-ins") || e.has_class("diff-del") || e.has_class("diff-mod")
+    }
+    fn go(nodes: &[Node], current: &mut Option<String>, out: &mut BTreeMap<String, usize>) {
+        for n in nodes {
+            let Node::Element(e) = n else { continue };
+            if let Some(id) = heading_id(e) {
+                *current = Some(id.to_string());
+            }
+            if marked(e) {
+                let mut inner = vec![];
+                walk(std::slice::from_ref(n), &mut |x| {
+                    if let Some(id) = heading_id(x) {
+                        inner.push(id.to_string());
+                    }
+                });
+                if inner.is_empty() {
+                    if let Some(c) = current {
+                        *out.entry(c.clone()).or_default() += 1;
+                    }
+                } else {
+                    for id in &inner {
+                        *out.entry(id.clone()).or_default() += 1;
+                    }
+                    *current = inner.pop();
+                }
+            } else {
+                go(&e.children, current, out);
+            }
+        }
+    }
+    let mut out = BTreeMap::new();
+    go(nodes, &mut None, &mut out);
+    out
+}
+
 /// 比べずに、新しい版の行をそのまま並べる。
 pub fn plain_lines(text: &str) -> Vec<Line> {
     text.lines()
@@ -168,25 +221,55 @@ fn align(old: &[Node], new: &mut Vec<Node>, ctx: &Ctx) {
             _ => String::new(),
         })
         .collect();
+    // 中身（行の番号を除く）まで同じブロックを先に対応付け、残りを種類と見出しで対応付けて比べる。
+    let old_full: Vec<String> = old_els.iter().map(|e| bare(e)).collect();
+    let new_full: Vec<String> = new_idx
+        .iter()
+        .map(|&i| match &new[i] {
+            Node::Element(e) => bare(e),
+            _ => String::new(),
+        })
+        .collect();
+    let old_full: Vec<String> = old_keys
+        .iter()
+        .zip(old_full)
+        .map(|(k, f)| format!("{k}\0{f}"))
+        .collect();
+    let new_full: Vec<String> = new_keys
+        .iter()
+        .zip(new_full)
+        .map(|(k, f)| format!("{k}\0{f}"))
+        .collect();
     // 新しい版の何番目の要素の前に、どの古い要素を挟むか。
     let mut removed: Vec<(usize, Element)> = vec![];
-    for op in capture_diff_slices(Algorithm::Myers, &old_keys, &new_keys) {
+    for op in capture_diff_slices(Algorithm::Myers, &old_full, &new_full) {
         let (tag, o, n) = op.as_tag_tuple();
-        match tag {
-            DiffTag::Equal => {
-                for (oi, ni) in o.zip(n) {
-                    if let Node::Element(e) = &mut new[new_idx[ni]] {
-                        compare(old_els[oi], e, ctx);
+        if tag == DiffTag::Equal {
+            continue;
+        }
+        for sub in capture_diff_slices(Algorithm::Myers, &old_keys[o.clone()], &new_keys[n.clone()])
+        {
+            let (tag, so, sn) = sub.as_tag_tuple();
+            let (so, sn) = (
+                so.start + o.start..so.end + o.start,
+                sn.start + n.start..sn.end + n.start,
+            );
+            match tag {
+                DiffTag::Equal => {
+                    for (oi, ni) in so.zip(sn) {
+                        if let Node::Element(e) = &mut new[new_idx[ni]] {
+                            compare(old_els[oi], e, ctx);
+                        }
                     }
                 }
-            }
-            DiffTag::Delete | DiffTag::Insert | DiffTag::Replace => {
-                for oi in o {
-                    removed.push((n.start, removed_copy(old_els[oi])));
-                }
-                for ni in n {
-                    if let Node::Element(e) = &mut new[new_idx[ni]] {
-                        e.add_class("diff-ins");
+                DiffTag::Delete | DiffTag::Insert | DiffTag::Replace => {
+                    for oi in so {
+                        removed.push((sn.start, removed_copy(old_els[oi])));
+                    }
+                    for ni in sn {
+                        if let Node::Element(e) = &mut new[new_idx[ni]] {
+                            e.add_class("diff-ins");
+                        }
                     }
                 }
             }
@@ -198,6 +281,21 @@ fn align(old: &[Node], new: &mut Vec<Node>, ctx: &Ctx) {
     }
 }
 
+/// 2 つのブロックが、ソースの行の番号（`data-source-line`）のほかは同じか。
+/// 前に足したり消したりして行がずれただけのブロックを、変わったものとしない。
+fn same(a: &Element, b: &Element) -> bool {
+    bare(a) == bare(b)
+}
+
+/// ソースの行の番号（`data-source-line`）を除いた HTML。
+fn bare(e: &Element) -> String {
+    let mut e = e.clone();
+    let mut strip = |x: &mut Element| x.attrs.retain(|(k, _)| k != "data-source-line");
+    strip(&mut e);
+    super::html::walk_mut(&mut e.children, &mut strip);
+    e.to_html()
+}
+
 fn removed_copy(e: &Element) -> Element {
     let mut e = e.clone();
     e.add_class("diff-del");
@@ -206,7 +304,7 @@ fn removed_copy(e: &Element) -> Element {
 
 /// 対応付けた 2 つのブロックを比べる。
 fn compare(old: &Element, new: &mut Element, ctx: &Ctx) {
-    if old.to_html() == new.to_html() {
+    if same(old, new) {
         return;
     }
     let class = new.first_class().to_string();
@@ -278,7 +376,7 @@ fn align_items(old: &Element, new: &mut Element, ctx: &Ctx) {
             && let Node::Element(dd) = &mut new.children[*dd_i]
         {
             match old_dd {
-                Some(od) if od.to_html() != dd.to_html() => {
+                Some(od) if !same(od, dd) => {
                     align(&od.children, &mut dd.children, ctx);
                 }
                 Some(_) => {}
@@ -488,6 +586,37 @@ mod tests {
         let mut new = parse(new);
         mark(&old, &mut new);
         to_html(&new)
+    }
+
+    #[test]
+    fn 行がずれただけのブロックには印を付けない() {
+        let out = run(
+            "<div class=\"paragraph\" data-source-line=\"1\"><p>あ</p></div><div class=\"paragraph\" data-source-line=\"3\"><p>い</p></div>",
+            "<div class=\"paragraph\" data-source-line=\"1\"><p>新</p></div><div class=\"paragraph\" data-source-line=\"3\"><p>あ</p></div><div class=\"paragraph\" data-source-line=\"5\"><p>い</p></div>",
+        );
+        assert_eq!(out.matches("diff-").count(), 1, "{out}");
+        assert!(
+            out.contains("paragraph diff-ins\" data-source-line=\"1\""),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn 見出しごとに変更の数を数える() {
+        let nodes = parse(
+            "<p class=\"diff-mod\">頭</p><h2 id=\"a\">A</h2><div class=\"diff-ins\"><p class=\"diff-mod\">x</p></div><p class=\"diff-del\">y</p>\
+             <div class=\"sect2\"><h3 id=\"b\">B</h3><p>z</p></div><div class=\"sect2 diff-ins\"><h3 id=\"c\">C</h3><p>w</p></div>",
+        );
+        let c = section_changes(&nodes);
+        assert_eq!(c.get("a"), Some(&2));
+        assert_eq!(c.get("b"), None);
+        assert_eq!(c.get("c"), Some(&1));
+    }
+
+    #[test]
+    fn 変わった行のまとまりを数える() {
+        assert_eq!(change_count("a\nb\nc\n", "a\nB\nc\nd\n"), 2);
+        assert_eq!(change_count("a\n", "a\n"), 0);
     }
 
     #[test]

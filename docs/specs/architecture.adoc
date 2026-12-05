@@ -46,6 +46,7 @@ image::owldex.component.d2[owldex の構成要素と依存]
 * PDF への書き出しは Typst を使い、公式プラグインとして提供する。PDF のプラグインには、日本語と欧文のフォントとして Noto Sans JP の静的な Regular と Bold を、等幅のフォントとして Typst が同梱する DejaVu Sans Mono を同梱する。
 * 図の公式プラグインは、本家の D2 を標準の Go でビルドし、componentize-go でコンポーネントにする。
 * 公式プラグインに同梱したフォントのライセンスの文面は、そのプラグインの GitHub Releases に添える。
+* UI には、Inter、Noto Sans JP、Noto Serif JP、JetBrains Mono の可変の書体を同梱する。
 
 == 置き場
 

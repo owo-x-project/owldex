@@ -166,19 +166,29 @@ impl model::Source for Host {
 
 /// 標準の部品の表を、まとまりの名前、行、小計、合計の行に並べる。内訳は入れない。
 fn view_table(t: types::Table) -> ViewTable {
-    let decimals: Vec<u8> = t.columns.iter().map(|c| c.decimals).collect();
+    let formats: Vec<(u8, bool)> = t.columns.iter().map(|c| (c.decimals, c.compact)).collect();
     let cells = |cells: Vec<types::Cell>| -> Vec<String> {
         cells
             .into_iter()
             .enumerate()
             .map(|(i, c)| match c {
                 types::Cell::Text(s) => s,
-                types::Cell::Number(n) => model::number(n, decimals.get(i).copied().unwrap_or(0)),
+                types::Cell::Number(n) => match formats.get(i).copied().unwrap_or((0, false)) {
+                    (d, true) => model::compact_number(n, d),
+                    (d, false) => model::number(n, d),
+                },
                 types::Cell::Link(l) => l.text,
+                types::Cell::Requirement(r) => r.heading,
             })
             .collect()
     };
     let mut rows = vec![];
+    for total in t.totals {
+        rows.push(ViewRow {
+            kind: "total",
+            cells: cells(total),
+        });
+    }
     for g in t.groups {
         if !g.name.is_empty() {
             rows.push(ViewRow {
@@ -198,12 +208,6 @@ fn view_table(t: types::Table) -> ViewTable {
                 cells: cells(s),
             });
         }
-    }
-    for total in t.totals {
-        rows.push(ViewRow {
-            kind: "total",
-            cells: cells(total),
-        });
     }
     ViewTable {
         lead: t.lead,

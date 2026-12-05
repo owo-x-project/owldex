@@ -228,6 +228,12 @@ fn wit_cell(c: &table::Cell) -> types::Cell {
     match c {
         table::Cell::Text(s) => types::Cell::Text(s.clone()),
         table::Cell::Number(n) => types::Cell::Number(*n),
+        table::Cell::Requirement { id, heading } => {
+            types::Cell::Requirement(types::RequirementCell {
+                id: id.clone(),
+                heading: heading.clone(),
+            })
+        }
     }
 }
 
@@ -242,6 +248,7 @@ fn wit_columns(columns: &[table::Column]) -> Vec<types::Column> {
             heading: c.heading.clone(),
             numeric: c.numeric,
             decimals: c.decimals,
+            compact: c.compact,
         })
         .collect()
 }

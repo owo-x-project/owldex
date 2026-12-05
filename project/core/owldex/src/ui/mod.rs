@@ -9,6 +9,7 @@ mod html;
 mod icons;
 mod page;
 mod part;
+mod prose;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -36,12 +37,17 @@ use crate::{
     daemon::{Daemon, MAIN_NAME},
     repo,
 };
-use page::{Crumb, DiffMenu, Frame, Item, Panel};
+use page::{Crumb, DiffMenu, Frame, Item, Panel, TreeItem};
 
 const APP_JS: &str = include_str!("../../ui/app.js");
 const APP_CSS: &str = include_str!("../../ui/app.css");
 const IDIOMORPH_JS: &str = include_str!("../../ui/vendor/idiomorph-0.8.0/idiomorph.min.js");
 const HIGHLIGHT_JS: &str = include_str!("../../ui/vendor/highlight.js-11.12.0/highlight.min.js");
+include!(concat!(env!("OUT_DIR"), "/fonts.rs"));
+
+/// 英数字を組む欧文の書体。Inter の可変フォントの、ラテン文字の範囲だけのもの。
+const INTER_WOFF2: &[u8] =
+    include_bytes!("../../ui/vendor/inter-5.3.0/inter-latin-wght-normal.woff2");
 
 type Params = BTreeMap<String, String>;
 
@@ -111,6 +117,37 @@ fn asset(name: &str) -> Response {
         "app.css" => (APP_CSS, "text/css; charset=utf-8"),
         "idiomorph.js" => (IDIOMORPH_JS, "text/javascript; charset=utf-8"),
         "highlight.js" => (HIGHLIGHT_JS, "text/javascript; charset=utf-8"),
+        n if n.starts_with("fonts/") => {
+            let Some((name, data)) = FONTS
+                .iter()
+                .find(|(f, _)| Some(*f) == n.strip_prefix("fonts/"))
+            else {
+                return not_found();
+            };
+            let ty = if name.ends_with(".css") {
+                "text/css; charset=utf-8"
+            } else {
+                "font/woff2"
+            };
+            return (
+                [
+                    (header::CONTENT_TYPE, ty),
+                    (header::CACHE_CONTROL, "max-age=31536000, immutable"),
+                ],
+                *data,
+            )
+                .into_response();
+        }
+        "inter.woff2" => {
+            return (
+                [
+                    (header::CONTENT_TYPE, "font/woff2"),
+                    (header::CACHE_CONTROL, "max-age=31536000, immutable"),
+                ],
+                INTER_WOFF2,
+            )
+                .into_response();
+        }
         _ => return not_found(),
     };
     ([(header::CONTENT_TYPE, ty)], body).into_response()
@@ -372,6 +409,8 @@ impl Ctx<'_> {
             let code = self.open_code();
             let keep = self.keep_query();
             let prefix = self.snap.prefix();
+            let terms = self.terms(parent(spec_path));
+            let node_hues = self.node_hues();
             let decor = doc::Decor {
                 spec_path,
                 prefix: &prefix,
@@ -379,8 +418,16 @@ impl Ctx<'_> {
                 counts: &counts,
                 plugins: &plugins,
                 open_code: code.as_ref().map(|(k, id)| (k.as_str(), id.as_str())),
+                terms: &terms,
+                nodes: &node_hues,
             };
-            let toc = doc::decorate(&mut nodes, &decor);
+            let mut toc = doc::decorate(&mut nodes, &decor);
+            if old.is_some() {
+                let changes = diff::section_changes(&nodes);
+                for e in toc.iter_mut() {
+                    e.changes = changes.get(&e.id).copied().unwrap_or(0);
+                }
+            }
             let body = html::to_html(&nodes);
             (
                 html! {
@@ -561,6 +608,57 @@ impl Ctx<'_> {
             .collect()
     }
 
+    /// ノード `node` の文書で使える用語と定義。ルートから `node` までの各ノードの `index.adoc` の
+    /// `== 用語` の節から集め、同じ用語は下のノードの定義を使う。
+    fn terms(&self, node: &str) -> Vec<(String, String)> {
+        let mut paths = vec![String::new()];
+        let mut path = String::new();
+        for seg in node.split('/').filter(|s| !s.is_empty()) {
+            path = owldex_model::join(&path, seg);
+            paths.push(path.clone());
+        }
+        let mut out: Vec<(String, String)> = vec![];
+        for p in paths {
+            let Some(d) = self.snap.ws.document(&owldex_model::join(&p, "index.adoc")) else {
+                continue;
+            };
+            for (term, def) in prose::glossary(&d.source) {
+                out.retain(|(t, _)| *t != term);
+                out.push((term, def));
+            }
+        }
+        out
+    }
+
+    /// 最上位のノード（ルートは空の名前）ごとの、名前と、参照の印に使う色相。色相は名前の順に黄金角ずつずらす。
+    fn node_hues(&self) -> BTreeMap<String, (String, u16)> {
+        let mut out = BTreeMap::new();
+        out.insert(String::new(), (self.node_title(""), 220));
+        if let Some(root) = self.snap.ws.node("") {
+            for (i, c) in root.children.iter().enumerate() {
+                let hue = ((i as f64 + 1.0) * 137.508).rem_euclid(360.0) as u16;
+                out.insert(c.clone(), (self.node_title(c), hue));
+            }
+        }
+        out
+    }
+
+    /// 要件を開く URL。要件を書いた文書がなければ `None`。
+    fn requirement_url(&self, id: &str) -> Option<String> {
+        let doc = self
+            .snap
+            .ws
+            .documents
+            .iter()
+            .find(|d| d.requirements().any(|(i, _)| i == id))?;
+        Some(format!(
+            "{}/specs/{}{}#{id}",
+            self.snap.prefix(),
+            doc.path,
+            self.keep_query()
+        ))
+    }
+
     /// プラグインの表示を HTML にする。誤りは表示の位置に短く示す。
     fn render_plugin(
         &self,
@@ -578,7 +676,7 @@ impl Ctx<'_> {
             target,
         );
         match result {
-            Ok(Some(f)) => Some(fragment(host, plugin, f)),
+            Ok(Some(f)) => Some(fragment(host, plugin, f, &|id| self.requirement_url(id))),
             Ok(None) => None,
             Err(e) => Some(html! { p .plugin-error { (e.to_string()) } }),
         }
@@ -861,6 +959,9 @@ impl Ctx<'_> {
         target: Option<&Target>,
     ) -> Response {
         let mut f = self.base_frame(title, node, doc, toc, links, main, panel);
+        if let Some(t) = target {
+            f.tree = self.tree("", node, doc, &self.doc_changes(t));
+        }
         f.diff = self.diff_menu(branch);
         f.diff_worktree = match target {
             Some(Target::Worktree(n, _)) => Some(n.clone()),
@@ -885,6 +986,8 @@ impl Ctx<'_> {
             worktree: self.snap.name.clone(),
             diff_worktree: None,
             crumbs: self.crumbs(node, doc),
+            children: self.child_nodes(node),
+            tree: self.tree("", node, doc, &BTreeMap::new()),
             toc,
             links,
             q: String::new(),
@@ -937,15 +1040,40 @@ impl Ctx<'_> {
         }
     }
 
-    /// worktree の名前、ノードのパス、文書の名前のパンくずリスト。
+    /// ノードの名前。`index.adoc` のタイトル、なければディレクトリの名前。
+    fn node_title(&self, path: &str) -> String {
+        self.snap
+            .ws
+            .document(&owldex_model::join(path, "index.adoc"))
+            .and_then(|d| d.title.as_ref().map(|(t, _)| t.clone()))
+            .unwrap_or_else(|| {
+                if path.is_empty() {
+                    "docs/specs".to_string()
+                } else {
+                    path.rsplit('/').next().unwrap_or(path).to_string()
+                }
+            })
+    }
+
+    /// ノードを開く URL。
+    fn node_url(&self, path: &str) -> String {
+        let slash = if path.is_empty() { "" } else { "/" };
+        format!(
+            "{}/specs/{path}{slash}{}",
+            self.snap.prefix(),
+            self.keep_query()
+        )
+    }
+
+    // owldex-impl: ui.spec-tree
+    /// worktree の名前と、ルートから今のノードまでのノードのパンくずリスト。ノードはタイトルで示す。
     fn crumbs(&self, node: &str, doc: Option<&str>) -> Vec<Crumb> {
-        let ws = &self.snap.ws;
-        let keep = self.keep_query();
         let here = doc.map_or_else(|| node.to_string(), str::to_string);
         let mut out = vec![Crumb {
             label: label_of(&self.snap.name).to_string(),
             tip: "worktree を切り替える",
             strong: true,
+            url: None,
             menu: self
                 .snap
                 .worktrees
@@ -963,76 +1091,114 @@ impl Ctx<'_> {
                 })
                 .collect(),
         }];
+        if !self.snap.ws.has_specs {
+            return out;
+        }
         let mut path = String::new();
+        out.push(Crumb {
+            label: self.node_title(""),
+            tip: "ノードを開く",
+            strong: false,
+            url: Some(self.node_url("")),
+            menu: vec![],
+        });
         for seg in node.split('/').filter(|s| !s.is_empty()) {
-            let parent_path = path.clone();
             path = owldex_model::join(&path, seg);
-            let siblings = ws
-                .node(&parent_path)
-                .map(|n| n.children.clone())
-                .unwrap_or_default();
             out.push(Crumb {
-                label: seg.to_string(),
-                tip: "ノードを切り替える",
+                label: self.node_title(&path),
+                tip: "ノードを開く",
                 strong: false,
-                menu: siblings
-                    .iter()
-                    .map(|c| Item {
-                        label: c.clone(),
-                        url: format!(
-                            "{}/specs/{}/{keep}",
-                            self.snap.prefix(),
-                            owldex_model::join(&parent_path, c)
-                        ),
-                        current: *c == seg,
-                    })
-                    .collect(),
+                url: Some(self.node_url(&path)),
+                menu: vec![],
             });
         }
-        // 下のノードと、同じノードのほかの文書。
-        let docs: Vec<String> = ws
+        out
+    }
+
+    /// パンくずリストの末尾のボタンで開く、今のノードの下のノード。
+    fn child_nodes(&self, node: &str) -> Vec<Item> {
+        self.snap
+            .ws
             .node(node)
             .map(|n| {
-                n.files
+                n.children
                     .iter()
-                    .filter(|f| f.ends_with(".adoc"))
-                    .cloned()
+                    .map(|c| {
+                        let p = owldex_model::join(node, c);
+                        Item {
+                            label: self.node_title(&p),
+                            url: self.node_url(&p),
+                            current: false,
+                        }
+                    })
                     .collect()
             })
-            .unwrap_or_default();
-        let children: Vec<String> = ws
-            .node(node)
-            .map(|n| n.children.clone())
-            .unwrap_or_default();
-        let file = doc.map(|d| d.rsplit('/').next().unwrap_or(d).to_string());
-        let mut menu: Vec<Item> = docs
-            .iter()
-            .map(|f| Item {
-                label: f.clone(),
-                url: format!(
-                    "{}/specs/{}{keep}",
-                    self.snap.prefix(),
-                    owldex_model::join(node, f)
-                ),
-                current: file.as_deref() == Some(f.as_str()),
-            })
-            .collect();
-        menu.extend(children.iter().map(|c| Item {
-            label: format!("{c}/"),
-            url: format!(
-                "{}/specs/{}/{keep}",
-                self.snap.prefix(),
-                owldex_model::join(node, c)
-            ),
-            current: false,
-        }));
-        if !menu.is_empty() {
-            out.push(Crumb {
-                label: file.unwrap_or_else(|| "…".to_string()),
-                tip: "文書を切り替える",
-                strong: false,
-                menu,
-            });
+            .unwrap_or_default()
+    }
+
+    // owldex-impl: ui.spec-tree
+    /// 正本の目次。`doc` は開いている文書、`node` は開いているノード。`changes` は文書ごとの変更の数。
+    fn tree(
+        &self,
+        path: &str,
+        node: &str,
+        doc: Option<&str>,
+        changes: &BTreeMap<String, usize>,
+    ) -> TreeItem {
+        let ws = &self.snap.ws;
+        let index = owldex_model::join(path, "index.adoc");
+        let on_specs = self.rest.starts_with("/specs");
+        let current = doc == Some(index.as_str()) || (on_specs && doc.is_none() && node == path);
+        let open = path.is_empty() || node == path || node.starts_with(&format!("{path}/"));
+        let mut items = vec![];
+        let mut total = changes.get(&index).copied().unwrap_or(0);
+        if let Some(n) = ws.node(path) {
+            for f in n
+                .files
+                .iter()
+                .filter(|f| f.ends_with(".adoc") && *f != "index.adoc")
+            {
+                let p = owldex_model::join(path, f);
+                let label = ws
+                    .document(&p)
+                    .and_then(|d| d.title.as_ref().map(|(t, _)| t.clone()))
+                    .unwrap_or_else(|| f.clone());
+                let c = changes.get(&p).copied().unwrap_or(0);
+                total += c;
+                items.push(TreeItem {
+                    label,
+                    url: format!("{}/specs/{p}{}", self.snap.prefix(), self.keep_query()),
+                    current: doc == Some(p.as_str()),
+                    open: false,
+                    changes: c,
+                    items: vec![],
+                });
+            }
+            for c in &n.children {
+                let child = self.tree(&owldex_model::join(path, c), node, doc, changes);
+                total += child.changes;
+                items.push(child);
+            }
+        }
+        TreeItem {
+            label: self.node_title(path),
+            url: self.node_url(path),
+            current,
+            open,
+            changes: total,
+            items,
+        }
+    }
+
+    /// 文書ごとの、比べる相手からの変更の数（行の比べで、続いて変わった行のまとまりの数）。
+    fn doc_changes(&self, target: &Target) -> BTreeMap<String, usize> {
+        let mut out = BTreeMap::new();
+        for d in &self.snap.ws.documents {
+            let (old, _) = self.old_text(target, &format!("docs/specs/{}", d.path));
+            let n = diff::change_count(old.as_deref().unwrap_or(""), &d.source);
+            if n > 0 {
+                out.insert(d.path.clone(), n);
+            }
         }
         out
     }
@@ -1057,10 +1223,10 @@ fn plugin_title(name: &str) -> String {
 }
 
 /// プラグインが返した表示を HTML にする。
-fn fragment(host: &PluginHost, plugin: &str, f: Fragment) -> Markup {
+fn fragment(host: &PluginHost, plugin: &str, f: Fragment, req_url: part::RequirementUrl) -> Markup {
     match f {
         Fragment::Markup(m) => html! { div .plugin-markup { (PreEscaped(m)) } },
-        Fragment::Table(t) => part::table(&t),
+        Fragment::Table(t) => part::table(&t, req_url),
         Fragment::Diagram(svg) => part::diagram(&svg),
         Fragment::Custom { name, data } => {
             let scripts: Vec<String> = host

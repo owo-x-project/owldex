@@ -21,6 +21,8 @@ interface types {
         numeric: bool,
         /// 数値を示す小数の桁数
         decimals: u8,
+        /// 千以上の数値を、K、M、G を付けて 3 桁ほどに縮めて示す
+        compact: bool,
     }
 
     record link-cell {
@@ -29,10 +31,18 @@ interface types {
         href: string,
     }
 
+    /// 要件を指すセル。ID は示さない
+    record requirement-cell {
+        id: string,
+        /// 示す見出し
+        heading: string,
+    }
+
     variant cell {
         text(string),
         number(f64),
         link(link-cell),
+        requirement(requirement-cell),
     }
 
     /// 行の内訳。WIT は再帰する型を書けないので、内訳の行はもう開けない

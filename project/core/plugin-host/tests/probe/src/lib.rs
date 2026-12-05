@@ -451,6 +451,7 @@ fn sample_table() -> types::Table {
         heading: h.to_string(),
         numeric,
         decimals,
+        compact: false,
     };
     let text = |s: &str| Cell::Text(s.to_string());
     let row = |name: &str, n: f64| Row {

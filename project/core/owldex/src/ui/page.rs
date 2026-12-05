@@ -16,6 +16,11 @@ pub struct Frame {
     /// 比べている相手が worktree なら、その名前（メインの worktree は空）。
     pub diff_worktree: Option<String>,
     pub crumbs: Vec<Crumb>,
+    /// パンくずリストの末尾のボタンで開く、下のノード。
+    pub children: Vec<Item>,
+    /// 正本の目次。ルートのノード。
+    pub tree: TreeItem,
+    /// 開いている文書の見出し。目次の中の、開いている文書の下に置く。
     pub toc: Vec<TocEntry>,
     /// プラグインのページと、文書の横の表示への入り口。
     pub links: Vec<Item>,
@@ -26,12 +31,26 @@ pub struct Frame {
     pub panel: Option<Panel>,
 }
 
-/// パンくずリストの 1 項目と、押すと開く、同じ階層のほかの項目。
+/// パンくずリストの 1 項目。`url` があればリンクに、なければ押すと `menu` を開くボタンにする。
 pub struct Crumb {
     pub label: String,
     pub tip: &'static str,
     pub strong: bool,
+    pub url: Option<String>,
     pub menu: Vec<Item>,
+}
+
+/// 正本の目次の 1 項目（ノードか文書）。ノードの `items` は、ノードの文書（`index.adoc` を除く）と下のノード。
+pub struct TreeItem {
+    pub label: String,
+    pub url: String,
+    /// 開いている文書か、ノードなら `index.adoc` を開いているか。
+    pub current: bool,
+    /// 開いている場所を含むノード。
+    pub open: bool,
+    /// 差分を出しているときの変更の数。ノードは下のものを合わせた数。
+    pub changes: usize,
+    pub items: Vec<TreeItem>,
 }
 
 pub struct Item {
@@ -60,6 +79,19 @@ pub struct Panel {
     pub body: Markup,
 }
 
+/// 選んだ表示（`owldex.theme` に `light` か `dark`）があればそれを、なければ OS の設定を `data-theme` にする。
+/// 選んでいない間は、OS の設定が変わったら追う。
+const THEME_SCRIPT: &str = "(()=>{const r=document.documentElement,m=matchMedia('(prefers-color-scheme: dark)');\
+const pick=()=>{let t=null;try{t=localStorage.getItem('owldex.theme')}catch{}return t==='light'||t==='dark'?t:(m.matches?'dark':'light')};\
+r.dataset.theme=pick();m.addEventListener('change',()=>{r.dataset.theme=pick()})})()";
+
+/// 同梱した書体のディレクトリ。
+const FONT_CSS: [&str; 3] = [
+    "noto-sans-jp-5.3.1",
+    "noto-serif-jp-5.3.1",
+    "jetbrains-mono-5.3.0",
+];
+
 pub fn page(f: &Frame) -> Markup {
     let diff_wt = f.diff_worktree.clone();
     html! {
@@ -69,6 +101,12 @@ pub fn page(f: &Frame) -> Markup {
                 meta charset="utf-8";
                 meta name="viewport" content="width=device-width, initial-scale=1";
                 title { (f.title) }
+                // 色を描く前に、選んだ表示か OS の設定に合わせて data-theme を付ける。
+                script { (PreEscaped(THEME_SCRIPT)) }
+                // 同梱した和文、明朝、等幅の書体。文字の範囲ごとに分けたファイルのうち、使う分だけを読む。
+                @for font in FONT_CSS {
+                    link rel="stylesheet" href={ "/assets/fonts/" (font) "/wght.css" };
+                }
                 link rel="stylesheet" href="/assets/app.css";
                 script src="/assets/idiomorph.js" defer {}
                 script src="/assets/highlight.js" defer {}
@@ -77,8 +115,11 @@ pub fn page(f: &Frame) -> Markup {
             body data-worktree=(f.worktree) data-diff-worktree=[diff_wt] {
                 div #edge aria-hidden="true" {}
                 nav #side aria-label="目次" {
-                    @for t in &f.toc {
-                        a class={ "toc l" (t.level) } href={ "#" (t.id) } { (t.title) }
+                    div .tree {
+                        div .tree-item { (tree_link(&f.tree)) (tree_toc(&f.tree, &f.toc)) }
+                        @for i in &f.tree.items {
+                            (tree_item(i, &f.toc))
+                        }
                     }
                     @if !f.links.is_empty() {
                         div .gap {}
@@ -93,10 +134,22 @@ pub fn page(f: &Frame) -> Markup {
                         nav .crumbs aria-label="場所" {
                             @for (i, c) in f.crumbs.iter().enumerate() {
                                 @if i > 0 { span .sep aria-hidden="true" { "/" } }
-                                button .crumb .strong[c.strong] type="button" title=(c.tip) popovertarget={ "crumb-" (i) } { (c.label) }
-                                div .pop .menu id={ "crumb-" (i) } popover {
-                                    @for m in &c.menu {
-                                        a .current[m.current] href=(m.url) { (m.label) }
+                                @if let Some(url) = &c.url {
+                                    a .crumb .strong[c.strong] href=(url) title=(c.tip) { (c.label) }
+                                } @else {
+                                    button .crumb .strong[c.strong] type="button" title=(c.tip) popovertarget={ "crumb-" (i) } { (c.label) }
+                                    div .pop .menu id={ "crumb-" (i) } popover {
+                                        @for m in &c.menu {
+                                            a .current[m.current] href=(m.url) { (m.label) }
+                                        }
+                                    }
+                                }
+                            }
+                            @if !f.children.is_empty() {
+                                button .ib .crumb-more type="button" aria-label="下のノード" title="下のノード" popovertarget="crumb-children" { (PreEscaped(icons::CHEVRON)) }
+                                div .pop .menu #crumb-children popover {
+                                    @for m in &f.children {
+                                        a href=(m.url) { (m.label) }
                                     }
                                 }
                             }
@@ -111,6 +164,10 @@ pub fn page(f: &Frame) -> Markup {
                             }
                             div #results .pop hidden {}
                         }
+                        button #theme-toggle .ib type="button" aria-label="明るい表示と暗い表示を切り替える" title="明るい表示と暗い表示を切り替える" {
+                            span .theme-light { (PreEscaped(icons::MOON)) }
+                            span .theme-dark { (PreEscaped(icons::SUN)) }
+                        }
                         button .ib .diff-btn .on[f.diff.on] type="button" aria-label="差分" title="差分" popovertarget="diff-menu" { (PreEscaped(icons::DIFF)) }
                         (diff_menu(&f.diff))
                     }
@@ -119,6 +176,51 @@ pub fn page(f: &Frame) -> Markup {
                     main #main { (f.main) }
                     div #sep role="separator" aria-orientation="vertical" title="幅を変える" {}
                     (panel(f.panel.as_ref()))
+                }
+            }
+        }
+    }
+}
+
+/// 目次の 1 項目のリンク。
+fn tree_link(t: &TreeItem) -> Markup {
+    html! {
+        a .tree-link .current[t.current] href=(t.url) {
+            span .label { (t.label) }
+            @if t.changes > 0 { span .chg title="変更の数" { (t.changes) } }
+        }
+    }
+}
+
+/// 開いている文書なら、その見出し。
+fn tree_toc(t: &TreeItem, toc: &[TocEntry]) -> Markup {
+    html! {
+        @if t.current && !toc.is_empty() {
+            div .toc {
+                @for e in toc {
+                    a class={ "l" (e.level) } href={ "#" (e.id) } {
+                        span .label { (e.title) }
+                        @if e.changes > 0 { span .chg title="変更の数" { (e.changes) } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// 目次の 1 項目。中身のあるノードは開閉できるようにし、開いている場所を含むノードは開いておく。
+fn tree_item(t: &TreeItem, toc: &[TocEntry]) -> Markup {
+    html! {
+        @if t.items.is_empty() {
+            div .tree-item { (tree_link(t)) (tree_toc(t, toc)) }
+        } @else {
+            details .tree-item open[t.open] {
+                summary { (tree_link(t)) }
+                (tree_toc(t, toc))
+                div .tree-items {
+                    @for i in &t.items {
+                        (tree_item(i, toc))
+                    }
                 }
             }
         }

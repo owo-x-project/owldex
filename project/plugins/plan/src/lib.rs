@@ -1,5 +1,6 @@
 //! 公式プラグイン `plan`。`docs/plans/` の作業計画を、ファイル名、見出し、正本へのリンクで検査する。
 
+pub mod flow;
 pub mod overview;
 pub mod rules;
 
@@ -187,6 +188,7 @@ fn overview_table() -> Result<types::Table, String> {
         heading: h.to_string(),
         numeric: false,
         decimals: 0,
+        compact: false,
     };
     Ok(types::Table {
         lead: vec![],
@@ -228,7 +230,8 @@ impl render::Guest for Plan {
     fn render(target: render::Target) -> Result<Option<render::Fragment>, String> {
         match target {
             render::Target::Page(call) if call.name == "overview" => {
-                Ok(Some(render::Fragment::Table(overview_table()?)))
+                let svg = flow::svg(&overview::entries(&plan_files()?));
+                Ok(Some(render::Fragment::Diagram(svg)))
             }
             _ => Ok(None),
         }

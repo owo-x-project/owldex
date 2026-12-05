@@ -72,7 +72,6 @@ fn 一行を一要件とし最上位のノードごとにまとめて小計を�
         headings,
         [
             "要件",
-            "ID",
             "段階",
             "係数",
             "設計",
@@ -81,8 +80,8 @@ fn 一行を一要件とし最上位のノードごとにまとめて小計を�
             "合計（人日）"
         ]
     );
-    assert!(t.columns[3].numeric && t.columns[4].numeric && !t.columns[2].numeric);
-    assert_eq!(t.columns[4].decimals, 1);
+    assert!(t.columns[2].numeric && t.columns[3].numeric && !t.columns[1].numeric);
+    assert_eq!(t.columns[3].decimals, 1);
 
     assert_eq!(t.groups.len(), 2);
     assert_eq!(t.groups[0].name, "commerce");
@@ -92,8 +91,10 @@ fn 一行を一要件とし最上位のノードごとにまとめて小計を�
     assert_eq!(
         pay.cells,
         [
-            text("commerce.pay の見出し"),
-            text("commerce.pay"),
+            Cell::Requirement {
+                id: "commerce.pay".to_string(),
+                heading: "commerce.pay の見出し".to_string()
+            },
             text("設計あり"),
             n(1.2),
             n(1.2),
@@ -118,13 +119,12 @@ fn 一行を一要件とし最上位のノードごとにまとめて小計を�
     // 内訳のない要件は、開けない工数 0 の行。
     let list = &t.groups[0].rows[1];
     assert_eq!(list.detail, None);
-    assert_eq!(list.cells[2], text("要件だけ"));
-    assert_eq!(list.cells[7], n(0.0));
+    assert_eq!(list.cells[1], text("要件だけ"));
+    assert_eq!(list.cells[6], n(0.0));
     assert_eq!(
         t.groups[0].subtotal.as_ref().unwrap(),
         &[
             text("小計"),
-            text(""),
             text(""),
             text(""),
             n(1.2),
@@ -139,7 +139,6 @@ fn 一行を一要件とし最上位のノードごとにまとめて小計を�
         t.totals[0],
         [
             text("合計"),
-            text(""),
             text(""),
             text(""),
             n(2.0),
@@ -166,8 +165,8 @@ fn 差分の見積もりでは区分を示し_新規分と改修分を分けて�
         &[("shop.a", 2), ("shop.b", 1)],
     );
     let t = table::table(&calc::diff(&current, &r, &base, None, "main"));
-    assert_eq!(t.columns[2].heading, "区分");
-    let kinds: Vec<&Cell> = t.groups[0].rows.iter().map(|r| &r.cells[2]).collect();
+    assert_eq!(t.columns[1].heading, "区分");
+    let kinds: Vec<&Cell> = t.groups[0].rows.iter().map(|r| &r.cells[1]).collect();
     assert_eq!(kinds, [&text("改修"), &text("新規"), &text("削除")]);
     let detail = t.groups[0].rows[0].detail.as_ref().unwrap();
     assert_eq!(detail.columns[1].heading, "区分");
@@ -320,7 +319,7 @@ fn ai_の試算を出すときは合計の後に_ai_の時間とトークンと�
     let t = table::table(&calc::estimate(&ai_side(), &r));
     let headings: Vec<&str> = t.columns.iter().map(|c| c.heading.as_str()).collect();
     assert_eq!(
-        headings[7..],
+        headings[6..],
         [
             "合計（人日）",
             "AI の時間",
@@ -328,13 +327,14 @@ fn ai_の試算を出すときは合計の後に_ai_の時間とトークンと�
             "人に残る工数（人日）"
         ]
     );
-    assert_eq!((t.columns[8].decimals, t.columns[9].decimals), (1, 0));
+    assert_eq!((t.columns[7].decimals, t.columns[8].decimals), (1, 0));
+    assert!(t.columns[8].compact && !t.columns[7].compact);
     let rows = &t.groups[0].rows;
     // 実装ありの画面 1 つ: 3.5 人日、AI 1.75 時間、140 万トークン。
-    assert_eq!(rows[0].cells[2], text("実装あり"));
-    assert_eq!(rows[0].cells[8..], [n(1.8), n(1_400_000.0), n(0.0)]);
+    assert_eq!(rows[0].cells[1], text("実装あり"));
+    assert_eq!(rows[0].cells[7..], [n(1.8), n(1_400_000.0), n(0.0)]);
     // 要件だけ: 画面 5.25 人日は AI に、帳票 4.5 人日は人に残る。
-    assert_eq!(rows[1].cells[8..], [n(2.7), n(2_100_000.0), n(4.5)]);
+    assert_eq!(rows[1].cells[7..], [n(2.7), n(2_100_000.0), n(4.5)]);
     let detail = rows[1].detail.as_ref().unwrap();
     assert_eq!(
         detail.columns[5..]
@@ -347,18 +347,18 @@ fn ai_の試算を出すときは合計の後に_ai_の時間とトークンと�
     assert_eq!(detail.rows[0][6..], [text(""), text(""), n(4.5)]);
     assert_eq!(detail.rows[1][6..], [n(2.7), n(2_100_000.0), n(0.0)]);
     // 内訳のない要件は 0。
-    assert_eq!(rows[2].cells[8..], [n(0.0), n(0.0), n(0.0)]);
+    assert_eq!(rows[2].cells[7..], [n(0.0), n(0.0), n(0.0)]);
     // 小計と合計は丸めずに足してから切り上げる。
     assert_eq!(
-        t.groups[0].subtotal.as_ref().unwrap()[8..],
+        t.groups[0].subtotal.as_ref().unwrap()[7..],
         [n(4.4), n(3_500_000.0), n(4.5)]
     );
-    assert_eq!(t.totals[0][8..], [n(4.4), n(3_500_000.0), n(4.5)]);
+    assert_eq!(t.totals[0][7..], [n(4.4), n(3_500_000.0), n(4.5)]);
 
     // どの種類にも比がなければ列を出さない。
     let plain = table::table(&calc::estimate(&ai_side(), &rates::parse(RATES).unwrap()));
-    assert_eq!(plain.columns.len(), 8);
-    assert_eq!(plain.totals[0].len(), 8);
+    assert_eq!(plain.columns.len(), 7);
+    assert_eq!(plain.totals[0].len(), 7);
 }
 
 // owldex-test: plugins.estimate.export

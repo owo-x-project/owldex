@@ -31,7 +31,10 @@ fn estimate_show_は見積もり表を返し_against_で比べる_worktree_を�
         "{out}"
     );
     assert!(out.contains("| **a** |"), "{out}");
-    assert!(out.contains("a.three"), "{out}");
+    assert!(
+        out.contains("| 三つめ | 実装あり |") && !out.contains("a.three"),
+        "{out}"
+    );
 
     let out = mcp.text("estimate_show", json!({ "against": "main" }));
     assert!(
@@ -46,7 +49,7 @@ fn estimate_show_は見積もり表を返し_against_で比べる_worktree_を�
     assert!(!out.contains("残り "), "{out}");
     // 新規: a.one の増えた画面 1 × 3.5 × 1.2 と、実装ありの a.three の画面 1 × 3.5 × 1.0
     assert!(
-        out.contains("| 新規分 |  |  |  |  | 1.1 | 4.4 | 2.2 | 7.7 | 3.9 | 3080000 | 0.0 |"),
+        out.contains("| 新規分 |  |  |  | 1.1 | 4.4 | 2.2 | 7.7 | 3.9 | 3.1M | 0.0 |"),
         "{out}"
     );
 

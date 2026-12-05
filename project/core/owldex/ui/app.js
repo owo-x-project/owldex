@@ -15,6 +15,16 @@
   if (width) root.style.setProperty('--panel-w', `${width}px`);
   if (store.get('owldex.side-pinned') === '1') root.classList.add('side-pinned');
 
+  // ---- 明るい表示と暗い表示 ----
+
+  // 押すと今と逆の表示を選び、保つ。頭のスクリプトが、読み込むたびに保った表示を付ける。
+  document.addEventListener('click', (e) => {
+    if (!(e.target instanceof Element) || !e.target.closest('#theme-toggle')) return;
+    const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+    root.dataset.theme = next;
+    store.set('owldex.theme', next);
+  });
+
   // ---- 色分けと行の層 ----
 
   if (window.hljs) window.hljs.configure({ ignoreUnescapedHTML: true });
@@ -183,6 +193,16 @@
     const el = e.target instanceof Element ? e.target : null;
     if (!el) return;
 
+    const code = el.closest('.code-copy');
+    if (code) {
+      e.preventDefault();
+      const pre = code.closest('.listingblock')?.querySelector('pre');
+      navigator.clipboard?.writeText(pre?.querySelector('code')?.innerText ?? pre?.innerText ?? '').then(() => {
+        code.classList.add('copied');
+        setTimeout(() => code.classList.remove('copied'), 1200);
+      });
+      return;
+    }
     const copy = el.closest('.req-id');
     if (copy) {
       e.preventDefault();
@@ -425,7 +445,7 @@
       tb.classList.toggle('std-out', q !== '' && !any);
       tb.querySelector(':scope > tr.std-subtotal')?.classList.toggle('std-out', q !== '' && !byName);
     });
-    t.querySelector(':scope > table > tfoot')?.classList.toggle('std-out', q !== '');
+    t.querySelector(':scope > table > tbody.std-totals')?.classList.toggle('std-out', q !== '');
   }
 
   function openRows(t, s) {
@@ -458,7 +478,7 @@
       return;
     }
     const row = el.closest('.std-table > table > tbody > tr.std-row.has-detail');
-    if (row && !el.closest('a')) {
+    if (row && !el.closest('a, button')) {
       const t = row.closest('.std-table');
       const s = tableState(t);
       if (s.open.has(row.dataset.key)) s.open.delete(row.dataset.key);
@@ -482,12 +502,39 @@
   function applyDiagram(d) {
     const s = diagramState(d);
     const view = d.querySelector(':scope > .std-diagram-view');
-    if (view) view.style.transform = s.k === 1 && !s.x && !s.y ? '' : `translate(${s.x}px, ${s.y}px) scale(${s.k})`;
+    const moved = !(s.k === 1 && !s.x && !s.y);
+    if (view) view.style.transform = moved ? `translate(${s.x}px, ${s.y}px) scale(${s.k})` : '';
+    const scale = d.querySelector(':scope > .std-diagram-tools > .std-diagram-scale');
+    if (scale) scale.textContent = `${Math.round(s.k * 100)}%`;
+    d.classList.toggle('moved', moved);
   }
 
-  /** 図の中の点 (px, py) を動かさずに、倍率を ratio 倍にする。 */
+  // 右上のボタン。拡大と縮小は図の真ん中を動かさずに行う。
+  document.addEventListener('click', (e) => {
+    const b = e.target instanceof Element ? e.target.closest('.std-diagram-tools [data-zoom]') : null;
+    if (!b) return;
+    const d = b.closest('.std-diagram');
+    if (b.dataset.zoom === 'reset') {
+      Object.assign(diagramState(d), { k: 1, x: 0, y: 0 });
+      applyDiagram(d);
+      return;
+    }
+    // 図（SVG）の見えている部分の真ん中を基準にする。層は箱の幅いっぱいなので、SVG で測る。
+    const r = d.getBoundingClientRect();
+    const view = d.querySelector(':scope > .std-diagram-view');
+    const v = (view.querySelector(':scope > svg') || view).getBoundingClientRect();
+    const cx = (Math.max(r.left, v.left) + Math.min(r.right, v.right)) / 2 - r.left;
+    const cy = (Math.max(r.top, v.top) + Math.min(r.bottom, v.bottom)) / 2 - r.top;
+    zoomAt(d, cx, cy, b.dataset.zoom === 'in' ? 1.25 : 0.8);
+  });
+
+  /** 図の箱の左上から測った点 (px, py) を動かさずに、倍率を ratio 倍にする。 */
   function zoomAt(d, px, py, ratio) {
     const s = diagramState(d);
+    // 点は図の箱の左上から測る。層の変形の原点は層の元の位置なので、その分を差し引く。
+    const view = d.querySelector(':scope > .std-diagram-view');
+    px -= view.offsetLeft;
+    py -= view.offsetTop;
     const k = Math.min(20, Math.max(0.2, s.k * ratio));
     s.x = px - (px - s.x) * (k / s.k);
     s.y = py - (py - s.y) * (k / s.k);
@@ -511,6 +558,7 @@
   document.addEventListener('pointerdown', (e) => {
     const d = e.target instanceof Element ? e.target.closest('.std-diagram') : null;
     if (!d || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (e.target.closest('.std-diagram-tools')) return;
     if (gesture && gesture.d !== d) return;
     e.preventDefault();
     d.setPointerCapture(e.pointerId);
@@ -548,7 +596,7 @@
 
   document.addEventListener('dblclick', (e) => {
     const d = e.target instanceof Element ? e.target.closest('.std-diagram') : null;
-    if (!d) return;
+    if (!d || e.target.closest('.std-diagram-tools')) return;
     Object.assign(diagramState(d), { k: 1, x: 0, y: 0 });
     applyDiagram(d);
   });

@@ -145,6 +145,7 @@ fn enc(s: &str) -> String {
 
 // owldex-test: ui.server-rendered
 // owldex-test: ui.readable
+// owldex-test: ui.spec-tree
 // owldex-test: ui.minimal
 #[test]
 fn 正本の_html_をサーバーで作り_目次とパンくずリストと一緒に返す() {
@@ -156,20 +157,44 @@ fn 正本の_html_をサーバーで作り_目次とパンくずリストと一�
     assert!(page.contains("<h1>A</h1>"), "{page}");
     // 日本語の文の途中の改行は、空白として組まない。
     assert!(page.contains("最初の文。次の文。"), "{page}");
-    // 目次とパンくずリスト。
-    assert!(page.contains("href=\"#_要件\">要件</a>"), "{page}");
+    // 目次は正本の木で、開いている文書の下に見出しを置く。
     assert!(
-        page.contains("popovertarget=\"crumb-1\">a</button>"),
+        page.contains(
+            "<a class=\"tree-link current\" href=\"/specs/a/\"><span class=\"label\">A</span></a>"
+        ),
         "{page}"
+    );
+    assert!(
+        page.contains("href=\"#_要件\"><span class=\"label\">要件</span></a>"),
+        "{page}"
+    );
+    assert!(
+        page.contains("href=\"/specs/a/design.adoc\"><span class=\"label\">A の設計</span>"),
+        "{page}"
+    );
+    // パンくずリストはノードだけを、index.adoc のタイトルで示す。
+    assert!(
+        page.contains("<a class=\"crumb\" href=\"/specs/\" title=\"ノードを開く\">例</a><span class=\"sep\" aria-hidden=\"true\">/</span><a class=\"crumb\" href=\"/specs/a/\" title=\"ノードを開く\">A</a></nav>"),
+        "{page}"
+    );
+    // 下のノードがあれば、末尾のボタンで開く。
+    let root = ui.page("/specs/index.adoc");
+    assert!(
+        root.contains("popovertarget=\"crumb-children\"") && root.contains("<div class=\"pop menu\" id=\"crumb-children\" popover><a href=\"/specs/a/\">A</a></div>"),
+        "{root}"
     );
     // 見出しの印に説明を付け、補足の文は置かない。
     assert!(page.contains("title=\"差分\""), "{page}");
+    // 英数字を組む欧文の書体を同梱して配る。
+    let font = ui.get("/assets/inter.woff2");
+    assert_eq!(font.0, 200);
     // ルートとノードは index.adoc を出す。
     assert!(ui.page("/").contains("<h1>例</h1>"));
     assert!(ui.page("/specs/a/").contains("<h1>A</h1>"));
     assert_eq!(ui.get("/specs/nothing.adoc").0, 404);
 }
 
+// owldex-test: ui.no-requirement-ids
 // owldex-test: ui.requirement-cards
 #[test]
 fn 要件の見出しに_id_と設計とテストと実装の数を添える() {
@@ -180,7 +205,14 @@ fn 要件の見出しに_id_と設計とテストと実装の数を添える() {
         page.contains("<dt class=\"hdlist1 req\" id=\"a.one\">"),
         "{page}"
     );
-    assert!(page.contains("data-copy=\"a.one\""), "{page}");
+    // ID は示さず、コピーのボタンに持たせる。
+    assert!(
+        page.contains(
+            "data-copy=\"a.one\" title=\"ID をコピーする\" aria-label=\"ID をコピーする\"><svg"
+        ),
+        "{page}"
+    );
+    assert!(!page.contains(">a.one<"), "{page}");
     let one = &page[page.find("id=\"a.one\"").unwrap()..page.find("id=\"a.two\"").unwrap()];
     assert!(
         one.contains("title=\"設計からの参照\"")
@@ -287,6 +319,22 @@ fn ほかの_worktree_の正本を開き_描画した文書の上とソースで
     );
     // 差分の間は、正本へのリンクにも差分を付け続ける。
     assert!(diff.contains("/specs/a/index.adoc?diff=main"), "{diff}");
+    // 目次に変更の数を添える。文書は変わった行のまとまりの数、ノードは下を合わせた数、見出しは節の中の印の数。
+    let side = between(&diff, "<nav id=\"side\"", "</nav>");
+    assert!(
+        side.contains(
+            "<span class=\"label\">A</span><span class=\"chg\" title=\"変更の数\">3</span>"
+        ),
+        "{side}"
+    );
+    assert!(
+        side.contains("href=\"#_要件\"><span class=\"label\">要件</span><span class=\"chg\" title=\"変更の数\">"),
+        "{side}"
+    );
+    assert!(
+        !ui.page(&format!("/w/{name}/specs/a/index.adoc"))
+            .contains("class=\"chg\"")
+    );
 
     // ソースの差分。
     let source = ui.page(&format!(
@@ -472,7 +520,7 @@ fn 標準の部品の表を_前の文とまとまりと小計と合計と閉じ�
     let main = repo("table");
     let ui = Ui::start(&main);
     let page = ui.page("/specs/a/index.adoc");
-    let table = between(&page, "<div class=\"std-table\">", "</tfoot>");
+    let table = between(&page, "<div class=\"std-table\">", "</table></div>");
 
     // 表の前に置く文を、1 行ずつ段落にする。
     assert!(
@@ -495,7 +543,7 @@ fn 標準の部品の表を_前の文とまとまりと小計と合計と閉じ�
         "{table}"
     );
     assert!(
-        table.contains("<tr class=\"std-row\" data-i=\"4\" data-key=\"a5\"><td data-sort=\"a5\">a5</td><td class=\"num\" data-sort=\"5\">5.00</td>"),
+        table.contains("<tr class=\"std-row\" data-i=\"4\" data-key=\"a5\"><td data-sort=\"a5\">a5</td><td class=\"num\" data-sort=\"5\">5.00</td><td class=\"nw\" data-sort=\"\"></td>"),
         "{table}"
     );
     assert!(
@@ -521,11 +569,16 @@ fn 標準の部品の表を_前の文とまとまりと小計と合計と閉じ�
         table.contains("<a href=\"/specs/a/design.adoc\">設計 | 本</a>"),
         "{table}"
     );
-    // 合計の行はいくつでも、最後に置く。
+    // 合計の行はいくつでも、見出しの直後に置く。
     assert!(
         table.contains(
-            "<tfoot><tr class=\"std-total\"><td data-sort=\"新規の合計\">新規の合計</td>"
+            "</thead><tbody class=\"std-totals\"><tr class=\"std-total\"><td data-sort=\"新規の合計\">新規の合計</td>"
         ),
+        "{table}"
+    );
+    // どのセルも短い列は折り返さない。長いセルのある最初の列は折り返す。
+    assert!(
+        table.contains("<td class=\"nw\" data-sort=\"設計 | 本\">"),
         "{table}"
     );
     assert!(
@@ -554,6 +607,17 @@ fn 標準の部品の図は_svg_を拡大と移動のための層に入れて埋
         page.contains("<div class=\"std-diagram\" title=\"Ctrl か ⌘ を押しながらホイールで拡大、ドラッグで移動、ダブルクリックで元に戻す\"><div class=\"std-diagram-view\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"400\""),
         "{page}"
     );
+    // 拡大と移動ができると分かるよう、移動の印と、縮小、倍率、拡大、元に戻すのボタンを置く。
+    let tools = between(&page, "<div class=\"std-diagram-tools\">", "</div>");
+    for part in [
+        "ドラッグで移動",
+        "data-zoom=\"out\"",
+        ">100%<",
+        "data-zoom=\"in\"",
+        "data-zoom=\"reset\"",
+    ] {
+        assert!(tools.contains(part), "{part}: {tools}");
+    }
     let css = ui.page("/assets/app.css");
     assert!(
         css.contains(".std-diagram-view > svg { display: block; max-width: 100%; height: auto; }")
@@ -567,7 +631,7 @@ fn 標準の部品の図は_svg_を拡大と移動のための層に入れて埋
 
 // owldex-test: plugins.plan.derived-status
 #[test]
-fn 作業計画のページに早見表を標準の部品の表で出す() {
+fn 作業計画のページに早見表をフローの図で出す() {
     let main = repo("plan");
     std::fs::copy(plan_wasm(), main.join("plan.wasm")).unwrap();
     let toml = main.join("docs/owldex.toml");
@@ -595,27 +659,23 @@ fn 作業計画のページに早見表を標準の部品の表で出す() {
         "{page}"
     );
     let overview = ui.page("/pages/plan/overview");
-    let table = between(&overview, "<div class=\"std-table\">", "</table>");
+    // 早見表はフローの図。フェーズを箱に、待つものを矢印にし、着手できるフェーズを目立たせる。
+    let svg = between(&overview, "<div class=\"std-diagram\"", "</svg>");
     assert!(
-        table.contains("<th data-col=\"0\" title=\"押すたびに昇順、降順、元の順\">番号</th>"),
-        "{table}"
+        svg.contains("<svg xmlns=\"http://www.w3.org/2000/svg\" class=\"plan-flow\""),
+        "{svg}"
     );
+    assert!(svg.contains(">main</text>"), "{svg}");
     assert!(
-        table.contains("<tbody class=\"std-group\" data-name=\"main\"><tr class=\"std-group-name\"><th colspan=\"5\">main</th></tr>"),
-        "{table}"
+        svg.contains(">01 · 進める</text>") && svg.contains(">02 · 相談</text>"),
+        "{svg}"
     );
-    assert!(
-        table.contains("<td data-sort=\"01\">01</td><td data-sort=\"auto\">auto</td><td data-sort=\"最初\">最初</td><td data-sort=\"着手できる\">着手できる</td><td data-sort=\"\"></td>"),
-        "{table}"
-    );
-    assert!(
-        table.contains("<td data-sort=\"次\">次</td><td data-sort=\"待ち\">待ち</td><td data-sort=\"01\">01</td>"),
-        "{table}"
-    );
-    // 行が 10 以下なので、絞り込みの欄は置かない。
-    assert!(!table.contains("std-filter"), "{table}");
+    assert_eq!(svg.matches("marker-end=").count(), 1, "{svg}");
+    assert_eq!(svg.matches(">着手できる</text>").count(), 1, "{svg}");
+    assert_eq!(svg.matches(">待ち</text>").count(), 1, "{svg}");
 }
 
+// owldex-test: ui.no-requirement-ids
 // owldex-test: plugins.estimate.table
 // owldex-test: plugins.estimate.diff
 // owldex-test: plugins.estimate.summary
@@ -631,7 +691,7 @@ fn 見積もりのページに見積もり表を出し_差分の設定で選ん�
     );
     let page = ui.page("/pages/estimate/table");
     // 内訳の表が中に入るので、外側の表の終わりまでを取る。
-    let table = between(&page, "<div class=\"std-table\">", "</tfoot>");
+    let table = between(&page, "<div class=\"std-table\">", "</table></div>");
     assert!(table.contains(">合計（人日）</th>"), "{table}");
     assert!(
         table.contains("<tbody class=\"std-group\" data-name=\"a\">"),
@@ -648,19 +708,30 @@ fn 見積もりのページに見積もり表を出し_差分の設定で選ん�
     );
     assert!(table.contains(">実装あり<"), "{table}");
     assert!(table.contains(">AI のトークン</th>"), "{table}");
-    // 合計: 8.4 + 実装ありの 3.5
-    let foot = between(table, "<tfoot>", "</tfoot>");
+    // 要件は見出しを要件へのリンクにし、ID は示さずにコピーのボタンに持たせる。ID の列は置かない。
+    assert!(
+        table.contains("<td class=\"req-cell\" data-sort=\"一つめ\"><span class=\"std-toggle\" aria-hidden=\"true\"></span><a href=\"/specs/a/index.adoc#a.one\">一つめ</a><button class=\"req-id\" type=\"button\" data-copy=\"a.one\""),
+        "{table}"
+    );
+    assert!(
+        !table.contains(">a.one<") && !table.contains(">ID</th>"),
+        "{table}"
+    );
+    // トークンは K、M で縮める。
+    assert!(table.contains(">3.4M<"), "{table}");
+    // 合計は見出しの直後に置く。8.4 + 実装ありの 3.5
+    let foot = between(table, "<tbody class=\"std-totals\">", "</tbody>");
     assert!(foot.contains(">11.9<"), "{foot}");
 
     // worktree のページで main と比べる。
     let diff = ui.page(&format!("/w/{name}/pages/estimate/table?diff=main"));
-    let table = between(&diff, "<div class=\"std-table\">", "</tfoot>");
+    let table = between(&diff, "<div class=\"std-table\">", "</table></div>");
     assert!(table.contains(">区分</th>"), "{table}");
     for kind in [">改修<", ">削除<", ">新規<"] {
         assert!(table.contains(kind), "{kind}: {table}");
     }
     assert!(!table.contains("std-lead"), "{table}");
-    let foot = between(table, "<tfoot>", "</tfoot>");
+    let foot = between(table, "<tbody class=\"std-totals\">", "</tbody>");
     // 新規: a.one の増えた画面 1 × 3.5 × 1.2 と、実装ありの a.three の画面 1 × 3.5 × 1.0 = 7.7
     // 改修: a.one の画面 2 × 3.5 × 0.5 × 1.2 と、main で実装ありの a.two の画面 1 × 3.5 × 0.5 × 1.0 = 5.95
     assert!(

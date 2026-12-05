@@ -23,7 +23,7 @@ use wasmtime_wasi::{
 };
 
 use crate::{
-    Manifest,
+    Manifest, Peers, PlacedCall, RenderTarget,
     bindings::owldex::plugin::{host, types},
 };
 
@@ -213,6 +213,8 @@ pub(crate) struct Context {
     /// コードからの参照
     code: Arc<CodeRefs>,
     others: Others,
+    /// ほかのプラグインの表示を呼ぶ口。`manifest` を調べるときはない
+    peers: Option<Peers>,
 }
 
 impl Context {
@@ -223,11 +225,13 @@ impl Context {
         code: Arc<CodeRefs>,
         macros: Vec<String>,
         others: Others,
+        peers: Option<Peers>,
     ) -> Arc<Self> {
         Arc::new(Self {
             current: Source::new(root, files, ws, macros),
             code,
             others,
+            peers,
         })
     }
 
@@ -276,6 +280,8 @@ pub(crate) struct State {
     wasi: WasiCtx,
     /// `read-file` と `read-text` で読もうとした、今の worktree のファイル（読めなかったものも含む）
     pub reads: BTreeSet<String>,
+    /// `render-view` から起動された実体か。そうなら `render-view` を誤りにする
+    pub nested: bool,
 }
 
 impl State {
@@ -287,6 +293,7 @@ impl State {
             table: ResourceTable::new(),
             wasi,
             reads: BTreeSet::new(),
+            nested: false,
         }
     }
 }
@@ -384,10 +391,10 @@ fn runs(runs: &[tree::InlineRun]) -> Vec<host::InlineRun> {
         .collect()
 }
 
-fn attributes(attrs: &[(String, String)]) -> Vec<host::Attribute> {
+fn attributes(attrs: &[(String, String)]) -> Vec<types::Attribute> {
     attrs
         .iter()
-        .map(|(name, value)| host::Attribute {
+        .map(|(name, value)| types::Attribute {
             name: name.clone(),
             value: value.clone(),
         })
@@ -519,6 +526,44 @@ impl host::Host for State {
         code_references(&self.ctx.code, CodeRefKind::Impl)
     }
 
+    // owldex-impl: plugin-host.plugin-views
+    fn render_view(&mut self, target: host::ViewTarget) -> Result<Option<types::Fragment>, String> {
+        if self.nested {
+            return Err(
+                "ほかのプラグインの表示の中から、さらにほかのプラグインの表示は呼べない"
+                    .to_string(),
+            );
+        }
+        let Some(peers) = self.ctx.peers.clone() else {
+            return Ok(None);
+        };
+        let placed = |document: String,
+                      span: types::Span,
+                      name: String,
+                      target: String,
+                      attributes: Vec<types::Attribute>| PlacedCall {
+            document,
+            start: (span.start.line, span.start.column),
+            end: (span.end.line, span.end.column),
+            name,
+            target,
+            attributes: attributes.into_iter().map(|a| (a.name, a.value)).collect(),
+        };
+        let target = match target {
+            host::ViewTarget::AttachedImage(c) => RenderTarget::AttachedImage(placed(
+                c.document,
+                c.span,
+                String::new(),
+                c.path,
+                c.attributes,
+            )),
+            host::ViewTarget::BlockMacro(c) => {
+                RenderTarget::BlockMacro(placed(c.document, c.span, c.name, c.target, c.attributes))
+            }
+        };
+        peers.render_view(&self.ctx, &target)
+    }
+
     fn table_markdown(&mut self, table: types::Table) -> String {
         crate::table::markdown(&table.into())
     }
@@ -552,12 +597,12 @@ impl host::HostDocument for State {
         self.document(&r).title.as_ref().map(|(t, _)| t.clone())
     }
 
-    fn attributes(&mut self, r: Resource<DocumentRep>) -> Vec<host::Attribute> {
+    fn attributes(&mut self, r: Resource<DocumentRep>) -> Vec<types::Attribute> {
         self.document(&r)
             .attributes
             .iter()
             .filter(|a| !a.in_body)
-            .map(|a| host::Attribute {
+            .map(|a| types::Attribute {
                 name: a.name.clone(),
                 value: a.value.clone(),
             })
@@ -669,7 +714,7 @@ impl host::HostBlock for State {
         runs(&self.block(&r).term)
     }
 
-    fn attributes(&mut self, r: Resource<BlockRep>) -> Vec<host::Attribute> {
+    fn attributes(&mut self, r: Resource<BlockRep>) -> Vec<types::Attribute> {
         attributes(&self.block(&r).attributes)
     }
 

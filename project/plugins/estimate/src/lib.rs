@@ -357,7 +357,11 @@ impl command::Guest for Plugin {
 }
 
 impl exporter::Guest for Plugin {
-    fn build(format: String, against: Option<String>) -> Result<Vec<exporter::OutputFile>, String> {
+    fn build(
+        format: String,
+        _target: Option<String>,
+        against: Option<String>,
+    ) -> Result<Vec<exporter::OutputFile>, String> {
         let e = compute(against.as_deref())?;
         let stem = match &against {
             Some(a) => format!("estimate-against-{a}"),

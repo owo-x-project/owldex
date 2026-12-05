@@ -6,6 +6,7 @@ import (
 
 	"wit_component/d2doc"
 	r "wit_component/owldex_plugin_render"
+	t "wit_component/owldex_plugin_types"
 	"wit_component/worktree"
 
 	witTypes "go.bytecodealliance.org/pkg/wit/types"
@@ -23,5 +24,5 @@ func Render(target r.Target) result {
 		// 検査と同じ説明を図の位置に出す。
 		return witTypes.Err[witTypes.Option[r.Fragment], string](err.Error())
 	}
-	return witTypes.Ok[witTypes.Option[r.Fragment], string](witTypes.Some(r.MakeFragmentDiagram(string(svg))))
+	return witTypes.Ok[witTypes.Option[r.Fragment], string](witTypes.Some(t.MakeFragmentDiagram(string(svg))))
 }

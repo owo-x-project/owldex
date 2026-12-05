@@ -11,7 +11,7 @@ import (
 	witTypes "go.bytecodealliance.org/pkg/wit/types"
 )
 
-func Build(format string, against witTypes.Option[string]) witTypes.Result[[]e.OutputFile, string] {
+func Build(format string, target witTypes.Option[string], against witTypes.Option[string]) witTypes.Result[[]e.OutputFile, string] {
 	files, err := d2doc.Export(context.Background(), worktree.Files{}, worktree.Diagrams())
 	if err != nil {
 		return witTypes.Err[[]e.OutputFile, string]("図を描けない:\n" + err.Error())

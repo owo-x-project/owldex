@@ -98,6 +98,12 @@ pub fn estimate_wasm() -> PathBuf {
     build_plugin(&dir, &dir.join("target"), "owldex_plugin_estimate.wasm")
 }
 
+/// 公式プラグイン `pdf` の wasm。
+pub fn pdf_wasm() -> PathBuf {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/pdf");
+    build_plugin(&dir, &dir.join("target"), "owldex_plugin_pdf.wasm")
+}
+
 /// 公式プラグイン `diagram` の wasm。Go で作るので、componentize-go でバインディングを作ってからビルドする。
 pub fn diagram_wasm() -> PathBuf {
     let _guard = BUILD.lock().unwrap_or_else(|e| e.into_inner());

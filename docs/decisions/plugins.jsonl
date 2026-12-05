@@ -26,3 +26,5 @@
 {"id": "pdf-typst-latin-font", "about": "architecture.adoc", "rejected": "PDF の本文の欧文に Typst が同梱する Libertinus Serif を使う", "reason": "明朝体に近い欧文で、日本語のゴシック体と並べると字の種類が揃わない"}
 {"id": "pdf-bundle-d2", "about": "plugins/pdf/index.adoc#plugins.pdf.plugin-views", "rejected": "PDF のプラグインに D2 を同梱して図を描く", "reason": "D2 のコンポーネントだけで wasm が 51 MB あり、Typst と合わせて 100 MB ほどになる"}
 {"id": "pdf-diagram-export-handoff", "about": "plugins/pdf/index.adoc#plugins.pdf.plugin-views", "rejected": "本体が PDF の書き出しの前に図のプラグインの書き出しを呼び、SVG を PDF のプラグインに渡す", "reason": "図のためだけの道になり、ほかのプラグインの表などを PDF に入れられない"}
+{"id": "pdf-requirement-id", "about": "plugins/pdf/index.adoc#plugins.pdf.blocks", "rejected": "PDF の要件の見出しに要件の ID を小さく添える", "reason": "要件の ID は AI と道具が要件を指すためのもので、人が読む資料には出さないとユーザーと決めた"}
+{"id": "pdf-zero-width-space", "about": "plugins/pdf/index.adoc#plugins.pdf.blocks", "rejected": "本文の中のコードに幅のない空白を入れ、区切りの字の後ろで折り返す", "reason": "PDF の中で `git ls-files` のような語を検索できなくなる。両端揃えで字間が大きく空いたのは、コードを箱に入れて折り返せなくしていたためで、箱をやめれば直った"}

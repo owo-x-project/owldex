@@ -84,6 +84,7 @@ git で管理するもののうち、リポジトリの直下に置くのは次�
 公式プラグインは、本体の Cargo のワークスペースに入れず、`plugins/<名前>/` ごとに独立してビルドする。
 Rust で作るプラグインは、それぞれが独立した Cargo のプロジェクトとし、`wasm32-wasip2` 向けにビルドしてコンポーネントにする。
 バインディングは、`base` を `include` した自分の world から wit-bindgen の `generate!` で作り、依存する `owldex:plugin` の分も作るよう `generate_all` を指定する。
+プラグインに埋め込むフォントは、ライセンスの文面と一緒に `plugins/<名前>/fonts/` に置き、git で管理する。
 Go で作るプラグインは、componentize-go でバインディングとコンポーネントを作る。
 componentize-go は go.mod の `tool` に版を固定して足し、`go tool componentize-go` で呼ぶ。
 自分の world は `wit/` に置き、依存する `owldex:plugin` の WIT は、`wit/deps/` に置いた共有の `plugin.wit` へのシンボリックリンクで読ませる。

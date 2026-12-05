@@ -1,0 +1,28 @@
+[package]
+name = "owldex-plugin-pdf"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+wit-bindgen = "0.64.0"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+typst = "=0.15.1"
+typst-layout = "=0.15.1"
+typst-pdf = "=0.15.1"
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+opt-level = 3
+codegen-units = 1
+lto = true
+strip = true

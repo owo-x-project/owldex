@@ -99,6 +99,7 @@ pub fn list(state: &State) -> Vec<Value> {
                     "plugin": { "type": "string", "description": "プラグインの名前" },
                     "format": { "type": "string", "description": "書き出しの形式。省略するとプラグインの既定の形式" },
                     "out": { "type": "string", "description": "書き出し先のディレクトリ。worktree の直下からのパス" },
+                    "target": { "type": "string", "description": "書き出す対象。worktree の直下からのパス。対象を使わないプラグインは無視する" },
                     "against": { "type": "string", "description": "比べる相手の worktree の名前。メインの worktree は main。差分を書き出すプラグインだけが使う" },
                 },
                 "required": ["plugin"],
@@ -273,6 +274,7 @@ fn export(state: &State, worktree: &str, args: &Value) -> Result<String, String>
     let plugin = string_arg(args, "plugin")?;
     let format = args.get("format").and_then(Value::as_str);
     let out = args.get("out").and_then(Value::as_str).map(PathBuf::from);
+    let target = args.get("target").and_then(Value::as_str);
     let against = args.get("against").and_then(Value::as_str);
     let host = state
         .host
@@ -288,6 +290,7 @@ fn export(state: &State, worktree: &str, args: &Value) -> Result<String, String>
             state.others(),
             plugin,
             format,
+            target,
             against,
         )
         .map_err(|e| e.to_string())?;

@@ -61,11 +61,54 @@ interface types {
         groups: list<group>,
         totals: list<list<cell>>,
     }
+
+    // ---- 表示の位置と、表示するもの ----
+
+    record attribute {
+        name: string,
+        value: string,
+    }
+
+    /// 正本の中で付随ファイルを指す image::
+    record image-call {
+        document: string,
+        span: span,
+        /// 付随ファイルのパス
+        path: string,
+        attributes: list<attribute>,
+    }
+
+    /// 正本の中のブロックのマクロ。位置は include を展開する前の元の位置
+    record macro-call {
+        document: string,
+        span: span,
+        name: string,
+        target: string,
+        attributes: list<attribute>,
+    }
+
+    record custom-part {
+        /// 独自の部品のタグの名前
+        name: string,
+        /// JSON
+        data: string,
+    }
+
+    variant fragment {
+        /// HTML か SVG の文字列。そのまま埋め込む
+        markup(string),
+        /// 標準の部品の表
+        table(table),
+        /// 標準の部品の図。SVG の文字列
+        diagram(string),
+        /// 独自の部品
+        custom(custom-part),
+    }
 }
 
 /// 本体が渡す、文書モデルとファイル。
 interface host {
-    use types.{position, span, table};
+    use types.{position, span, table, attribute, image-call, macro-call, fragment};
 
     // パスはすべて worktree の直下からの相対パスで、区切りは `/`。
     // （このパッケージのほかのインターフェースも同じ）
@@ -150,6 +193,20 @@ interface host {
         impl-references: func() -> list<code-reference>;
     }
 
+    // ---- ほかのプラグインの表示 ----
+
+    /// ほかのプラグインに表示させる位置
+    variant view-target {
+        attached-image(image-call),
+        block-macro(macro-call),
+    }
+
+    /// 位置を受け持つプラグインの render を呼び、結果をそのまま返す。
+    /// 受け持つプラグインがないか、render を出していなければ none。
+    /// 受け持つプラグインが誤りを返したときと読み込めないときは、その説明を誤りとして返す。
+    /// この関数から呼ばれた render の中で、さらにこの関数を呼んだら誤りを返す
+    render-view: func(target: view-target) -> result<option<fragment>, string>;
+
     // ---- 標準の部品 ----
 
     /// 表を Markdown の表にする。MCP のツールの結果と書き出しで、UI と同じ形の表を出すのに使う
@@ -160,11 +217,6 @@ interface host {
     /// docs/specs/ の全文書。パスの順。
     documents: func() -> list<document>;
     find-document: func(path: string) -> option<document>;
-
-    record attribute {
-        name: string,
-        value: string,
-    }
 
     resource document {
         path: func() -> string;
@@ -376,8 +428,9 @@ interface exporter {
     }
 
     /// format は manifest の export-formats のどれか。本体が既定を補ってから呼ぶ。
+    /// target は書き出す対象の、worktree の直下からのパス。本体は確かめずに渡す。指定がなければ none。
     /// against は比べる相手の worktree の名前（メインの worktree は main）。指定がなければ none
-    build: func(format: string, against: option<string>) -> result<list<output-file>, string>;
+    build: func(format: string, target: option<string>, against: option<string>) -> result<list<output-file>, string>;
 }
 
 interface command {
@@ -386,26 +439,7 @@ interface command {
 }
 
 interface render {
-    use types.{span, table};
-    use host.{attribute};
-
-    /// 正本の中で付随ファイルを指す image::
-    record image-call {
-        document: string,
-        span: span,
-        /// 付随ファイルのパス
-        path: string,
-        attributes: list<attribute>,
-    }
-
-    /// 正本の中のブロックのマクロ。位置は include を展開する前の元の位置
-    record macro-call {
-        document: string,
-        span: span,
-        name: string,
-        target: string,
-        attributes: list<attribute>,
-    }
+    use types.{image-call, macro-call, fragment};
 
     /// プラグインのページ
     record page-call {
@@ -424,24 +458,6 @@ interface render {
         page(page-call),
         /// 付随ファイルのパス
         attached-file-view(string),
-    }
-
-    record custom-part {
-        /// 独自の部品のタグの名前
-        name: string,
-        /// JSON
-        data: string,
-    }
-
-    variant fragment {
-        /// HTML か SVG の文字列。そのまま埋め込む
-        markup(string),
-        /// 標準の部品の表
-        table(table),
-        /// 標準の部品の図。SVG の文字列
-        diagram(string),
-        /// 独自の部品
-        custom(custom-part),
     }
 
     /// 表示するものがなければ none

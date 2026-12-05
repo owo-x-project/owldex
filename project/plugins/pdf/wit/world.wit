@@ -1,0 +1,6 @@
+package owldex:pdf;
+
+world pdf {
+    include owldex:plugin/base@0.1.0;
+    export owldex:plugin/exporter@0.1.0;
+}

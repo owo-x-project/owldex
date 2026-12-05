@@ -39,6 +39,10 @@ impl manifest::Guest for Probe {
                     name: "count".to_string(),
                     description: "文書の数".to_string(),
                 },
+                manifest::ExportFormat {
+                    name: "views".to_string(),
+                    description: "ほかのプラグインの表示".to_string(),
+                },
             ],
             commands: vec![
                 manifest::Command {
@@ -278,12 +282,20 @@ mod export {
 }
 
 impl exporter::Guest for Probe {
-    fn build(format: String, against: Option<String>) -> Result<Vec<exporter::OutputFile>, String> {
+    fn build(
+        format: String,
+        target: Option<String>,
+        against: Option<String>,
+    ) -> Result<Vec<exporter::OutputFile>, String> {
         let paths: Vec<String> = host::documents().iter().map(|d| d.path()).collect();
         let mut data = match format.as_str() {
             "list" => paths.join("\n"),
+            "views" => views(),
             _ => paths.len().to_string(),
         };
+        if let Some(target) = target {
+            data.push_str(&format!(" target {target}"));
+        }
         if let Some(name) = against {
             data.push_str(&format!(" against {name}"));
         }
@@ -292,6 +304,55 @@ impl exporter::Guest for Probe {
             data: data.into_bytes(),
         }])
     }
+}
+
+/// 付随ファイルとブロックのマクロの位置を、受け持つプラグインに表示させた結果を 1 行ずつ並べる。
+fn views() -> String {
+    let at = |line| types::Span {
+        start: types::Position { line, column: 1 },
+        end: types::Position { line, column: 10 },
+    };
+    let image = |path: &str, attrs: &[(&str, &str)]| {
+        host::ViewTarget::AttachedImage(types::ImageCall {
+            document: "docs/specs/index.adoc".to_string(),
+            span: at(3),
+            path: path.to_string(),
+            attributes: attrs
+                .iter()
+                .map(|(n, v)| types::Attribute {
+                    name: n.to_string(),
+                    value: v.to_string(),
+                })
+                .collect(),
+        })
+    };
+    let block = |name: &str, target: &str| {
+        host::ViewTarget::BlockMacro(types::MacroCall {
+            document: "docs/specs/index.adoc".to_string(),
+            span: at(5),
+            name: name.to_string(),
+            target: target.to_string(),
+            attributes: vec![],
+        })
+    };
+    [
+        image("docs/specs/a/order.flow.d2", &[("1", "注文")]),
+        block("api-index", "orders"),
+        block("unknown", "x"),
+        image("docs/specs/a/photo.png", &[]),
+        image("docs/specs/a/fail.flow.d2", &[]),
+        image("docs/specs/a/nest.flow.d2", &[]),
+    ]
+    .into_iter()
+    .map(|t| match host::render_view(&t) {
+        Ok(Some(types::Fragment::Markup(m))) => format!("markup {m}"),
+        Ok(Some(types::Fragment::Table(t))) => format!("table {}", t.columns.len()),
+        Ok(Some(f)) => format!("other {}", matches!(f, types::Fragment::Diagram(_))),
+        Ok(None) => "none".to_string(),
+        Err(e) => format!("error {e}"),
+    })
+    .collect::<Vec<_>>()
+    .join("\n")
 }
 
 impl command::Guest for Probe {
@@ -329,7 +390,17 @@ impl command::Guest for Probe {
 /// 置く位置ごとに、段階の違う表示を返す。
 impl render::Guest for Probe {
     fn render(target: render::Target) -> Result<Option<render::Fragment>, String> {
-        let attrs = |a: &[host::Attribute]| -> String {
+        if let render::Target::AttachedImage(c) = &target {
+            if c.path.ends_with("fail.flow.d2") {
+                return Err("描けない".to_string());
+            }
+            if c.path.ends_with("nest.flow.d2") {
+                // 呼ばれた render の中から、さらにほかのプラグインの表示を呼ぶ。
+                let inner = host::render_view(&host::ViewTarget::AttachedImage(c.clone()));
+                return Ok(Some(render::Fragment::Markup(format!("nested {inner:?}"))));
+            }
+        }
+        let attrs = |a: &[types::Attribute]| -> String {
             a.iter()
                 .map(|a| format!("{}={}", a.name, a.value))
                 .collect::<Vec<_>>()
@@ -352,7 +423,7 @@ impl render::Guest for Probe {
                 if path.ends_with("index.adoc") {
                     return Ok(None);
                 }
-                render::Fragment::Custom(render::CustomPart {
+                render::Fragment::Custom(types::CustomPart {
                     name: "probe-view".to_string(),
                     data: format!("{{\"beside\":\"{path}\"}}"),
                 })

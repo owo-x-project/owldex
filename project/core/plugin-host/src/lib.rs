@@ -173,8 +173,90 @@ pub struct Plugin {
 /// 宣言されたプラグインを読み込んだもの。
 pub struct PluginHost {
     engine: Engine,
-    linker: Linker<host::State>,
-    plugins: Vec<Plugin>,
+    linker: Arc<Linker<host::State>>,
+    plugins: Arc<Vec<Plugin>>,
+}
+
+/// プラグインから、ほかのプラグインを起動して呼ぶための口。
+#[derive(Clone)]
+pub(crate) struct Peers {
+    engine: Engine,
+    linker: Arc<Linker<host::State>>,
+    plugins: Arc<Vec<Plugin>>,
+}
+
+impl Peers {
+    /// 位置を受け持つプラグイン。`render` を出していなければ `None`。
+    fn owner(&self, target: &RenderTarget) -> Option<&Plugin> {
+        let plugin = self.plugins.iter().find(|p| match target {
+            RenderTarget::AttachedImage(c) => p.manifest.attached_forms.iter().any(|f| {
+                let name = c.target.rsplit('/').next().unwrap_or(&c.target);
+                name.strip_suffix(&format!(".{}.{}", f.kind, f.extension))
+                    .is_some_and(|n| !n.is_empty())
+            }),
+            RenderTarget::BlockMacro(c) => p.manifest.block_macros.contains(&c.name),
+            _ => false,
+        })?;
+        plugin.manifest.implements("render").then_some(plugin)
+    }
+
+    /// 位置を受け持つプラグインを、呼んだプラグインとは別に起動して `render` を呼ぶ。
+    /// 呼ばれた側がさらにこの関数を呼んだら誤りを返すよう、`nested` の印を付けて起動する。
+    pub(crate) fn render_view(
+        &self,
+        ctx: &Arc<host::Context>,
+        target: &RenderTarget,
+    ) -> Result<Option<bindings::owldex::plugin::types::Fragment>, String> {
+        let Some(plugin) = self.owner(target) else {
+            return Ok(None);
+        };
+        let mut state = host::State::new(ctx.clone());
+        state.nested = true;
+        call_render(&self.engine, &self.linker, plugin, state, target).map_err(|e| e.to_string())
+    }
+}
+
+/// `plugin` の `render` を、`state` を持つ新しい実体で呼ぶ。
+fn call_render(
+    engine: &Engine,
+    linker: &Linker<host::State>,
+    plugin: &Plugin,
+    state: host::State,
+    target: &RenderTarget,
+) -> Result<Option<bindings::owldex::plugin::types::Fragment>, Error> {
+    let name = plugin.manifest.name.as_str();
+    let mut store = Store::new(engine, state);
+    let pre = linker
+        .instantiate_pre(&plugin.component)
+        .map_err(|e| Error::plugin(name, format!("読み込めない: {e}")))?;
+    let indices = wit_render::GuestIndices::new(&pre)
+        .map_err(|e| Error::plugin(name, format!("`render` を実装していない: {e}")))?;
+    let instance = pre
+        .instantiate(&mut store)
+        .map_err(|e| Error::plugin(name, format!("起動できない: {e}")))?;
+    let guest = indices
+        .load(&mut store, &instance)
+        .map_err(|e| Error::plugin(name, e))?;
+    let fragment = guest
+        .call_render(&mut store, &wit_target(target))
+        .map_err(|e| Error::plugin(name, format!("表示が止まった: {e}")))?
+        .map_err(|m| Error::plugin(name, format!("表示できない: {m}")))?;
+    Ok(fragment)
+}
+
+impl Fragment {
+    fn from_wit(f: bindings::owldex::plugin::types::Fragment) -> Self {
+        use bindings::owldex::plugin::types::Fragment as F;
+        match f {
+            F::Markup(m) => Fragment::Markup(m),
+            F::Table(t) => Fragment::Table(t.into()),
+            F::Diagram(svg) => Fragment::Diagram(svg),
+            F::Custom(p) => Fragment::Custom {
+                name: p.name,
+                data: p.data,
+            },
+        }
+    }
 }
 
 impl PluginHost {
@@ -214,8 +296,8 @@ impl PluginHost {
             .map_err(|e| Error::plugin("(本体)", format!("host を結べない: {e}")))?;
         Ok(Self {
             engine,
-            linker,
-            plugins: vec![],
+            linker: Arc::new(linker),
+            plugins: Arc::new(vec![]),
         })
     }
 
@@ -223,13 +305,15 @@ impl PluginHost {
     pub fn load_declared(main: &Path, declarations: &[Declaration]) -> Result<Self, Error> {
         let mut this = Self::empty()?;
         let store = cache::Store::new(main);
+        let mut plugins = vec![];
         for decl in declarations {
             let (manifest, component) = store.prepare(&this, decl)?;
-            this.plugins.push(Plugin {
+            plugins.push(Plugin {
                 manifest,
                 component,
             });
         }
+        this.plugins = Arc::new(plugins);
         store.remove_undeclared(declarations)?;
         check_conflicts(this.manifests())?;
         Ok(this)
@@ -254,6 +338,7 @@ impl PluginHost {
             Arc::new(CodeRefs::default()),
             vec![],
             Others::none(),
+            None,
         );
         let mut store = Store::new(&self.engine, host::State::new(ctx));
         let pre = self
@@ -325,7 +410,7 @@ impl PluginHost {
     ) -> Result<Vec<PluginCheck>, Error> {
         let ctx = self.context(root, files, ws, code, Others::none());
         let mut out = vec![];
-        for plugin in &self.plugins {
+        for plugin in self.plugins.iter() {
             let name = plugin.manifest.name.as_str();
             if !plugin.manifest.implements("check") {
                 continue;
@@ -382,8 +467,8 @@ impl PluginHost {
     }
 
     /// プラグイン `plugin` の書き出しを呼び、書き出し先からの相対パスと中身の組を返す。
-    /// `format` を指定しなければ、プラグインの先頭の形式とする。`against` は比べる相手の worktree の名前で、
-    /// プラグインに渡すだけで本体は確かめない。ファイルは書かない。
+    /// `format` を指定しなければ、プラグインの先頭の形式とする。`target` は書き出す対象の worktree の直下からのパス、
+    /// `against` は比べる相手の worktree の名前で、どちらもプラグインに渡すだけで本体は確かめない。ファイルは書かない。
     #[allow(clippy::too_many_arguments)]
     pub fn export(
         &self,
@@ -394,6 +479,7 @@ impl PluginHost {
         others: Others,
         plugin: &str,
         format: Option<&str>,
+        target: Option<&str>,
         against: Option<&str>,
     ) -> Result<Vec<(String, Vec<u8>)>, Error> {
         let p = self.plugin(plugin)?;
@@ -433,7 +519,7 @@ impl PluginHost {
             .load(&mut store, &instance)
             .map_err(|e| Error::plugin(plugin, e))?;
         let result = guest
-            .call_build(&mut store, format, against)
+            .call_build(&mut store, format, target, against)
             .map_err(|e| Error::plugin(plugin, format!("書き出しが止まった: {e}")))?
             .map_err(|m| Error::plugin(plugin, format!("書き出せない: {m}")))?;
         Ok(result.into_iter().map(|f| (f.path, f.data)).collect())
@@ -491,28 +577,8 @@ impl PluginHost {
             return Err(Error::plugin(plugin, "表示を持たない"));
         }
         let ctx = self.context(root, files, ws, code, others);
-        let (mut store, pre) = self.instance_pre(p, &ctx)?;
-        let indices = wit_render::GuestIndices::new(&pre)
-            .map_err(|e| Error::plugin(plugin, format!("`render` を実装していない: {e}")))?;
-        let instance = pre
-            .instantiate(&mut store)
-            .map_err(|e| Error::plugin(plugin, format!("起動できない: {e}")))?;
-        let guest = indices
-            .load(&mut store, &instance)
-            .map_err(|e| Error::plugin(plugin, e))?;
-        let fragment = guest
-            .call_render(&mut store, &wit_target(target))
-            .map_err(|e| Error::plugin(plugin, format!("表示が止まった: {e}")))?
-            .map_err(|m| Error::plugin(plugin, format!("表示できない: {m}")))?;
-        Ok(fragment.map(|f| match f {
-            wit_render::Fragment::Markup(m) => Fragment::Markup(m),
-            wit_render::Fragment::Table(t) => Fragment::Table(t.into()),
-            wit_render::Fragment::Diagram(svg) => Fragment::Diagram(svg),
-            wit_render::Fragment::Custom(p) => Fragment::Custom {
-                name: p.name,
-                data: p.data,
-            },
-        }))
+        call_render(&self.engine, &self.linker, p, host::State::new(ctx), target)
+            .map(|f| f.map(Fragment::from_wit))
     }
 
     /// プラグイン `plugin` の独自の部品の JS と CSS（パスと中身の組）。
@@ -559,7 +625,20 @@ impl PluginHost {
             .manifests()
             .flat_map(|m| m.block_macros.iter().cloned())
             .collect();
-        host::Context::new(root.to_path_buf(), files, ws, code, macros, others)
+        let peers = Peers {
+            engine: self.engine.clone(),
+            linker: self.linker.clone(),
+            plugins: self.plugins.clone(),
+        };
+        host::Context::new(
+            root.to_path_buf(),
+            files,
+            ws,
+            code,
+            macros,
+            others,
+            Some(peers),
+        )
     }
 
     fn instance_pre(
@@ -583,10 +662,7 @@ impl PluginHost {
 }
 
 fn wit_target(target: &RenderTarget) -> wit_render::Target {
-    use bindings::owldex::plugin::{
-        host::Attribute,
-        types::{Position, Span},
-    };
+    use bindings::owldex::plugin::types::{Attribute, Position, Span};
     let span = |c: &PlacedCall| Span {
         start: Position {
             line: c.start.0,

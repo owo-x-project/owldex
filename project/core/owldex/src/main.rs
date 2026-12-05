@@ -60,6 +60,9 @@ enum Command {
         /// 書き出し先のディレクトリ。省略すると `.owldex/out/<プラグインの名前>/`
         #[arg(long)]
         out: Option<PathBuf>,
+        /// 書き出す対象の、worktree の直下からのパス。対象を使わないプラグインは無視する
+        #[arg(long)]
+        target: Option<String>,
         /// 比べる相手の worktree の名前。メインの worktree は `main`。差分を書き出すプラグインだけが使う
         #[arg(long)]
         against: Option<String>,
@@ -181,6 +184,7 @@ fn run() -> Result<ExitCode> {
             plugin,
             format,
             out,
+            target,
             against,
         } => {
             let cwd = std::env::current_dir().context("今のディレクトリが分からない")?;
@@ -197,6 +201,7 @@ fn run() -> Result<ExitCode> {
                 others(&root),
                 &plugin,
                 format.as_deref(),
+                target.as_deref(),
                 against.as_deref(),
             )?;
             let out = out.map(|o| lexical(&cwd.join(o)));

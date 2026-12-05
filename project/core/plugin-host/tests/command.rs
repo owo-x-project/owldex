@@ -111,6 +111,7 @@ fn 書き出しは形式を省くと先頭の形式で呼び_中身を返すだ�
             "probe",
             None,
             None,
+            None,
         )
         .unwrap();
     assert_eq!(out.len(), 1);
@@ -135,6 +136,7 @@ fn 書き出しは形式を省くと先頭の形式で呼び_中身を返すだ�
             "probe",
             Some("count"),
             None,
+            None,
         )
         .unwrap();
     assert_eq!(
@@ -155,9 +157,13 @@ fn 書き出しは形式を省くと先頭の形式で呼び_中身を返すだ�
             "probe",
             Some("pdf"),
             None,
+            None,
         )
         .unwrap_err();
-    assert!(err.to_string().contains("`list`、`count`"), "{err}");
+    assert!(
+        err.to_string().contains("`list`、`count`、`views`"),
+        "{err}"
+    );
     assert_eq!(tracked_files(&root).unwrap(), before);
 }
 
@@ -211,6 +217,7 @@ fn ほかの_worktree_を名前で開き_正本の要件と参照とファイル
             Others::none(),
             "probe",
             Some("count"),
+            None,
             Some("main"),
         )
         .unwrap();
@@ -218,5 +225,72 @@ fn ほかの_worktree_を名前で開き_正本の要件と参照とファイル
         String::from_utf8(out[0].1.clone())
             .unwrap()
             .ends_with(" against main")
+    );
+}
+
+// owldex-test: plugin-host.export-target
+#[test]
+fn 書き出す対象をそのままプラグインに渡す() {
+    let root = common::temp_repo("probe");
+    let host = probe(&root);
+    let (files, ws, code) = args(&root);
+    let out = host
+        .export(
+            &root,
+            files,
+            ws,
+            code,
+            Others::none(),
+            "probe",
+            Some("count"),
+            Some("docs/specs/../outside"),
+            None,
+        )
+        .unwrap();
+    assert!(
+        String::from_utf8(out[0].1.clone())
+            .unwrap()
+            .ends_with(" target docs/specs/../outside")
+    );
+}
+
+// owldex-test: plugin-host.plugin-views
+#[test]
+fn 書き出しの中から_受け持つプラグインに表示させ_呼ばれた側がさらに呼べば誤りにする() {
+    let root = common::temp_repo("probe");
+    let host = probe(&root);
+    let (files, ws, code) = args(&root);
+    let out = host
+        .export(
+            &root,
+            files,
+            ws,
+            code,
+            Others::none(),
+            "probe",
+            Some("views"),
+            None,
+            None,
+        )
+        .unwrap();
+    let text = String::from_utf8(out[0].1.clone()).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(
+        lines[0],
+        "markup <svg data-probe=\"image docs/specs/a/order.flow.d2 3:1-3:10 1=注文\"></svg>"
+    );
+    assert_eq!(lines[1], "table 3");
+    // 受け持つプラグインがない位置は、表示するものがない。
+    assert_eq!(lines[2], "none");
+    assert_eq!(lines[3], "none");
+    // 受け持つプラグインの誤りは、その説明を誤りとして返す。
+    assert!(lines[4].starts_with("error "), "{}", lines[4]);
+    assert!(lines[4].contains("描けない"), "{}", lines[4]);
+    // 呼ばれた render の中から、さらに呼ぶと誤りになる。
+    assert!(lines[5].starts_with("markup nested Err("), "{}", lines[5]);
+    assert!(
+        lines[5].contains("さらにほかのプラグインの表示は呼べない"),
+        "{}",
+        lines[5]
     );
 }

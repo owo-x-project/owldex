@@ -6,11 +6,11 @@ set -u
 
 version="0.1.0"
 base_url="https://github.com/owo-x-project/owldex/releases/download"
-sha256_x86_64_unknown_linux_musl=""
-sha256_aarch64_unknown_linux_musl=""
-sha256_x86_64_apple_darwin=""
-sha256_aarch64_apple_darwin=""
-sha256_x86_64_pc_windows_msvc=""
+sha256_x86_64_unknown_linux_musl="46949c4d65355972ddf4954d72e6d36ba94350401662db4ae5932890187f7b92"
+sha256_aarch64_unknown_linux_musl="987ecc586d345b22b3b584cec3545a1ab62305779e3979155676d46ccaf82161"
+sha256_x86_64_apple_darwin="9b7f0d9fb137c18c43844d2ba1863b75215af16ef391de9e757c6f7b0f467537"
+sha256_aarch64_apple_darwin="459549191b34272bf96b267f582e00156bf5197b26334b4fe0a35f8833ec4aac"
+sha256_x86_64_pc_windows_msvc="b8a3a9319809a85d534faf06f2e16711db87346e356518c11d9bb282e30b2971"
 
 die() {
 	echo "owldex: $*" >&2

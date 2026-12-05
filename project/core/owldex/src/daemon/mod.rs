@@ -260,8 +260,13 @@ pub fn run(root: &Path) -> Result<()> {
         );
         state.worktrees.insert(w.name, wt);
     }
+    let roots = state
+        .worktrees
+        .values()
+        .map(|w| (w.name.clone(), w.root.clone(), w.files.clone()))
+        .collect();
+    watch::spawn(daemon.clone(), roots);
     drop(state);
-    watch::spawn(daemon.clone());
 
     // 接続がなくなって `IDLE` たったら止まる。止まると決めたら、新しい接続を受けない。
     runtime.block_on(async {

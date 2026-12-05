@@ -32,4 +32,4 @@ jobs:
           # 本体のテストが公式プラグインをビルドするので、Rust と Go だけを入れる。
           install_args: rust go
       - working-directory: project/core
-        run: cargo test
+        run: cargo test --no-fail-fast

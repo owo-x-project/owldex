@@ -26,15 +26,21 @@ pub enum Msg {
     Retry(u32),
 }
 
-/// 見張りのスレッドを起こす。
-pub fn spawn(daemon: Arc<Daemon>) {
+/// 読み込んだ worktree の名前、直下、ファイルの一覧。
+pub type Roots = Vec<(String, PathBuf, BTreeSet<String>)>;
+
+/// 見張りのスレッドを起こし、`roots` の見張りを始めるまで待つ。
+/// 呼び出し側は状態の錠を持ったまま呼び、見張りを始める前の変更を取りこぼさないようにする。
+pub fn spawn(daemon: Arc<Daemon>, roots: Roots) {
     let (tx, rx) = channel();
     *daemon.worker.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx.clone());
+    let (ready_tx, ready_rx) = channel();
     std::thread::spawn(move || {
         let fs_tx = tx.clone();
         let Ok(debouncer) = new_debouncer(Duration::from_millis(100), move |r| {
             let _ = fs_tx.send(Msg::Fs(r));
         }) else {
+            let _ = ready_tx.send(());
             return;
         };
         let mut w = Watcher {
@@ -43,9 +49,11 @@ pub fn spawn(daemon: Arc<Daemon>) {
             watched: BTreeMap::new(),
             tx,
         };
-        w.start();
+        w.start(roots);
+        let _ = ready_tx.send(());
         w.run(rx);
     });
+    let _ = ready_rx.recv();
 }
 
 /// worktree の一覧を、このスレッドで今すぐ取り直す。見張りは見張りのスレッドが足す。
@@ -83,17 +91,10 @@ struct Watcher {
 }
 
 impl Watcher {
-    fn start(&mut self) {
+    fn start(&mut self, roots: Roots) {
         let common = self.daemon.common.clone();
         self.watch(&common, None);
         self.watch(&common.join("worktrees"), None);
-        let roots: Vec<(String, PathBuf, BTreeSet<String>)> = self
-            .daemon
-            .lock()
-            .worktrees
-            .values()
-            .map(|w| (w.name.clone(), w.root.clone(), w.files.clone()))
-            .collect();
         for (name, root, files) in roots {
             self.watch_worktree(&name, &root, &files);
         }

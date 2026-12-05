@@ -282,7 +282,13 @@ pub fn git_repo(scene: &str, name: &str) -> PathBuf {
     git(&root, &["init", "-q", "-b", "main"]);
     git(&root, &["add", "-A"]);
     git(&root, &["commit", "-q", "-m", "init"]);
-    root.canonicalize().unwrap()
+    // macOS の一時ディレクトリはシンボリックリンクの先にあるので、たどった場所にする。
+    // Windows の `canonicalize` が付ける `\\?\` は、git が読めないので外す。
+    let canonical = root.canonicalize().unwrap();
+    match canonical.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
+        Some(stripped) => PathBuf::from(stripped),
+        None => canonical,
+    }
 }
 
 /// `<git の共通ディレクトリ>/owldex/`。

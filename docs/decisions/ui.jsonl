@@ -14,3 +14,5 @@
 {"id": "headless-browser-tests", "about": "ui/requirements.adoc#ui.live-update", "rejected": "標準の部品の並べ替えや描き直しで状態を保つことを、headless ブラウザを起こすテストで確かめる", "reason": "ユーザーと相談し、ブラウザのない環境（公開の前に確かめる Windows と macOS の CI など）で動かない依存を足さないことにした"}
 {"id": "diagram-dark-invert-black-images", "about": "ui/requirements.adoc#ui.standard-diagram", "rejected": "暗い表示で、黒い単色の画像だけを調べて白く反転する", "reason": "画像の中身を調べる処理が要る。ユーザーは、すべての画像を明るい縁で囲む単純な形を選んだ"}
 {"id": "diagram-min-shrink", "about": "ui/requirements.adoc#ui.standard-diagram", "rejected": "狭い画面では図を縮める下限を決め、はみ出す分はドラッグで見る", "reason": "ユーザーは、狭い画面でも常に全体を収め、読むときは拡大する形を選んだ"}
+{"id": "ui-export-write-to-repository", "about": "ui/requirements.adoc#ui.export", "rejected": "UI から書き出したものを、コマンドと同じくリポジトリの中（既定は .owldex/out/<形式>/）に書き、書き出し先を小窓の欄で変えられるようにする", "reason": "ユーザーは、ブラウザから書き出したものはダウンロードで受け取る形を選んだ"}
+{"id": "ui-export-target-tree", "about": "ui/requirements.adoc#ui.export", "rejected": "書き出しの小窓に正本の木を出し、どのノードや文書でも対象に選べるようにする", "reason": "ユーザーは、今の文書、今のノード、正本の全体の 3 つから選び、ほかの所はその文書へ移ってから書き出す形を選んだ"}

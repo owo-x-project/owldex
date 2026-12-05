@@ -66,6 +66,15 @@ worktree どうしの差分と、各 worktree の push していない差分を�
 差分を見ているあいだは、サイドバーの目次に、ノード、文書、見出しごとの変更の数を示す。
 関連する要件: xref:../workspace/requirements.adoc#workspace.git-read-only[git を読み取りだけに使う]。
 
+== 書き出し
+
+[[ui.export]]どのページからも書き出せる::
+どのページからも、プラグインの書き出しの形式を選んで書き出せる。
+書き出す対象を使う形式では、対象を今の文書、今のノード、正本の全体から選べる。
+比べる相手を使う形式では、ほかの worktree との差分を表示している間は、その worktree と比べたものを書き出す。
+書き出したものはブラウザのダウンロードで渡し、複数のファイルになるときは 1 つの zip にまとめる。
+関連する要件: xref:../plugin-host/requirements.adoc#plugin-host.export-destination[書き出し先を選べる]、xref:../plugin-host/requirements.adoc#plugin-host.export-target[書き出す対象を指定できる]。
+
 == プラグインによる拡張
 
 [[ui.plugin-tiers]]プラグインは 3 つの段階で表示を拡張できる::

@@ -64,3 +64,8 @@ screen = 1
 ["ui.standard-diagram"]
 note = "幅に収め、拡大と移動ができる図の部品"
 screen = 1
+
+["ui.export"]
+note = "上の帯の書き出しの小窓と、書き出したものを返してダウンロードさせる口"
+screen = 1
+api = 1

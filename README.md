@@ -45,8 +45,8 @@ claude plugin update owldex@owldex
 ```
 
 正本は `docs/specs/` に置きます。
-`docs/` の直下には、owldex が扱うもの（`specs/`、`owldex.toml`、宣言したプラグインのディレクトリ）しか置けません。
-ほかのものは `docs/` の外に置いてください。
+`docs/` の直下に置けるファイルは `owldex.toml` だけです。
+直下のディレクトリのうち owldex が扱うのは `specs/` と宣言したプラグインのディレクトリ（`plans/` など）で、ほかのディレクトリは owldex の扱う範囲の外で、検査しません。
 
 ## 公式のプラグイン
 

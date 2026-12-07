@@ -26,6 +26,15 @@ jobs:
       - uses: jdx/mise-action@v5
         with:
           install_args: go
+      - name: 六種類の図をレンダリングする
+        working-directory: project/plugins/diagram
+        env:
+          OWLDEX_DIAGRAM_PREVIEW_DIR: ${{ runner.temp }}/diagram-preview
+        run: go test ./d2doc -run 'Test既定の配色で六種類の図を描く|Test図形の役割に応じて色を使い分ける' -count=1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: diagram-preview
+          path: ${{ runner.temp }}/diagram-preview
       - name: 図のプラグインをビルドする
         working-directory: project/plugins/diagram
         run: |

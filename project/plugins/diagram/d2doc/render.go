@@ -55,6 +55,10 @@ func Render(ctx context.Context, files Files, inputPath string) ([]byte, error) 
 
 // Compile は Render と同じだが、D2 が出した警告（古い書き方など）も返す。
 func Compile(ctx context.Context, files Files, inputPath string) ([]byte, []Problem, error) {
+	return compileWithPalette(ctx, files, inputPath, lookLight, lookDark)
+}
+
+func compileWithPalette(ctx context.Context, files Files, inputPath string, light, dark *d2target.ThemeOverrides) ([]byte, []Problem, error) {
 	src, err := files.ReadFile(inputPath)
 	if err != nil {
 		return nil, nil, &Error{Problems: []Problem{{Path: inputPath, Line: 1, Column: 1, Message: err.Error()}}}
@@ -73,12 +77,12 @@ func Compile(ctx context.Context, files Files, inputPath string) ([]byte, []Prob
 		warnings.offset = lookLines
 	}
 	ctx = d2compiler.WithWarningHandler(ctx, warnings.add)
-	svg, err := compile(ctx, files, inputPath, src, layout, look)
+	svg, err := compile(ctx, files, inputPath, src, layout, look, light, dark)
 	return svg, warnings.problems, err
 }
 
 // layout が空でなければ、その配置の処理を使う。look なら owldex の既定の見た目で描く。
-func compile(ctx context.Context, files Files, inputPath string, src []byte, layout string, look bool) ([]byte, error) {
+func compile(ctx context.Context, files Files, inputPath string, src []byte, layout string, look bool, light, dark *d2target.ThemeOverrides) ([]byte, error) {
 	ruler, err := textmeasure.NewRuler()
 	if err != nil {
 		return nil, err
@@ -101,7 +105,7 @@ func compile(ctx context.Context, files Files, inputPath string, src []byte, lay
 	input, offset := string(src), 0
 	if look {
 		input, offset = lookD2+input, lookLines
-		renderOpts.ThemeOverrides = lookLight
+		renderOpts.ThemeOverrides = light
 	}
 	diagram, _, err := d2lib.Compile(ctx, input, compileOpts, renderOpts)
 	if err != nil {
@@ -109,13 +113,13 @@ func compile(ctx context.Context, files Files, inputPath string, src []byte, lay
 	}
 	if look {
 		// 図の中身から作る名前（CSS のクラス）を、既定の見た目に合わせる。
-		diagram.Config.ThemeOverrides = lookLight
+		diagram.Config.ThemeOverrides = light
 		if renderOpts.DarkThemeID == nil && renderOpts.DarkThemeOverrides == nil {
 			id := DarkThemeID
 			renderOpts.DarkThemeID = &id
-			renderOpts.DarkThemeOverrides = lookDark
+			renderOpts.DarkThemeOverrides = dark
 			diagram.Config.DarkThemeID = &id
-			diagram.Config.DarkThemeOverrides = lookDark
+			diagram.Config.DarkThemeOverrides = dark
 		}
 	}
 	// owldex-impl: plugins.diagram.dark

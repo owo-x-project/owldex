@@ -6,15 +6,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::Error;
 
-/// 公式のプラグインの名前。公式のプラグインは本体と同じ版で出す。
+/// 公式のプラグインの名前。公式のプラグインは同じ配布のリリースに載せる。
 pub const OFFICIAL_PLUGINS: [&str; 5] = ["decisions", "diagram", "estimate", "pdf", "plan"];
 
 /// プラグインの取得元。置き場の記録には `{"url": ...}` のように宣言と同じ欄の名前で書き、
-/// 公式のプラグインは本体の版を `{"version": ...}` で書く。
+/// 公式のプラグインは配布の版を `{"version": ...}` で書く。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Source {
-    /// 公式のプラグインの版。本体の版と同じ
+    /// 公式のプラグインの取得元となる配布の版
     #[serde(rename = "version")]
     Official(String),
     Url(String),
@@ -85,7 +85,7 @@ fn parse(text: &str) -> Result<Vec<Declaration>, String> {
                             "`plugins.{name}` は公式のプラグインではない。自作のプラグインには `url` か `path` を書く"
                         ));
                     }
-                    Source::Official(env!("CARGO_PKG_VERSION").to_string())
+                    Source::Official(crate::release_version().to_string())
                 }
                 Err(_) => {
                     return Err(format!(
@@ -167,7 +167,7 @@ mod tests {
                 },
                 Declaration {
                     name: "plan".into(),
-                    source: Source::Official(env!("CARGO_PKG_VERSION").into())
+                    source: Source::Official(crate::release_version().into())
                 },
             ]
         );

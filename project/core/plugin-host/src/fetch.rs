@@ -7,7 +7,7 @@ use ureq::tls::{RootCerts, TlsConfig};
 /// 取得が終わるまでに待つ時間。
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(60);
 
-/// 公式のプラグインの、owldex のリポジトリの GitHub Releases の URL。本体と同じ版のリリースに載せている。
+/// 公式のプラグインの、owldex のリポジトリの GitHub Releases の URL。配布の版のリリースに載せている。
 pub(crate) fn official_url(name: &str, version: &str) -> String {
     format!("https://github.com/owo-x-project/owldex/releases/download/v{version}/{name}.wasm")
 }

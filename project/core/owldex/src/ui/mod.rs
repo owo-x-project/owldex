@@ -36,7 +36,7 @@ use owldex_model::{
     tree::{self, Block, BlockKind},
 };
 use owldex_plugin_host::{Fragment, Others, PlacedCall, PluginHost, RenderTarget};
-use owldex_search::{Query, UnitKind, search_worktrees};
+use owldex_search::{Index, Query, UnitKind, search_worktrees};
 
 use crate::{
     daemon::{Daemon, MAIN_NAME},
@@ -246,7 +246,8 @@ struct Snap {
     root: PathBuf,
     ws: Arc<Workspace>,
     code: Arc<CodeRefs>,
-    files: BTreeSet<String>,
+    files: Arc<BTreeSet<String>>,
+    index: Arc<Index>,
     host: Option<Arc<PluginHost>>,
     /// プラグインがほかの worktree を開く口。
     others: Others,
@@ -265,6 +266,7 @@ impl Snap {
             ws: wt.ws.clone(),
             code: wt.code.clone(),
             files: wt.files.clone(),
+            index: wt.index.clone(),
             host: state.host.clone(),
             others: state.others(),
             worktrees: state
@@ -428,7 +430,7 @@ impl Ctx<'_> {
         let result = if self.param("diff").is_some() || doc.source.contains("include::") {
             build()
         } else {
-            let key = format!("page:{:?}:{spec_path:?}:{:?}:{}", self.snap.name, self.params, self.deferred);
+            let key = format!("page:{:?}:{spec_path:?}:{:?}:{:?}:{}", self.snap.name, self.rest, self.params, self.deferred);
             self.daemon.ui_cache.get(self.snap.generation, key, Duration::from_secs(5), build)
         };
         result.map_or_else(not_found, |html| html_response(PreEscaped(html)))
@@ -540,13 +542,9 @@ impl Ctx<'_> {
 
     /// 文書の要件ごとの、参照している設計、テスト、実装の数。
     fn counts(&self, doc: &owldex_model::Document) -> BTreeMap<String, doc::Counts> {
-        let state = self.daemon.lock();
-        let Some(wt) = state.worktrees.get(&self.snap.name) else {
-            return BTreeMap::new();
-        };
         doc.requirements()
             .map(|(id, _)| {
-                let refs = wt.index.references(id);
+                let refs = self.snap.index.references(id);
                 let count = |k: CodeRefKind| refs.code.iter().filter(|r| r.kind == k).count();
                 (
                     id.to_string(),
@@ -575,9 +573,7 @@ impl Ctx<'_> {
             CodeRefKind::Impl
         };
         let refs: Vec<(String, usize)> = {
-            let state = self.daemon.lock();
-            let wt = state.worktrees.get(&self.snap.name)?;
-            wt.index
+            self.snap.index
                 .references(&id)
                 .code
                 .into_iter()
@@ -715,12 +711,7 @@ impl Ctx<'_> {
 
     /// 要件を開く URL。要件を書いた文書がなければ `None`。
     fn requirement_url(&self, id: &str) -> Option<String> {
-        let doc = self
-            .snap
-            .ws
-            .documents
-            .iter()
-            .find(|d| d.requirements().any(|(i, _)| i == id))?;
+        let doc = self.snap.index.requirement(id).first()?;
         Some(format!(
             "{}/specs/{}{}#{id}",
             self.snap.prefix(),
@@ -739,7 +730,7 @@ impl Ctx<'_> {
         let key = format!("render:{:?}:{plugin:?}:{target:?}:{:?}", self.snap.name, self.keep_query());
         let rendered = self.daemon.ui_cache.get(
             self.snap.generation, key, Duration::from_secs(60), || {
-                let result = host.render(
+                let result = host.render_shared(
                     &self.snap.root,
                     self.snap.files.clone(),
                     self.snap.ws.clone(),
@@ -891,12 +882,13 @@ impl Ctx<'_> {
         let mut indexes = BTreeMap::new();
         for w in state.worktrees.values() {
             if !w.name.is_empty() {
-                indexes.insert(w.name.clone(), &w.index);
+                indexes.insert(w.name.clone(), w.index.clone());
             }
         }
         if let Some(main) = state.worktrees.get("") {
-            indexes.insert(MAIN_NAME.to_string(), &main.index);
+            indexes.insert(MAIN_NAME.to_string(), main.index.clone());
         }
+        drop(state);
         let current = label_of(&self.snap.name);
         let hits = search_worktrees(&indexes, current, query);
         let rows: Vec<(String, String, String, &'static str)> = hits
@@ -923,7 +915,6 @@ impl Ctx<'_> {
                 (u.title.clone(), place, url, kind)
             })
             .collect();
-        drop(state);
         html! {
             @if rows.is_empty() {
                 p .empty { "0" }
@@ -992,7 +983,7 @@ impl Ctx<'_> {
         };
         let files = match host.export(
             &self.snap.root,
-            self.snap.files.clone(),
+            self.snap.files.as_ref().clone(),
             self.snap.ws.clone(),
             self.snap.code.clone(),
             self.snap.others.clone(),

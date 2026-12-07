@@ -16,6 +16,7 @@ use owldex_search::Index;
 
 use crate::report::plugin_finding;
 
+#[derive(Clone)]
 pub struct Worktree {
     /// メインの worktree は空。
     pub name: String,
@@ -23,13 +24,13 @@ pub struct Worktree {
     pub ws: Arc<Workspace>,
     pub code: Arc<CodeRefs>,
     /// git が無視していないファイル。`root` の直下からのパス。
-    pub files: BTreeSet<String>,
-    pub index: Index,
-    core: Vec<Finding>,
+    pub files: Arc<BTreeSet<String>>,
+    pub index: Arc<Index>,
+    core: Arc<Vec<Finding>>,
     /// 呼んだプラグインごとの問題。
-    plugins: BTreeMap<String, Vec<Finding>>,
+    plugins: Arc<BTreeMap<String, Vec<Finding>>>,
     /// 呼んだプラグインごとの、前回の検査で読んだファイル。これが変われば、見る範囲の外でも検査を呼ぶ。
-    reads: BTreeMap<String, BTreeSet<String>>,
+    reads: Arc<BTreeMap<String, BTreeSet<String>>>,
     /// プラグインの検査を続けられなかったときの説明。
     plugin_error: Option<String>,
 }
@@ -58,11 +59,11 @@ impl Worktree {
             root,
             ws: Arc::new(ws),
             code: Arc::new(code),
-            files,
-            index,
-            core: vec![],
-            plugins: BTreeMap::new(),
-            reads: BTreeMap::new(),
+            files: Arc::new(files),
+            index: Arc::new(index),
+            core: Arc::new(vec![]),
+            plugins: Arc::new(BTreeMap::new()),
+            reads: Arc::new(BTreeMap::new()),
             plugin_error: None,
         };
         this.recheck(host, registry, None);
@@ -110,12 +111,17 @@ impl Worktree {
         });
         for p in changed {
             if self.root.join(p).is_file() {
-                self.files.insert(p.clone());
+                if !self.files.contains(p) {
+                    Arc::make_mut(&mut self.files).insert(p.clone());
+                }
             } else {
-                self.files.remove(p);
                 // ディレクトリが消えたなら、その中のファイルも消えた。
                 let prefix = format!("{p}/");
-                self.files.retain(|f| !f.starts_with(&prefix));
+                if self.files.contains(p) || self.files.range(prefix.clone()..).next().is_some_and(|f| f.starts_with(&prefix)) {
+                    let files = Arc::make_mut(&mut self.files);
+                    files.remove(p);
+                    files.retain(|f| !f.starts_with(&prefix));
+                }
             }
         }
 
@@ -126,8 +132,8 @@ impl Worktree {
                 Ok(paths) => {
                     for p in paths {
                         match ws.document(&p) {
-                            Some(doc) => self.index.update_document(doc),
-                            None => self.index.remove_document(&p),
+                            Some(doc) => Arc::make_mut(&mut self.index).update_document(doc),
+                            None => Arc::make_mut(&mut self.index).remove_document(&p),
                         }
                     }
                 }
@@ -137,8 +143,9 @@ impl Worktree {
                         root: self.root.clone(),
                         ..Default::default()
                     });
-                    self.index = Index::build(ws);
-                    self.index.set_code_refs(&self.code);
+                    let mut index = Index::build(ws);
+                    index.set_code_refs(&self.code);
+                    self.index = Arc::new(index);
                 }
             }
         }
@@ -152,7 +159,7 @@ impl Worktree {
                     continue;
                 }
                 code.rescan(&self.root, p);
-                self.index.update_code_file(p, code.file(p));
+                Arc::make_mut(&mut self.index).update_code_file(p, code.file(p));
                 if !self.root.join(p).exists() {
                     gone.push(format!("{p}/"));
                 }
@@ -168,7 +175,7 @@ impl Worktree {
                     .collect();
                 for f in stale {
                     code.rescan(&self.root, &f);
-                    self.index.update_code_file(&f, &[]);
+                    Arc::make_mut(&mut self.index).update_code_file(&f, &[]);
                 }
             }
         }
@@ -189,15 +196,15 @@ impl Worktree {
         registry: &Registry,
         changed: Option<&[String]>,
     ) -> Vec<(String, Vec<Finding>)> {
-        self.core = owldex_check::check(&self.ws, &self.code, registry);
+        self.core = Arc::new(owldex_check::check(&self.ws, &self.code, registry));
         let Some(host) = host else {
-            self.plugins.clear();
+            Arc::make_mut(&mut self.plugins).clear();
             return vec![];
         };
         let all = changed.is_none();
         match host.check_each(
             &self.root,
-            self.files.clone(),
+            self.files.as_ref().clone(),
             self.ws.clone(),
             self.code.clone(),
             changed,
@@ -206,18 +213,18 @@ impl Worktree {
             Ok(ran) => {
                 self.plugin_error = None;
                 if all {
-                    self.plugins.clear();
-                    self.reads.clear();
+                    Arc::make_mut(&mut self.plugins).clear();
+                    Arc::make_mut(&mut self.reads).clear();
                 }
                 let ran: Vec<(String, Vec<Finding>)> = ran
                     .into_iter()
                     .map(|c| {
-                        self.reads.insert(c.name.clone(), c.reads);
+                        Arc::make_mut(&mut self.reads).insert(c.name.clone(), c.reads);
                         (c.name, c.findings.into_iter().map(plugin_finding).collect())
                     })
                     .collect();
                 for (name, findings) in &ran {
-                    self.plugins.insert(name.clone(), findings.clone());
+                    Arc::make_mut(&mut self.plugins).insert(name.clone(), findings.clone());
                 }
                 ran
             }

@@ -27,7 +27,7 @@ pub enum Msg {
 }
 
 /// 読み込んだ worktree の名前、直下、ファイルの一覧。
-pub type Roots = Vec<(String, PathBuf, BTreeSet<String>)>;
+pub type Roots = Vec<(String, PathBuf, Arc<BTreeSet<String>>)>;
 
 /// 見張りのスレッドを起こし、`roots` の見張りを始めるまで待つ。
 /// 呼び出し側は状態の錠を持ったまま呼び、見張りを始める前の変更を取りこぼさないようにする。
@@ -61,7 +61,7 @@ pub fn resync_now(daemon: &Daemon) {
     let Ok(list) = repo::worktrees(&daemon.main) else {
         return;
     };
-    let mut state = daemon.lock();
+    let mut state = daemon.edit();
     let mut added = false;
     for info in list {
         if !state.worktrees.contains_key(&info.name) {
@@ -215,7 +215,7 @@ impl Watcher {
     }
 
     fn handle_worktree(&mut self, name: &str, root: &Path, rels: Vec<String>) {
-        let known: BTreeSet<String> = match self.daemon.lock().worktrees.get(name) {
+        let known = match self.daemon.lock().worktrees.get(name) {
             Some(w) => w.files.clone(),
             None => return,
         };
@@ -259,7 +259,7 @@ impl Watcher {
         }
         changed.sort();
         changed.dedup();
-        let mut state = self.daemon.lock();
+        let mut state = self.daemon.edit();
         let super::State {
             host,
             registry,
@@ -319,14 +319,14 @@ impl Watcher {
 
     /// 見落とした変更があるかもしれないので、すべての worktree を読み直す。
     fn reload_all(&mut self) {
-        let mut state = self.daemon.lock();
+        let mut state = self.daemon.edit();
         let names: Vec<String> = state.worktrees.keys().cloned().collect();
         for name in names {
             let root = state.worktrees[&name].root.clone();
             let wt = Worktree::load(name.clone(), root, state.host.as_deref(), &state.registry);
             state.worktrees.insert(name, wt);
         }
-        let all: Vec<(String, PathBuf, BTreeSet<String>)> = state
+        let all: Roots = state
             .worktrees
             .values()
             .map(|w| (w.name.clone(), w.root.clone(), w.files.clone()))
@@ -352,7 +352,7 @@ impl Watcher {
         let mut added = vec![];
         let mut removed = vec![];
         {
-            let mut state = self.daemon.lock();
+            let mut state = self.daemon.edit();
             let gone: Vec<String> = state
                 .worktrees
                 .keys()
@@ -398,7 +398,7 @@ impl Watcher {
         }
         // 読んでいる間に変わったファイルを拾うため、見張りを足したあとで読み直す。
         for (name, root, _) in &added {
-            let mut state = self.daemon.lock();
+            let mut state = self.daemon.edit();
             let super::State {
                 host,
                 registry,

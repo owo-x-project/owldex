@@ -10,6 +10,7 @@ mod worktree;
 use std::{
     collections::BTreeMap,
     convert::Infallible,
+    ops::{Deref, DerefMut},
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard},
     time::{Duration, Instant},
@@ -52,6 +53,7 @@ pub enum Notice {
 }
 
 /// 常駐プロセスが持つもの。
+#[derive(Clone)]
 pub struct State {
     pub host: Option<Arc<PluginHost>>,
     pub host_error: Option<String>,
@@ -127,6 +129,7 @@ pub struct Daemon {
     /// メインの worktree の直下。
     pub main: PathBuf,
     state: Mutex<State>,
+    writer: Mutex<()>,
     pub(crate) ui_cache: crate::ui::Cache,
     notices: broadcast::Sender<Notice>,
     conns: Mutex<Conns>,
@@ -138,8 +141,14 @@ impl Daemon {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// 更新側だけを直列化する。検査中も UI は最後に確定したスナップショットを読める。
+    fn edit(&self) -> StateUpdate<'_> {
+        let writer = self.writer.lock().unwrap_or_else(|e| e.into_inner());
+        let next = self.lock().clone();
+        StateUpdate { daemon: self, _writer: writer, next: Some(next) }
+    }
+
     pub fn notify(&self, notice: Notice) {
-        self.ui_cache.invalidate();
         let _ = self.notices.send(notice);
     }
 
@@ -157,6 +166,41 @@ impl Daemon {
 
     fn conns(&self) -> MutexGuard<'_, Conns> {
         self.conns.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// 読み込み・検査は確定済みの状態の錠を離して実行し、最後にまとめて公開する。
+struct StateUpdate<'a> {
+    daemon: &'a Daemon,
+    _writer: MutexGuard<'a, ()>,
+    next: Option<State>,
+}
+
+impl Deref for StateUpdate<'_> {
+    type Target = State;
+    fn deref(&self) -> &State {
+        self.next.as_ref().expect("更新中")
+    }
+}
+
+impl DerefMut for StateUpdate<'_> {
+    fn deref_mut(&mut self) -> &mut State {
+        self.next.as_mut().expect("更新中")
+    }
+}
+
+impl Drop for StateUpdate<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() { return; }
+        if let Some(next) = self.next.take() {
+            let previous = {
+                let mut state = self.daemon.lock();
+                self.daemon.ui_cache.invalidate();
+                std::mem::replace(&mut *state, next)
+            };
+            // 大きな索引を破棄する時間も UI の錠に含めない。
+            drop(previous);
+        }
     }
 }
 
@@ -207,6 +251,7 @@ pub fn run(root: &Path) -> Result<()> {
     let daemon = Arc::new(Daemon {
         common: found.common.clone(),
         main: main.clone(),
+        writer: Mutex::new(()),
         state: Mutex::new(State {
             host: None,
             host_error: None,
@@ -386,19 +431,23 @@ fn unknown_root(root: &Path) -> (StatusCode, String) {
 fn with_worktree<T>(
     daemon: &Daemon,
     root: &Path,
+    update: bool,
     f: impl FnOnce(&mut State, &str) -> T,
 ) -> Result<T, (StatusCode, String)> {
-    let mut state = daemon.lock();
-    if state.worktree_at(root).is_none() {
-        drop(state);
+    if daemon.lock().worktree_at(root).is_none() {
         watch::resync_now(daemon);
-        state = daemon.lock();
     }
-    let name = state
-        .worktree_at(root)
-        .map(|w| w.name.clone())
-        .ok_or_else(|| unknown_root(root))?;
-    Ok(f(&mut state, &name))
+    let run = |state: &mut State| {
+        let name = state.worktree_at(root).map(|w| w.name.clone())
+            .ok_or_else(|| unknown_root(root))?;
+        Ok(f(state, &name))
+    };
+    if update {
+        run(&mut daemon.edit())
+    } else {
+        let mut snapshot = daemon.lock().clone();
+        run(&mut snapshot)
+    }
 }
 
 /// MCP のツールの一覧、指示文、リソースの一覧と中身。
@@ -429,7 +478,7 @@ async fn api_shutdown(
 
 async fn api_tools(AxState(daemon): AxState<Arc<Daemon>>, Json(req): Json<RootReq>) -> ApiResult {
     blocking(daemon, move |d| {
-        with_worktree(d, &req.root, |state, _| {
+        with_worktree(d, &req.root, false, |state, _| {
             serde_json::json!({
                 "tools": tools::list(state),
                 "instructions": tools::instructions(state),
@@ -443,7 +492,7 @@ async fn api_tools(AxState(daemon): AxState<Arc<Daemon>>, Json(req): Json<RootRe
 /// MCP のツールの呼び出し。
 async fn api_call(AxState(daemon): AxState<Arc<Daemon>>, Json(req): Json<CallReq>) -> ApiResult {
     blocking(daemon, move |d| {
-        let (text, is_error, changed) = with_worktree(d, &req.root, |state, name| {
+        let (text, is_error, changed) = with_worktree(d, &req.root, req.name == "mv", |state, name| {
             tools::call(state, name, &req.name, req.arguments)
         })?;
         if let Some((worktree, paths)) = changed {
@@ -458,7 +507,7 @@ async fn api_call(AxState(daemon): AxState<Arc<Daemon>>, Json(req): Json<CallReq
 /// そのファイルと、それを参照するファイルの問題に、見る範囲にかかったプラグインの問題を加えて返す。
 async fn api_check(AxState(daemon): AxState<Arc<Daemon>>, Json(req): Json<CheckReq>) -> ApiResult {
     blocking(daemon, move |d| {
-        let (lines, index, name) = with_worktree(d, &req.root, |state, name| {
+        let (lines, index, name) = with_worktree(d, &req.root, true, |state, name| {
             let State {
                 host,
                 registry,

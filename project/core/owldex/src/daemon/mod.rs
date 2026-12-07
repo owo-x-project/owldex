@@ -127,6 +127,7 @@ pub struct Daemon {
     /// メインの worktree の直下。
     pub main: PathBuf,
     state: Mutex<State>,
+    pub(crate) ui_cache: crate::ui::Cache,
     notices: broadcast::Sender<Notice>,
     conns: Mutex<Conns>,
     worker: Mutex<Option<std::sync::mpsc::Sender<watch::Msg>>>,
@@ -138,6 +139,7 @@ impl Daemon {
     }
 
     pub fn notify(&self, notice: Notice) {
+        self.ui_cache.invalidate();
         let _ = self.notices.send(notice);
     }
 
@@ -211,6 +213,7 @@ pub fn run(root: &Path) -> Result<()> {
             registry: Registry::default(),
             worktrees: BTreeMap::new(),
         }),
+        ui_cache: crate::ui::Cache::default(),
         notices,
         conns: Mutex::new(Conns {
             count: 0,

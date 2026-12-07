@@ -3,6 +3,8 @@
 //! HTML はふつうのページの配信の 1 通りだけで作る。ページの一部の差し替え、先読み、
 //! SSE を受けての取り直しは、ブラウザの側で同じ HTML を取り、違う所だけを書き換える。
 
+mod cache;
+pub(crate) use cache::Cache;
 mod diff;
 mod doc;
 mod html;
@@ -13,13 +15,16 @@ mod prose;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
+    hash::{DefaultHasher, Hash, Hasher},
     path::PathBuf,
     sync::Arc,
+    time::Duration,
 };
 
 use axum::{
     extract::{Query as AxQuery, State as AxState},
-    http::{StatusCode, Uri, header},
+    body::{Body, to_bytes},
+    http::{HeaderMap, HeaderValue, StatusCode, Uri, header},
     response::{IntoResponse, Redirect, Response},
 };
 use maud::{Markup, PreEscaped, html};
@@ -56,14 +61,54 @@ pub async fn handle(
     AxState(daemon): AxState<Arc<Daemon>>,
     uri: Uri,
     AxQuery(params): AxQuery<Params>,
+    headers: HeaderMap,
 ) -> Response {
     let path = percent_decode(uri.path());
-    tokio::task::spawn_blocking(move || serve(&daemon, &path, &params))
+    // JS の遷移と普通のブラウザの初回表示は図表を後で取得する。
+    // JS のない環境では ?eager=1 で従来の完全な HTML を取得できる。
+    let deferred = !params.contains_key("eager")
+        && (headers.get("x-owldex-deferred").is_some_and(|v| v == "1")
+            || headers.get("sec-fetch-dest").is_some_and(|v| v == "document"));
+    let cacheable = !path.contains("/export/") && !params.contains_key("raw");
+    let response = tokio::task::spawn_blocking(move || serve(&daemon, &path, &params, deferred))
         .await
-        .unwrap_or_else(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response())
+        .unwrap_or_else(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response());
+    if cacheable {
+        conditional(response, &headers).await
+    } else {
+        response
+    }
 }
 
-fn serve(daemon: &Daemon, path: &str, params: &Params) -> Response {
+/// ブラウザの標準 HTTP キャッシュ。動的な HTML は必ず再検証し、同じ表現は 304 にする。
+async fn conditional(response: Response, request: &HeaderMap) -> Response {
+    if response.status() != StatusCode::OK
+        || response.headers().get(header::CACHE_CONTROL)
+            .is_some_and(|v| v.to_str().is_ok_and(|s| s.contains("immutable")))
+    {
+        return response;
+    }
+    let (mut parts, body) = response.into_parts();
+    let Ok(bytes) = to_bytes(body, usize::MAX).await else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let mut hash = DefaultHasher::new();
+    bytes.hash(&mut hash);
+    let tag = format!("W/\"{:016x}\"", hash.finish());
+    parts.headers.insert(header::ETAG, HeaderValue::from_str(&tag).expect("ETag"));
+    parts.headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-cache"));
+    parts.headers.insert(header::VARY, HeaderValue::from_static("X-Owldex-Deferred, Sec-Fetch-Dest"));
+    if request.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.split(',').map(str::trim).any(|t| t == "*" || t.trim_start_matches("W/") == tag.trim_start_matches("W/")))
+    {
+        parts.status = StatusCode::NOT_MODIFIED;
+        parts.headers.remove(header::CONTENT_LENGTH);
+        return Response::from_parts(parts, Body::empty());
+    }
+    Response::from_parts(parts, Body::from(bytes))
+}
+
+fn serve(daemon: &Daemon, path: &str, params: &Params, deferred: bool) -> Response {
     if let Some(rest) = path.strip_prefix("/assets/") {
         return asset(rest);
     }
@@ -85,6 +130,7 @@ fn serve(daemon: &Daemon, path: &str, params: &Params) -> Response {
         snap,
         params,
         rest: rest.clone(),
+        deferred,
     };
     if rest == "/" || rest.is_empty() {
         return ctx.spec("");
@@ -195,6 +241,7 @@ fn content_type(path: &str) -> &'static str {
 
 /// 頼みを受けた時点の worktree の写し。錠を離してから HTML を作るために取る。
 struct Snap {
+    generation: u64,
     name: String,
     root: PathBuf,
     ws: Arc<Workspace>,
@@ -212,6 +259,7 @@ impl Snap {
         let state = daemon.lock();
         let wt = state.worktrees.get(name)?;
         Some(Self {
+            generation: daemon.ui_cache.generation(),
             name: name.to_string(),
             root: wt.root.clone(),
             ws: wt.ws.clone(),
@@ -258,6 +306,7 @@ struct Ctx<'a> {
     params: &'a Params,
     /// worktree の頭を除いた URL のパス。
     rest: String,
+    deferred: bool,
 }
 
 impl Ctx<'_> {
@@ -369,12 +418,27 @@ impl Ctx<'_> {
     }
 
     fn document(&self, spec_path: &str) -> Response {
-        let ws = self.snap.ws.clone();
-        let doc = ws.document(spec_path).expect("あると確かめた文書");
-        let branch = self.branch();
-        let Ok(target) = self.target(branch.as_ref()) else {
-            return not_found();
+        let doc = self.snap.ws.document(spec_path).expect("あると確かめた文書");
+        if let Some(line) = self.param("part") {
+            let Ok(line) = line.parse::<usize>() else { return not_found(); };
+            return self.document_part(doc, line);
+        }
+        let build = || self.document_markup(spec_path).map(Markup::into_string);
+        // Git の ref と監視対象外の include は、短時間でも古い表示を固定しない。
+        let result = if self.param("diff").is_some() || doc.source.contains("include::") {
+            build()
+        } else {
+            let key = format!("page:{:?}:{spec_path:?}:{:?}:{}", self.snap.name, self.params, self.deferred);
+            self.daemon.ui_cache.get(self.snap.generation, key, Duration::from_secs(5), build)
         };
+        result.map_or_else(not_found, |html| html_response(PreEscaped(html)))
+    }
+
+    fn document_markup(&self, spec_path: &str) -> Option<Markup> {
+        let ws = self.snap.ws.clone();
+        let doc = ws.document(spec_path)?;
+        let branch = self.branch();
+        let target = self.target(branch.as_ref()).ok()?;
         let source_view = target.is_some() && self.param("view") == Some("source");
         let wt_path = format!("docs/specs/{spec_path}");
         let old = target.as_ref().map(|t| self.old_text(t, &wt_path));
@@ -445,7 +509,7 @@ impl Ctx<'_> {
                 toc,
             )
         };
-        self.frame_with_diff(
+        Some(self.frame_with_diff(
             title,
             parent(spec_path),
             Some(spec_path),
@@ -455,7 +519,7 @@ impl Ctx<'_> {
             panel,
             branch,
             target.as_ref(),
-        )
+        ))
     }
 
     /// 比べる相手の版の中身（なければ `None`）と、include を読む直下。
@@ -672,25 +736,31 @@ impl Ctx<'_> {
         plugin: &str,
         target: &RenderTarget,
     ) -> Option<Markup> {
-        let result = host.render(
-            &self.snap.root,
-            self.snap.files.clone(),
-            self.snap.ws.clone(),
-            self.snap.code.clone(),
-            self.snap.others.clone(),
-            plugin,
-            target,
+        let key = format!("render:{:?}:{plugin:?}:{target:?}:{:?}", self.snap.name, self.keep_query());
+        let rendered = self.daemon.ui_cache.get(
+            self.snap.generation, key, Duration::from_secs(60), || {
+                let result = host.render(
+                    &self.snap.root,
+                    self.snap.files.clone(),
+                    self.snap.ws.clone(),
+                    self.snap.code.clone(),
+                    self.snap.others.clone(),
+                    plugin,
+                    target,
+                );
+                match result {
+                    Ok(Some(f)) => Some(fragment(host, plugin, f, &|id| self.requirement_url(id)).into_string()),
+                    Ok(None) => None,
+                    Err(e) => Some(html! { p .plugin-error { (e.to_string()) } }.into_string()),
+                }
+            },
         );
-        match result {
-            Ok(Some(f)) => Some(fragment(host, plugin, f, &|id| self.requirement_url(id))),
-            Ok(None) => None,
-            Err(e) => Some(html! { p .plugin-error { (e.to_string()) } }),
-        }
+        rendered.map(PreEscaped)
     }
 
     /// 本文の中で、付随ファイルを指す `image::` とブロックのマクロを置き換える表示（行ごと）。
-    fn inline_plugins(&self, doc: &owldex_model::Document) -> BTreeMap<usize, String> {
-        let mut out = BTreeMap::new();
+    fn plugin_calls(&self, doc: &owldex_model::Document) -> Vec<(usize, String, RenderTarget)> {
+        let mut out = vec![];
         let Some(host) = &self.snap.host else {
             return out;
         };
@@ -755,11 +825,43 @@ impl Ctx<'_> {
                 }
                 _ => continue,
             };
-            if let Some(m) = self.render_plugin(host, &plugin, &target) {
-                out.insert(b.start.line, m.into_string());
+            out.push((b.start.line, plugin, target));
+        }
+        out
+    }
+
+    /// 遅延取得できる標準図表。独自 Web Components は従来どおり描画する。
+    fn inline_plugins(&self, doc: &owldex_model::Document) -> BTreeMap<usize, String> {
+        let Some(host) = &self.snap.host else { return BTreeMap::new(); };
+        let mut out = BTreeMap::new();
+        for (line, plugin, target) in self.plugin_calls(doc) {
+            let markup = if self.deferred && matches!(plugin.as_str(), "diagram" | "estimate") {
+                let number = line.to_string();
+                let url = self.url_with(&[("part", Some(&number)), ("side", None), ("code", None), ("file", None)]);
+                let eager = self.url_with(&[("eager", Some("1")), ("part", None)]);
+                Some(html! {
+                    div .plugin-pending data-part-url=(url) role="status" {
+                        "図表を読み込み中…"
+                        noscript { a href=(eager) { "図表を表示する" } }
+                    }
+                })
+            } else {
+                self.render_plugin(host, &plugin, &target)
+            };
+            if let Some(m) = markup {
+                out.insert(line, m.into_string());
             }
         }
         out
+    }
+
+    /// 文書上に実在するプラグイン呼び出しだけを取得できる。
+    fn document_part(&self, doc: &owldex_model::Document, line: usize) -> Response {
+        let Some(host) = &self.snap.host else { return not_found(); };
+        let Some((_, plugin, target)) = self.plugin_calls(doc).into_iter()
+            .find(|(n, plugin, _)| *n == line && matches!(plugin.as_str(), "diagram" | "estimate"))
+        else { return not_found(); };
+        html_response(self.render_plugin(host, &plugin, &target).unwrap_or_else(|| html! {}))
     }
 
     fn search(&self) -> Response {
@@ -868,7 +970,7 @@ impl Ctx<'_> {
             }
         };
         let links = self.page_links();
-        self.frame_with_diff(
+        html_response(self.frame_with_diff(
             p.title.clone(),
             "",
             None,
@@ -878,7 +980,7 @@ impl Ctx<'_> {
             None,
             None,
             target.as_ref(),
-        )
+        ))
     }
 
     /// `…/export/<形式>`。書き出しを呼び、ファイルを書かずに返す。
@@ -1009,7 +1111,7 @@ impl Ctx<'_> {
         panel: Option<Panel>,
         branch: Option<(String, bool)>,
         target: Option<&Target>,
-    ) -> Response {
+    ) -> Markup {
         let mut f = self.base_frame(title, node, doc, toc, links, main, panel);
         if let Some(t) = target {
             f.tree = self.tree("", node, doc, &self.doc_changes(t));
@@ -1020,7 +1122,7 @@ impl Ctx<'_> {
             _ => None,
         };
         f.export.against = f.diff_worktree.as_deref().map(|n| label_of(n).to_string());
-        html_response(page::page(&f))
+        page::page(&f)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1277,6 +1379,17 @@ impl Ctx<'_> {
 
     /// 文書ごとの、比べる相手からの変更の数（行の比べで、続いて変わった行のまとまりの数）。
     fn doc_changes(&self, target: &Target) -> BTreeMap<String, usize> {
+        // 比較元が worktree なら、全正本の差分集計を同じ世代のページ間で共有する。
+        let Target::Worktree(name, _) = target else {
+            return self.compute_doc_changes(target);
+        };
+        let key = format!("diff-counts:{:?}:{name:?}", self.snap.name);
+        self.daemon.ui_cache.get(self.snap.generation, key, Duration::from_secs(30), || {
+            serde_json::to_string(&self.compute_doc_changes(target)).ok()
+        }).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+    }
+
+    fn compute_doc_changes(&self, target: &Target) -> BTreeMap<String, usize> {
         let mut out = BTreeMap::new();
         for d in &self.snap.ws.documents {
             let (old, _) = self.old_text(target, &format!("docs/specs/{}", d.path));

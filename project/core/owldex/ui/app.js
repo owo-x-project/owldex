@@ -177,7 +177,7 @@
 
   const cache = new Map();
   const PAGE_LIMIT = 12;
-  const PAGE_TTL = 15000;
+  const PAGE_TTL = 5000;
   const pageHeaders = { Accept: 'text/html', 'X-Owldex-Deferred': '1' };
   let pendingNavigation = null;
   let navigationVersion = 0;
@@ -250,6 +250,7 @@
     const version = ++navigationVersion;
     cancelRefresh();
     clearTimeout(hoverTimer);
+    partController?.abort();
     const previous = pendingNavigation;
     if (previous && previous.key !== key) {
       previous.entry.controller.abort();
@@ -558,7 +559,8 @@
     else for (const [url, entry] of cache) dropPage(url, entry !== pendingNavigation?.entry);
   });
   events.addEventListener('worktrees', refresh);
-  events.addEventListener('open', refresh);
+  let connected = false;
+  events.addEventListener('open', () => { if (connected) refresh(); connected = true; });
 
   // ---- 標準の部品 ----
   // 表と図の HTML は常駐プロセスが作る。ここでは動きを足し、操作した状態を部品ごとに覚えて、

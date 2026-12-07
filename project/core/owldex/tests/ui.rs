@@ -791,7 +791,8 @@ fn 見積もりのページに見積もり表を出し_差分の設定で選ん�
 // owldex-test: plugins.diagram.imports
 // owldex-test: ui.live-update
 #[test]
-fn 図のプラグインは_image_の位置に図を描き_描けない図には説明を出し_取り込んだファイルを書き換えると描き直す() {
+fn 図のプラグインは_image_の位置に図を描き_描けない図には説明を出し_取り込んだファイルを書き換えると描き直す()
+ {
     let main = diagram_repo("ui-diagram");
     let mut ui = Ui::start(&main);
     let page = ui.page("/specs/architecture.adoc");

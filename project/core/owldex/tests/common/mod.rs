@@ -160,6 +160,7 @@ pub fn diagram_wasm() -> PathBuf {
 
 /// 図の fixture を git のリポジトリにし、`diagram` の wasm を宣言のとおりに置く。
 /// wasm は大きくコンパイルに時間がかかるので、最初の 1 つでコンパイルしたキャッシュを写して使う。
+/// CI では同じランナーの他のテスト実行ファイルでも、専用の一時ディレクトリを通して再利用する。
 pub fn diagram_repo(name: &str) -> PathBuf {
     static CACHE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     let main = git_repo("diagram", name);
@@ -168,10 +169,32 @@ pub fn diagram_repo(name: &str) -> PathBuf {
     git(&main, &["add", "-A"]);
     git(&main, &["commit", "-q", "-m", "wasm を無視する"]);
     let cache = CACHE.get_or_init(|| {
+        let shared = std::env::var_os("OWLDEX_TEST_DIAGRAM_CACHE")
+            .map(PathBuf::from)
+            .map(|p| p.join("compiled"));
+        if let Some(path) = &shared
+            && path.join("diagram.manifest.json").is_file()
+        {
+            return path.clone();
+        }
         let template = git_repo("diagram", &format!("{name}-cache"));
         std::fs::copy(main.join("diagram.wasm"), template.join("diagram.wasm")).unwrap();
-        owldex(&template, &["check"]);
-        template.join(".owldex/plugins")
+        // キャッシュを作るだけなので、D2 の検査を余分に実行しない。
+        let errors = owldex_plugin_host::PluginHost::prepare(&template);
+        assert!(errors.is_empty(), "{errors:?}");
+        let compiled = template.join(".owldex/plugins");
+        if let Some(path) = shared {
+            // 完成したディレクトリだけを公開する。
+            let staging = path.with_extension(format!("tmp-{}", std::process::id()));
+            copy_dir(&compiled, &staging);
+            if let Err(error) = std::fs::rename(&staging, &path) {
+                assert!(path.join("diagram.manifest.json").is_file(), "{error}");
+                let _ = std::fs::remove_dir_all(staging);
+            }
+            path
+        } else {
+            compiled
+        }
     });
     copy_dir(cache, &main.join(".owldex/plugins"));
     main

@@ -775,6 +775,7 @@ fn 見積もりのページに見積もり表を出し_差分の設定で選ん�
 // owldex-test: plugins.diagram.embed
 // owldex-test: plugins.diagram.errors
 // owldex-test: plugins.diagram.imports
+// owldex-test: ui.live-update
 #[test]
 fn 図のプラグインは_image_の位置に図を描き_描けない図には説明を出し_取り込んだファイルを書き換えると描き直す()
  {
@@ -786,6 +787,15 @@ fn 図のプラグインは_image_の位置に図を描き_描けない図には
         "{page}"
     );
     assert!(page.contains("開発者"), "{page}");
+
+    // 同じ常駐プロセスで遅延取得も確かめる。
+    let (status, head, body) =
+        ui.get_with("/specs/architecture.adoc", "X-Owldex-Deferred: 1\r\n");
+    assert_eq!(status, 200, "{head}");
+    let deferred = String::from_utf8(body).unwrap();
+    let part = between(&deferred, "data-part-url=\"", "\"").to_string();
+    assert!(!deferred.contains("<div class=\"std-diagram\""), "{deferred}");
+    assert!(ui.page(&part).contains("開発者"));
 
     // 検査と同じ説明を、図の位置に出す。
     let page = ui.page("/specs/a/index.adoc");
@@ -805,6 +815,7 @@ fn 図のプラグインは_image_の位置に図を描き_描けない図には
     let page = ui.page("/specs/architecture.adoc");
     assert!(page.contains("設計者"), "{page}");
     assert!(!page.contains("開発者"), "{page}");
+    assert!(ui.page(&part).contains("設計者"));
 }
 
 // owldex-test: ui.export
@@ -937,23 +948,3 @@ fn 同じ目次と変更のない応答は再利用できる() {
     assert!(page.contains("data-tree-partial"), "{page}");
 }
 
-// owldex-test: ui.live-update
-#[test]
-fn 図を個別に取得し参照先の変更を反映する() {
-    let main = diagram_repo("ui-deferred");
-    let mut ui = Ui::start(&main);
-    let (status, head, body) =
-        ui.get_with("/specs/architecture.adoc", "X-Owldex-Deferred: 1\r\n");
-    assert_eq!(status, 200, "{head}");
-    let page = String::from_utf8(body).unwrap();
-    let part = between(&page, "data-part-url=\"", "\"");
-    assert!(!page.contains("<div class=\"std-diagram\""), "{page}");
-    assert!(ui.page(part).contains("開発者"));
-    std::fs::write(
-        main.join("docs/shared/people.d2"),
-        "dev: 設計者 {shape: person}\n",
-    )
-    .unwrap();
-    ui.wait_event("changed", 10).expect("変更が知らされない");
-    assert!(ui.page(part).contains("設計者"));
-}

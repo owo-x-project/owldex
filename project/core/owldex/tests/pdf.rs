@@ -9,7 +9,7 @@ use common::{diagram_repo, git, owldex, pdf_wasm, stdout};
 // owldex-test: plugin-host.export-target
 // owldex-test: plugin-host.plugin-views
 #[test]
-fn 図を入れて正本の全体とノードと文書を書き出し_対象が違えば誤りにする() {
+fn 図を入れて正本の全体と文書を書き出し_対象が違えば誤りにする() {
     let main = diagram_repo("pdf-export");
     std::fs::copy(pdf_wasm(), main.join("pdf.wasm")).unwrap();
     let mut toml = std::fs::read_to_string(main.join("docs/owldex.toml")).unwrap();
@@ -29,15 +29,8 @@ fn 図を入れて正本の全体とノードと文書を書き出し_対象が�
     assert_eq!(stdout(&out), "wrote: .owldex/out/pdf/specs.pdf\n");
     let pdf = std::fs::read(main.join(".owldex/out/pdf/specs.pdf")).unwrap();
     assert!(pdf.starts_with(b"%PDF-"));
-    // 同じ正本からは同じ PDF になる。
-    owldex(&main, &["export", "pdf"]);
-    assert_eq!(
-        std::fs::read(main.join(".owldex/out/pdf/specs.pdf")).unwrap(),
-        pdf
-    );
-
-    let out = owldex(&main, &["export", "pdf", "--target", "docs/specs/a"]);
-    assert_eq!(stdout(&out), "wrote: .owldex/out/pdf/a.pdf\n", "{out:?}");
+    // 決定性、ノードの選択と範囲外の判定は pdf プラグインの native テストで検証する。
+    // ここでは実際の host をまたぐ全体・明示した文書・不正な対象だけを確かめる。
     let out = owldex(
         &main,
         &["export", "pdf", "--target", "docs/specs/architecture.adoc"],
@@ -55,7 +48,4 @@ fn 図を入れて正本の全体とノードと文書を書き出し_対象が�
     assert_eq!(out.status.code(), Some(2), "{out:?}");
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(err.contains("ノードでも文書でもない"), "{err}");
-    let out = owldex(&main, &["export", "pdf", "--target", "docs/shared"]);
-    let err = String::from_utf8_lossy(&out.stderr);
-    assert!(err.contains("docs/specs/ の外"), "{err}");
 }

@@ -41,6 +41,10 @@ pub fn read_declarations(main: &Path) -> Result<Vec<Declaration>, Error> {
 }
 
 fn parse(text: &str) -> Result<Vec<Declaration>, String> {
+    parse_for_release(text, crate::release_version())
+}
+
+fn parse_for_release(text: &str, release: &str) -> Result<Vec<Declaration>, String> {
     let table: toml::Table = text.parse().map_err(|e: toml::de::Error| e.to_string())?;
     let mut out = vec![];
     for (key, value) in &table {
@@ -85,7 +89,7 @@ fn parse(text: &str) -> Result<Vec<Declaration>, String> {
                             "`plugins.{name}` は公式のプラグインではない。自作のプラグインには `url` か `path` を書く"
                         ));
                     }
-                    Source::Official(crate::release_version().to_string())
+                    Source::Official(release.to_string())
                 }
                 Err(_) => {
                     return Err(format!(
@@ -171,6 +175,12 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn 公式のプラグインは配布の版から取得する() {
+        let decls = parse_for_release("[plugins.diagram]\n", "1.2.3").unwrap();
+        assert_eq!(decls[0].source, Source::Official("1.2.3".into()));
     }
 
     #[test]

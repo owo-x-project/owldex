@@ -359,9 +359,14 @@ pub struct Mcp {
 impl Mcp {
     /// `project` を `CLAUDE_PROJECT_DIR` として起動し、`initialize` を済ませる。その応答も返す。
     pub fn start(project: &Path) -> (Self, serde_json::Value) {
+        Self::start_with_release(project, env!("CARGO_PKG_VERSION"))
+    }
+
+    pub fn start_with_release(project: &Path, release: &str) -> (Self, serde_json::Value) {
         use std::io::BufRead;
         let mut child = Command::new(env!("CARGO_BIN_EXE_owldex"))
             .arg("mcp")
+            .env("OWLDEX_RELEASE_VERSION", release)
             .env("CLAUDE_PROJECT_DIR", project)
             .current_dir(project)
             .stdin(std::process::Stdio::piped())

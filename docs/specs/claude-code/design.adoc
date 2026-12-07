@@ -40,11 +40,12 @@ Claude Code プラグインの MCP サーバーの宣言は、全 OS で 1 つ�
 ----
 "owldex": {
   "command": "${CLAUDE_PLUGIN_DATA}/<版>/owldex",
-  "args": ["mcp"]
+  "args": ["mcp"],
+  "env": { "OWLDEX_RELEASE_VERSION": "<版>" }
 }
 ----
 
-`<版>` には、起動スクリプトと同じく、リリースのときに版の番号を書き込む。
+`<版>` には、起動スクリプトと同じく、リリースのときに配布の版を書き込む。本体の版とは独立する。
 
 `command` は、起動スクリプトを通さず、起動時のフックが置いた実行ファイルを直接指す（xref:../distribution/design.adoc[配布の設計] の「MCP サーバー用の置き場」を参照）。
 MCP サーバーの宣言は引数の配列の形で、Windows ではこの形で `.cmd` の起動スクリプトを起動できない。

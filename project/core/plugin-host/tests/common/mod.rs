@@ -43,6 +43,9 @@ fn build(manifest_dir: &Path, target_dir: &Path, file: &str) -> PathBuf {
 
 /// 公式プラグイン `plan` の wasm。
 pub fn plan_wasm() -> PathBuf {
+    if let Some(path) = std::env::var_os("OWLDEX_TEST_PLAN_WASM") {
+        return PathBuf::from(path);
+    }
     let dir = core_dir().join("../plugins/plan");
     build(&dir, &dir.join("target"), "owldex_plugin_plan.wasm")
 }

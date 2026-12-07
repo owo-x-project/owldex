@@ -64,12 +64,16 @@ def decide(paths, digests):
             for part, names in ASSETS.items()}
 
 
-def previous_release(tag):
-    current = release_number(tag)
+def releases():
     pages = json.loads(run("gh", "api", "--paginate", "--slurp",
                            f"repos/{os.environ['GITHUB_REPOSITORY']}/releases?per_page=100"))
+    return [r for page in pages for r in page]
+
+
+def previous_release(tag):
+    current = release_number(tag)
     candidates = []
-    for release in (r for page in pages for r in page):
+    for release in releases():
         if release["draft"]:
             continue
         try:
@@ -135,7 +139,10 @@ def reuse_assets(tag):
 
 
 def verify(tag):
-    release = json.loads(run("gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/releases/tags/{tag}"))
+    # タグによる取得は公開済みのリリースを返すため、下書きも含む一覧から探す。
+    release = next((r for r in releases() if r["tag_name"] == tag), None)
+    if release is None:
+        raise ValueError(f"リリースがない: {tag}")
     actual = asset_digests(release)
     expected = {name for names in ASSETS.values() for name in names}
     if set(actual) != expected or len(release["assets"]) != len(expected):

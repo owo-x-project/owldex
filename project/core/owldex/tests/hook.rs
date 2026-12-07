@@ -292,8 +292,13 @@ fn 常駐プロセスが動いていれば_編集の直後の検査を常駐プ�
 /// `owldex hook session-start` を、フックと同じく起動スクリプトのディレクトリで、
 /// プラグインのデータ用の場所 `data` を渡して動かす。
 fn session_start(project: &Path, data: &Path) -> Output {
+    session_start_with_release(project, data, env!("CARGO_PKG_VERSION"))
+}
+
+fn session_start_with_release(project: &Path, data: &Path, release: &str) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_owldex"))
         .args(["hook", "session-start"])
+        .env("OWLDEX_RELEASE_VERSION", release)
         .current_dir(std::env::temp_dir())
         .env("CLAUDE_PLUGIN_DATA", data)
         .env("CLAUDE_PROJECT_DIR", project)
@@ -386,4 +391,20 @@ fn 起動時のフックは実行ファイルを_mcp_サーバー用の置き場
         .modified()
         .unwrap();
     assert!(modified.elapsed().unwrap() < std::time::Duration::from_secs(60));
+}
+
+// owldex-test: distribution.fetch-on-start
+#[test]
+fn 配布の版で_mcp_サーバー用の置き場を決める() {
+    let project = copy_fixture("plugin-plan", "hook-release-version");
+    std::fs::copy(common::plan_wasm(), project.join("plan.wasm")).unwrap();
+    let data = project.join("plugin-data");
+    let version = "1.2.3";
+    let out = session_start_with_release(&project, &data, version);
+    assert!(out.status.success(), "{out:?}");
+    assert!(
+        data.join(version)
+            .join(format!("owldex{}", std::env::consts::EXE_SUFFIX))
+            .is_file()
+    );
 }

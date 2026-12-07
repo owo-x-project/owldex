@@ -46,7 +46,6 @@ jobs:
           root="$CLAUDE_CONFIG_DIR/plugins/cache/owldex/owldex/$version"
           test -f "$root/.claude-plugin/plugin.json"
           echo "VERSION=$version" >> "$GITHUB_ENV"
-          echo "OWLDEX_RELEASE_VERSION=$version" >> "$GITHUB_ENV"
           echo "CLAUDE_PLUGIN_ROOT=$root" >> "$GITHUB_ENV"
       - name: 公式のプラグインをすべて宣言したリポジトリを作る
         run: |
@@ -92,10 +91,12 @@ jobs:
           command="${command//'${CLAUDE_PLUGIN_DATA}'/$CLAUDE_PLUGIN_DATA}"
           # macOS の bash 3.2 には mapfile がない。Windows の jq は行の終わりに CR を付ける。
           read -r -a args <<< "$(jq -r '.mcpServers.owldex.args | join(" ")' "$CLAUDE_PLUGIN_ROOT/.mcp.json" | tr -d '\r')"
+          mcp_version=$(jq -r '.mcpServers.owldex.env.OWLDEX_RELEASE_VERSION' "$CLAUDE_PLUGIN_ROOT/.mcp.json" | tr -d '\r')
+          test "$mcp_version" = "$VERSION"
           reply=$(cd "$CLAUDE_PROJECT_DIR" && printf '%s\n' \
             '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"release-check","version":"0"}}}' \
             '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
             '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
-            | "$command" "${args[@]}")
+            | OWLDEX_RELEASE_VERSION="$mcp_version" "$command" "${args[@]}")
           echo "$reply"
           echo "$reply" | jq -e 'select(.id == 2) | .result.tools | map(.name) | index("check") != null'

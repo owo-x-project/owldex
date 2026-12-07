@@ -307,3 +307,20 @@ fn 止めるよう頼まれた常駐プロセスは頼んだ版を残し_それ�
     mcp.close();
     assert!(wait_stopped(&main));
 }
+
+// owldex-test: workspace.newest-version
+#[test]
+fn 同じ実行ファイルでも配布の版が新しければ常駐プロセスを入れ替える() {
+    let main = git_repo("daemon", "release-version");
+    let (old, _) = Mcp::start_with_release(&main, "1.0.0");
+    let pid = daemon_pid(&main).unwrap();
+    assert_eq!(daemon_json(&main)["version"], "1.0.0");
+
+    let (mut new, _) = Mcp::start_with_release(&main, "1.0.1");
+    assert_ne!(daemon_pid(&main), Some(pid));
+    assert_eq!(daemon_json(&main)["version"], "1.0.1");
+    assert_eq!(new.text("check", json!({})), "問題はない");
+    old.close();
+    new.close();
+    assert!(wait_stopped(&main));
+}

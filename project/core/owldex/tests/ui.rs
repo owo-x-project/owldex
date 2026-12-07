@@ -789,8 +789,7 @@ fn 図のプラグインは_image_の位置に図を描き_描けない図には
     assert!(page.contains("開発者"), "{page}");
 
     // 同じ常駐プロセスで遅延取得も確かめる。
-    let (status, head, body) =
-        ui.get_with("/specs/architecture.adoc", "X-Owldex-Deferred: 1\r\n");
+    let (status, head, body) = ui.get_with("/specs/architecture.adoc", "X-Owldex-Deferred: 1\r\n");
     assert_eq!(status, 200, "{head}");
     let deferred = String::from_utf8(body).unwrap();
     let part = between(&deferred, "data-part-url=\"", "\"").to_string();
@@ -935,8 +934,7 @@ fn 同じ目次と変更のない応答は再利用できる() {
     let key = between(&page, "data-tree-key=\"", "\"");
     let etag = head.lines().find_map(|l| l.strip_prefix("etag: ")).unwrap();
     let etag = etag.replacen("w/", "W/", 1);
-    let (status, head, body) =
-        ui.get_with(path, &format!("{deferred}If-None-Match: {etag}\r\n"));
+    let (status, head, body) = ui.get_with(path, &format!("{deferred}If-None-Match: {etag}\r\n"));
     assert_eq!(status, 304, "{head}");
     assert!(body.is_empty());
     let (status, head, body) = ui.get_with(

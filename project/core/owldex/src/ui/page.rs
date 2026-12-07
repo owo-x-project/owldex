@@ -230,7 +230,11 @@ fn tree_link(t: &TreeItem) -> Markup {
 
 /// 開いている文書なら、その見出し。
 fn tree_toc(t: &TreeItem, toc: &[TocEntry]) -> Markup {
-    if t.current { toc_markup(toc) } else { html! {} }
+    if t.current {
+        toc_markup(toc)
+    } else {
+        html! {}
+    }
 }
 
 fn toc_markup(toc: &[TocEntry]) -> Markup {

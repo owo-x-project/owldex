@@ -59,24 +59,34 @@ impl Cache {
             } else {
                 state.entries.remove(&key);
                 if state.entries.len() >= ENTRIES
-                    && let Some(oldest) = state.entries.iter().min_by_key(|(_, e)| e.used)
+                    && let Some(oldest) = state
+                        .entries
+                        .iter()
+                        .min_by_key(|(_, e)| e.used)
                         .map(|(k, _)| k.clone())
                 {
                     state.entries.remove(&oldest);
                 }
                 let value = Arc::new(OnceLock::new());
-                state.entries.insert(key.clone(), Entry {
-                    created: now,
-                    used: now,
-                    value: value.clone(),
-                });
+                state.entries.insert(
+                    key.clone(),
+                    Entry {
+                        created: now,
+                        used: now,
+                        value: value.clone(),
+                    },
+                );
                 value
             }
         };
         let result = value.get_or_init(compute);
         if result.as_ref().is_some_and(|s| s.len() > MAX_ENTRY_BYTES) {
             let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
-            if state.entries.get(&key).is_some_and(|e| Arc::ptr_eq(&e.value, &value)) {
+            if state
+                .entries
+                .get(&key)
+                .is_some_and(|e| Arc::ptr_eq(&e.value, &value))
+            {
                 state.entries.remove(&key);
             }
         }
@@ -97,10 +107,15 @@ mod tests {
         std::thread::scope(|scope| {
             for _ in 0..8 {
                 scope.spawn(|| {
-                    assert_eq!(cache.get(generation, "x".into(), Duration::from_secs(30), || {
-                        calls.fetch_add(1, Ordering::Relaxed);
-                        Some("a".into())
-                    }).as_deref(), Some("a"));
+                    assert_eq!(
+                        cache
+                            .get(generation, "x".into(), Duration::from_secs(30), || {
+                                calls.fetch_add(1, Ordering::Relaxed);
+                                Some("a".into())
+                            })
+                            .as_deref(),
+                        Some("a")
+                    );
                 });
             }
         });
@@ -108,8 +123,22 @@ mod tests {
         cache.invalidate();
         let next = cache.generation();
         assert_ne!(generation, next);
-        assert_eq!(cache.get(generation, "x".into(), Duration::from_secs(30), || Some("old".into())).as_deref(), Some("old"));
-        assert_eq!(cache.get(next, "x".into(), Duration::from_secs(30), || Some("new".into())).as_deref(), Some("new"));
+        assert_eq!(
+            cache
+                .get(generation, "x".into(), Duration::from_secs(30), || Some(
+                    "old".into()
+                ))
+                .as_deref(),
+            Some("old")
+        );
+        assert_eq!(
+            cache
+                .get(next, "x".into(), Duration::from_secs(30), || Some(
+                    "new".into()
+                ))
+                .as_deref(),
+            Some("new")
+        );
     }
 
     #[test]
@@ -117,12 +146,21 @@ mod tests {
         let cache = Cache::default();
         let generation = cache.generation();
         let ttl = Duration::from_secs(30);
-        let _ = cache.get(generation, "big".into(), ttl, || Some("a".repeat(MAX_ENTRY_BYTES + 1)));
+        let _ = cache.get(generation, "big".into(), ttl, || {
+            Some("a".repeat(MAX_ENTRY_BYTES + 1))
+        });
         assert!(cache.0.lock().unwrap().entries.is_empty());
         for i in 0..ENTRIES + 1 {
             let _ = cache.get(generation, i.to_string(), ttl, || Some("x".into()));
         }
         assert_eq!(cache.0.lock().unwrap().entries.len(), ENTRIES);
-        assert_eq!(cache.get(generation, "1".into(), Duration::ZERO, || Some("fresh".into())).as_deref(), Some("fresh"));
+        assert_eq!(
+            cache
+                .get(generation, "1".into(), Duration::ZERO, || Some(
+                    "fresh".into()
+                ))
+                .as_deref(),
+            Some("fresh")
+        );
     }
 }

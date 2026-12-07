@@ -145,7 +145,11 @@ impl Daemon {
     fn edit(&self) -> StateUpdate<'_> {
         let writer = self.writer.lock().unwrap_or_else(|e| e.into_inner());
         let next = self.lock().clone();
-        StateUpdate { daemon: self, _writer: writer, next: Some(next) }
+        StateUpdate {
+            daemon: self,
+            _writer: writer,
+            next: Some(next),
+        }
     }
 
     pub fn notify(&self, notice: Notice) {
@@ -191,7 +195,9 @@ impl DerefMut for StateUpdate<'_> {
 
 impl Drop for StateUpdate<'_> {
     fn drop(&mut self) {
-        if std::thread::panicking() { return; }
+        if std::thread::panicking() {
+            return;
+        }
         if let Some(next) = self.next.take() {
             let previous = {
                 let mut state = self.daemon.lock();
@@ -438,7 +444,9 @@ fn with_worktree<T>(
         watch::resync_now(daemon);
     }
     let run = |state: &mut State| {
-        let name = state.worktree_at(root).map(|w| w.name.clone())
+        let name = state
+            .worktree_at(root)
+            .map(|w| w.name.clone())
             .ok_or_else(|| unknown_root(root))?;
         Ok(f(state, &name))
     };
@@ -492,9 +500,10 @@ async fn api_tools(AxState(daemon): AxState<Arc<Daemon>>, Json(req): Json<RootRe
 /// MCP のツールの呼び出し。
 async fn api_call(AxState(daemon): AxState<Arc<Daemon>>, Json(req): Json<CallReq>) -> ApiResult {
     blocking(daemon, move |d| {
-        let (text, is_error, changed) = with_worktree(d, &req.root, req.name == "mv", |state, name| {
-            tools::call(state, name, &req.name, req.arguments)
-        })?;
+        let (text, is_error, changed) =
+            with_worktree(d, &req.root, req.name == "mv", |state, name| {
+                tools::call(state, name, &req.name, req.arguments)
+            })?;
         if let Some((worktree, paths)) = changed {
             d.notify(Notice::Changed { worktree, paths });
         }

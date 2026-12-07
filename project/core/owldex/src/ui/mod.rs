@@ -22,8 +22,8 @@ use std::{
 };
 
 use axum::{
-    extract::{Query as AxQuery, State as AxState},
     body::{Body, to_bytes},
+    extract::{Query as AxQuery, State as AxState},
     http::{HeaderMap, HeaderValue, StatusCode, Uri, header},
     response::{IntoResponse, Redirect, Response},
 };
@@ -68,14 +68,19 @@ pub async fn handle(
     // JS のない環境では ?eager=1 で従来の完全な HTML を取得できる。
     let deferred = !params.contains_key("eager")
         && (headers.get("x-owldex-deferred").is_some_and(|v| v == "1")
-            || headers.get("sec-fetch-dest").is_some_and(|v| v == "document"));
+            || headers
+                .get("sec-fetch-dest")
+                .is_some_and(|v| v == "document"));
     let cacheable = !path.contains("/export/");
-    let tree = headers.get("x-owldex-tree").and_then(|v| v.to_str().ok()).map(str::to_owned);
+    let tree = headers
+        .get("x-owldex-tree")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
     let response = tokio::task::spawn_blocking(move || {
         serve(&daemon, &path, &params, deferred, tree.as_deref())
     })
-        .await
-        .unwrap_or_else(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response());
+    .await
+    .unwrap_or_else(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response());
     if cacheable {
         conditional(response, &headers).await
     } else {
@@ -86,7 +91,9 @@ pub async fn handle(
 /// ブラウザの標準 HTTP キャッシュ。動的な HTML は必ず再検証し、同じ表現は 304 にする。
 async fn conditional(response: Response, request: &HeaderMap) -> Response {
     if response.status() != StatusCode::OK
-        || response.headers().get(header::CACHE_CONTROL)
+        || response
+            .headers()
+            .get(header::CACHE_CONTROL)
             .is_some_and(|v| v.to_str().is_ok_and(|s| s.contains("immutable")))
     {
         return response;
@@ -98,11 +105,25 @@ async fn conditional(response: Response, request: &HeaderMap) -> Response {
     let mut hash = DefaultHasher::new();
     bytes.hash(&mut hash);
     let tag = format!("W/\"{:016x}\"", hash.finish());
-    parts.headers.insert(header::ETAG, HeaderValue::from_str(&tag).expect("ETag"));
-    parts.headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-cache"));
-    parts.headers.insert(header::VARY, HeaderValue::from_static("X-Owldex-Deferred, X-Owldex-Tree, Sec-Fetch-Dest"));
-    if request.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.split(',').map(str::trim).any(|t| t == "*" || t.trim_start_matches("W/") == tag.trim_start_matches("W/")))
+    parts
+        .headers
+        .insert(header::ETAG, HeaderValue::from_str(&tag).expect("ETag"));
+    parts.headers.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, no-cache"),
+    );
+    parts.headers.insert(
+        header::VARY,
+        HeaderValue::from_static("X-Owldex-Deferred, X-Owldex-Tree, Sec-Fetch-Dest"),
+    );
+    if request
+        .get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| {
+            v.split(',')
+                .map(str::trim)
+                .any(|t| t == "*" || t.trim_start_matches("W/") == tag.trim_start_matches("W/"))
+        })
     {
         parts.status = StatusCode::NOT_MODIFIED;
         parts.headers.remove(header::CONTENT_LENGTH);
@@ -336,9 +357,13 @@ impl Ctx<'_> {
             return self.read_branch();
         }
         let key = format!("branch:{:?}", self.snap.name);
-        self.daemon.ui_cache.get(self.snap.generation, key, Duration::from_secs(5), || {
-            serde_json::to_string(&self.read_branch()).ok()
-        }).and_then(|s| serde_json::from_str(&s).ok()).flatten()
+        self.daemon
+            .ui_cache
+            .get(self.snap.generation, key, Duration::from_secs(5), || {
+                serde_json::to_string(&self.read_branch()).ok()
+            })
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .flatten()
     }
 
     fn read_branch(&self) -> Option<(String, bool)> {
@@ -359,7 +384,9 @@ impl Ctx<'_> {
         if let Some((b, true)) = branch
             && t == format!("origin/{b}")
         {
-            return repo::resolve_rev(&self.snap.root, t).map(|rev| Some(Target::Ref(rev))).ok_or(());
+            return repo::resolve_rev(&self.snap.root, t)
+                .map(|rev| Some(Target::Ref(rev)))
+                .ok_or(());
         }
         let name = if t == MAIN_NAME { "" } else { t };
         self.snap
@@ -441,9 +468,15 @@ impl Ctx<'_> {
     }
 
     fn document(&self, spec_path: &str) -> Response {
-        let doc = self.snap.ws.document(spec_path).expect("あると確かめた文書");
+        let doc = self
+            .snap
+            .ws
+            .document(spec_path)
+            .expect("あると確かめた文書");
         if let Some(line) = self.param("part") {
-            let Ok(line) = line.parse::<usize>() else { return not_found(); };
+            let Ok(line) = line.parse::<usize>() else {
+                return not_found();
+            };
             return self.document_part(doc, line);
         }
         let build = || self.document_markup(spec_path).map(Markup::into_string);
@@ -451,8 +484,17 @@ impl Ctx<'_> {
         let result = if self.param("diff").is_some() || doc.source.contains("include::") {
             build()
         } else {
-            let key = format!("page:{:?}:{spec_path:?}:{:?}:{:?}:{}:{}", self.snap.name, self.rest, self.params, self.deferred, self.reuse_tree());
-            self.daemon.ui_cache.get(self.snap.generation, key, Duration::from_secs(5), build)
+            let key = format!(
+                "page:{:?}:{spec_path:?}:{:?}:{:?}:{}:{}",
+                self.snap.name,
+                self.rest,
+                self.params,
+                self.deferred,
+                self.reuse_tree()
+            );
+            self.daemon
+                .ui_cache
+                .get(self.snap.generation, key, Duration::from_secs(5), build)
         };
         result.map_or_else(not_found, |html| html_response(PreEscaped(html)))
     }
@@ -485,11 +527,13 @@ impl Ctx<'_> {
                 doc::render(&doc.source, spec_path, &self.snap.root)
             } else {
                 let key = format!("document:{:?}:{spec_path:?}", self.snap.name);
-                let raw = self.daemon.ui_cache.get(
-                    self.snap.generation, key, Duration::from_secs(60), || {
+                let raw = self
+                    .daemon
+                    .ui_cache
+                    .get(self.snap.generation, key, Duration::from_secs(60), || {
                         Some(doc::render_html(&doc.source, spec_path, &self.snap.root))
-                    },
-                ).unwrap_or_default();
+                    })
+                    .unwrap_or_default();
                 html::parse(&raw)
             };
             match &old {
@@ -604,7 +648,8 @@ impl Ctx<'_> {
             CodeRefKind::Impl
         };
         let refs: Vec<(String, usize)> = {
-            self.snap.index
+            self.snap
+                .index
                 .references(&id)
                 .code
                 .into_iter()
@@ -758,25 +803,32 @@ impl Ctx<'_> {
         plugin: &str,
         target: &RenderTarget,
     ) -> Option<Markup> {
-        let key = format!("render:{:?}:{plugin:?}:{target:?}:{:?}", self.snap.name, self.keep_query());
-        let rendered = self.daemon.ui_cache.get(
-            self.snap.generation, key, Duration::from_secs(60), || {
-                let result = host.render_shared(
-                    &self.snap.root,
-                    self.snap.files.clone(),
-                    self.snap.ws.clone(),
-                    self.snap.code.clone(),
-                    self.snap.others.clone(),
-                    plugin,
-                    target,
-                );
-                match result {
-                    Ok(Some(f)) => Some(fragment(host, plugin, f, &|id| self.requirement_url(id)).into_string()),
-                    Ok(None) => None,
-                    Err(e) => Some(html! { p .plugin-error { (e.to_string()) } }.into_string()),
-                }
-            },
+        let key = format!(
+            "render:{:?}:{plugin:?}:{target:?}:{:?}",
+            self.snap.name,
+            self.keep_query()
         );
+        let rendered =
+            self.daemon
+                .ui_cache
+                .get(self.snap.generation, key, Duration::from_secs(60), || {
+                    let result = host.render_shared(
+                        &self.snap.root,
+                        self.snap.files.clone(),
+                        self.snap.ws.clone(),
+                        self.snap.code.clone(),
+                        self.snap.others.clone(),
+                        plugin,
+                        target,
+                    );
+                    match result {
+                        Ok(Some(f)) => Some(
+                            fragment(host, plugin, f, &|id| self.requirement_url(id)).into_string(),
+                        ),
+                        Ok(None) => None,
+                        Err(e) => Some(html! { p .plugin-error { (e.to_string()) } }.into_string()),
+                    }
+                });
         rendered.map(PreEscaped)
     }
 
@@ -854,12 +906,19 @@ impl Ctx<'_> {
 
     /// 遅延取得できる標準図表。独自 Web Components は従来どおり描画する。
     fn inline_plugins(&self, doc: &owldex_model::Document) -> BTreeMap<usize, String> {
-        let Some(host) = &self.snap.host else { return BTreeMap::new(); };
+        let Some(host) = &self.snap.host else {
+            return BTreeMap::new();
+        };
         let mut out = BTreeMap::new();
         for (line, plugin, target) in self.plugin_calls(doc) {
             let markup = if self.deferred && matches!(plugin.as_str(), "diagram" | "estimate") {
                 let number = line.to_string();
-                let url = self.url_with(&[("part", Some(&number)), ("side", None), ("code", None), ("file", None)]);
+                let url = self.url_with(&[
+                    ("part", Some(&number)),
+                    ("side", None),
+                    ("code", None),
+                    ("file", None),
+                ]);
                 let eager = self.url_with(&[("eager", Some("1")), ("part", None)]);
                 Some(html! {
                     div .plugin-pending data-part-url=(url) role="status" {
@@ -879,11 +938,20 @@ impl Ctx<'_> {
 
     /// 文書上に実在するプラグイン呼び出しだけを取得できる。
     fn document_part(&self, doc: &owldex_model::Document, line: usize) -> Response {
-        let Some(host) = &self.snap.host else { return not_found(); };
-        let Some((_, plugin, target)) = self.plugin_calls(doc).into_iter()
+        let Some(host) = &self.snap.host else {
+            return not_found();
+        };
+        let Some((_, plugin, target)) = self
+            .plugin_calls(doc)
+            .into_iter()
             .find(|(n, plugin, _)| *n == line && matches!(plugin.as_str(), "diagram" | "estimate"))
-        else { return not_found(); };
-        html_response(self.render_plugin(host, &plugin, &target).unwrap_or_else(|| html! {}))
+        else {
+            return not_found();
+        };
+        html_response(
+            self.render_plugin(host, &plugin, &target)
+                .unwrap_or_else(|| html! {}),
+        )
     }
 
     fn search(&self) -> Response {
@@ -1165,7 +1233,11 @@ impl Ctx<'_> {
         };
         let tree_current = match doc {
             Some(p) if p.rsplit('/').next() == Some("index.adoc") => Some(self.node_url(parent(p))),
-            Some(p) if p.ends_with(".adoc") => Some(format!("{}/specs/{p}{}", self.snap.prefix(), self.keep_query())),
+            Some(p) if p.ends_with(".adoc") => Some(format!(
+                "{}/specs/{p}{}",
+                self.snap.prefix(),
+                self.keep_query()
+            )),
             None if self.rest.starts_with("/specs") => Some(self.node_url(node)),
             _ => None,
         };
@@ -1201,7 +1273,8 @@ impl Ctx<'_> {
     }
 
     fn reuse_tree(&self) -> bool {
-        self.deferred && self.param("diff").is_none()
+        self.deferred
+            && self.param("diff").is_none()
             && self.tree_request.is_some_and(|key| key == self.tree_key())
     }
 
@@ -1436,9 +1509,13 @@ impl Ctx<'_> {
             Target::Ref(rev) => format!("commit:{rev}"),
         };
         let key = format!("diff-counts:{:?}:{against:?}", self.snap.name);
-        self.daemon.ui_cache.get(self.snap.generation, key, Duration::from_secs(30), || {
-            serde_json::to_string(&self.compute_doc_changes(target)).ok()
-        }).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+        self.daemon
+            .ui_cache
+            .get(self.snap.generation, key, Duration::from_secs(30), || {
+                serde_json::to_string(&self.compute_doc_changes(target)).ok()
+            })
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
     }
 
     fn compute_doc_changes(&self, target: &Target) -> BTreeMap<String, usize> {

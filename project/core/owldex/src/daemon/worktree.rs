@@ -117,7 +117,13 @@ impl Worktree {
             } else {
                 // ディレクトリが消えたなら、その中のファイルも消えた。
                 let prefix = format!("{p}/");
-                if self.files.contains(p) || self.files.range(prefix.clone()..).next().is_some_and(|f| f.starts_with(&prefix)) {
+                if self.files.contains(p)
+                    || self
+                        .files
+                        .range(prefix.clone()..)
+                        .next()
+                        .is_some_and(|f| f.starts_with(&prefix))
+                {
                     let files = Arc::make_mut(&mut self.files);
                     files.remove(p);
                     files.retain(|f| !f.starts_with(&prefix));

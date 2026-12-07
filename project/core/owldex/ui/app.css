@@ -362,6 +362,7 @@ html.side-hover #side, html.side-pinned #side { transform: translateX(0); opacit
 #side a { padding: 8px 0; color: var(--soft); }
 #side a:hover, #side a.current { color: var(--fg); }
 #side .gap { height: 40px; flex: none; }
+#side-links { display: contents; }
 /* 正本の目次。ノードは開閉でき、開いている文書の下に見出しを置く。 */
 #side .tree { display: flex; flex-direction: column; }
 #side .tree-item > summary { list-style: none; position: relative; cursor: pointer; }
@@ -637,7 +638,7 @@ span.cnt { opacity: .6; }
 
 /* 行の印は、色分けとは別の層で後ろに敷く */
 .layer { position: absolute; left: 0; right: 0; top: var(--pad, 0); pointer-events: none; z-index: 0; }
-.layer > div { height: 1lh; }
+.layer > div { position: absolute; left: 0; right: 0; height: 1lh; }
 .layer > .i { background: var(--ins-bg); }
 .layer > .d { background: var(--del-bg); }
 .layer > .f { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }

@@ -70,7 +70,10 @@ pub async fn handle(
         && (headers.get("x-owldex-deferred").is_some_and(|v| v == "1")
             || headers.get("sec-fetch-dest").is_some_and(|v| v == "document"));
     let cacheable = !path.contains("/export/") && !params.contains_key("raw");
-    let response = tokio::task::spawn_blocking(move || serve(&daemon, &path, &params, deferred))
+    let tree = headers.get("x-owldex-tree").and_then(|v| v.to_str().ok()).map(str::to_owned);
+    let response = tokio::task::spawn_blocking(move || {
+        serve(&daemon, &path, &params, deferred, tree.as_deref())
+    })
         .await
         .unwrap_or_else(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response());
     if cacheable {
@@ -97,7 +100,7 @@ async fn conditional(response: Response, request: &HeaderMap) -> Response {
     let tag = format!("W/\"{:016x}\"", hash.finish());
     parts.headers.insert(header::ETAG, HeaderValue::from_str(&tag).expect("ETag"));
     parts.headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-cache"));
-    parts.headers.insert(header::VARY, HeaderValue::from_static("X-Owldex-Deferred, Sec-Fetch-Dest"));
+    parts.headers.insert(header::VARY, HeaderValue::from_static("X-Owldex-Deferred, X-Owldex-Tree, Sec-Fetch-Dest"));
     if request.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok())
         .is_some_and(|v| v.split(',').map(str::trim).any(|t| t == "*" || t.trim_start_matches("W/") == tag.trim_start_matches("W/")))
     {
@@ -108,7 +111,13 @@ async fn conditional(response: Response, request: &HeaderMap) -> Response {
     Response::from_parts(parts, Body::from(bytes))
 }
 
-fn serve(daemon: &Daemon, path: &str, params: &Params, deferred: bool) -> Response {
+fn serve(
+    daemon: &Daemon,
+    path: &str,
+    params: &Params,
+    deferred: bool,
+    tree_request: Option<&str>,
+) -> Response {
     if let Some(rest) = path.strip_prefix("/assets/") {
         return asset(rest);
     }
@@ -131,6 +140,7 @@ fn serve(daemon: &Daemon, path: &str, params: &Params, deferred: bool) -> Respon
         params,
         rest: rest.clone(),
         deferred,
+        tree_request,
     };
     if rest == "/" || rest.is_empty() {
         return ctx.spec("");
@@ -309,6 +319,7 @@ struct Ctx<'a> {
     /// worktree の頭を除いた URL のパス。
     rest: String,
     deferred: bool,
+    tree_request: Option<&'a str>,
 }
 
 impl Ctx<'_> {
@@ -321,6 +332,16 @@ impl Ctx<'_> {
 
     /// 今のブランチの名前と、`origin/<ブランチ>` があるか。
     fn branch(&self) -> Option<(String, bool)> {
+        if self.param("diff").is_some() {
+            return self.read_branch();
+        }
+        let key = format!("branch:{:?}", self.snap.name);
+        self.daemon.ui_cache.get(self.snap.generation, key, Duration::from_secs(5), || {
+            serde_json::to_string(&self.read_branch()).ok()
+        }).and_then(|s| serde_json::from_str(&s).ok()).flatten()
+    }
+
+    fn read_branch(&self) -> Option<(String, bool)> {
         let b = repo::worktrees(&self.daemon.main)
             .ok()?
             .into_iter()
@@ -338,7 +359,7 @@ impl Ctx<'_> {
         if let Some((b, true)) = branch
             && t == format!("origin/{b}")
         {
-            return Ok(Some(Target::Ref(t.to_string())));
+            return repo::resolve_rev(&self.snap.root, t).map(|rev| Some(Target::Ref(rev))).ok_or(());
         }
         let name = if t == MAIN_NAME { "" } else { t };
         self.snap
@@ -430,7 +451,7 @@ impl Ctx<'_> {
         let result = if self.param("diff").is_some() || doc.source.contains("include::") {
             build()
         } else {
-            let key = format!("page:{:?}:{spec_path:?}:{:?}:{:?}:{}", self.snap.name, self.rest, self.params, self.deferred);
+            let key = format!("page:{:?}:{spec_path:?}:{:?}:{:?}:{}:{}", self.snap.name, self.rest, self.params, self.deferred, self.reuse_tree());
             self.daemon.ui_cache.get(self.snap.generation, key, Duration::from_secs(5), build)
         };
         result.map_or_else(not_found, |html| html_response(PreEscaped(html)))
@@ -460,7 +481,17 @@ impl Ctx<'_> {
                 vec![],
             )
         } else {
-            let mut nodes = doc::render(&doc.source, spec_path, &self.snap.root);
+            let mut nodes = if doc.source.contains("include::") {
+                doc::render(&doc.source, spec_path, &self.snap.root)
+            } else {
+                let key = format!("document:{:?}:{spec_path:?}", self.snap.name);
+                let raw = self.daemon.ui_cache.get(
+                    self.snap.generation, key, Duration::from_secs(60), || {
+                        Some(doc::render_html(&doc.source, spec_path, &self.snap.root))
+                    },
+                ).unwrap_or_default();
+                html::parse(&raw)
+            };
             match &old {
                 Some((Some(old_src), old_root)) => {
                     let old_nodes = doc::render(old_src, spec_path, old_root);
@@ -872,7 +903,7 @@ impl Ctx<'_> {
                 div #search-results { (results) }
             }
         };
-        let mut f = self.base_frame(q.clone(), "", None, vec![], vec![], main, None);
+        let mut f = self.base_frame(q.clone(), "", None, vec![], vec![], main, None, None);
         f.q = q;
         html_response(page::page(&f))
     }
@@ -1073,6 +1104,7 @@ impl Ctx<'_> {
             self.page_links(),
             main,
             None,
+            None,
         );
         html_response(page::page(&f))
     }
@@ -1086,7 +1118,7 @@ impl Ctx<'_> {
         main: Markup,
         panel: Option<Panel>,
     ) -> Response {
-        let f = self.base_frame(title, node, doc, toc, self.page_links(), main, panel);
+        let f = self.base_frame(title, node, doc, toc, self.page_links(), main, panel, None);
         html_response(page::page(&f))
     }
 
@@ -1103,10 +1135,7 @@ impl Ctx<'_> {
         branch: Option<(String, bool)>,
         target: Option<&Target>,
     ) -> Markup {
-        let mut f = self.base_frame(title, node, doc, toc, links, main, panel);
-        if let Some(t) = target {
-            f.tree = self.tree("", node, doc, &self.doc_changes(t));
-        }
+        let mut f = self.base_frame(title, node, doc, toc, links, main, panel, target);
         f.diff = self.diff_menu(branch);
         f.diff_worktree = match target {
             Some(Target::Worktree(n, _)) => Some(n.clone()),
@@ -1126,14 +1155,29 @@ impl Ctx<'_> {
         links: Vec<Item>,
         main: Markup,
         panel: Option<Panel>,
+        target: Option<&Target>,
     ) -> Frame {
+        let tree = if self.reuse_tree() && target.is_none() {
+            None
+        } else {
+            let changes = target.map(|t| self.doc_changes(t)).unwrap_or_default();
+            Some(self.tree("", node, doc, &changes))
+        };
+        let tree_current = match doc {
+            Some(p) if p.rsplit('/').next() == Some("index.adoc") => Some(self.node_url(parent(p))),
+            Some(p) if p.ends_with(".adoc") => Some(format!("{}/specs/{p}{}", self.snap.prefix(), self.keep_query())),
+            None if self.rest.starts_with("/specs") => Some(self.node_url(node)),
+            _ => None,
+        };
         Frame {
             title,
             worktree: self.snap.name.clone(),
             diff_worktree: None,
             crumbs: self.crumbs(node, doc),
             children: self.child_nodes(node),
-            tree: self.tree("", node, doc, &BTreeMap::new()),
+            tree,
+            tree_key: self.tree_key(),
+            tree_current,
             toc,
             links,
             q: String::new(),
@@ -1143,6 +1187,22 @@ impl Ctx<'_> {
             main,
             panel,
         }
+    }
+
+    /// 同じ世代・worktree・表示条件の目次はブラウザで保持する。
+    fn tree_key(&self) -> String {
+        let mut hash = DefaultHasher::new();
+        std::process::id().hash(&mut hash);
+        self.snap.generation.hash(&mut hash);
+        self.snap.name.hash(&mut hash);
+        self.snap.root.hash(&mut hash);
+        self.keep_query().hash(&mut hash);
+        format!("{:016x}", hash.finish())
+    }
+
+    fn reuse_tree(&self) -> bool {
+        self.deferred && self.param("diff").is_none()
+            && self.tree_request.is_some_and(|key| key == self.tree_key())
     }
 
     /// 書き出しの小窓。対象は、今の文書、今のノード、正本の全体のうち、そのページで選べるもの。
@@ -1370,11 +1430,12 @@ impl Ctx<'_> {
 
     /// 文書ごとの、比べる相手からの変更の数（行の比べで、続いて変わった行のまとまりの数）。
     fn doc_changes(&self, target: &Target) -> BTreeMap<String, usize> {
-        // 比較元が worktree なら、全正本の差分集計を同じ世代のページ間で共有する。
-        let Target::Worktree(name, _) = target else {
-            return self.compute_doc_changes(target);
+        // Git の比較元は解決済みコミット ID。ref が移動したら別のキーになる。
+        let against = match target {
+            Target::Worktree(name, _) => format!("worktree:{name}"),
+            Target::Ref(rev) => format!("commit:{rev}"),
         };
-        let key = format!("diff-counts:{:?}:{name:?}", self.snap.name);
+        let key = format!("diff-counts:{:?}:{against:?}", self.snap.name);
         self.daemon.ui_cache.get(self.snap.generation, key, Duration::from_secs(30), || {
             serde_json::to_string(&self.compute_doc_changes(target)).ok()
         }).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()

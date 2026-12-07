@@ -13,6 +13,10 @@ use super::{
 /// 文書の本文の HTML を作り、木にする。`spec_path` は `docs/specs/` からのパス、
 /// `root` は include を読む worktree の直下。
 pub fn render(source: &str, spec_path: &str, root: &Path) -> Vec<Node> {
+    html::parse(&render_html(source, spec_path, root))
+}
+
+pub fn render_html(source: &str, spec_path: &str, root: &Path) -> String {
     let specs = root.join("docs").join("specs");
     let file = specs.join(spec_path);
     // include は文書のディレクトリから相対で読み、読める範囲は worktree の中に限る。
@@ -26,7 +30,7 @@ pub fn render(source: &str, spec_path: &str, root: &Path) -> Vec<Node> {
         .attribute("relfilesuffix", ".adoc")
         .unset("toc")
         .unset("sectanchors");
-    html::parse(&asciidoc_html5::convert_with(source, &options))
+    asciidoc_html5::convert_with(source, &options)
 }
 
 /// 要件を参照しているものの数と、テストと実装のコードの場所。

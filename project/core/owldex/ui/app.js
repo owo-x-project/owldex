@@ -40,23 +40,27 @@
         const lang = /language-([\w-]+)/.exec(el.className)?.[1];
         // 書いてある言語を highlight.js が知らなければ、色分けしない。書いていなければ推定させる。
         if (lang && (lang === 'plaintext' || !hljs.getLanguage(lang))) return;
+        // 長大なコードや言語推定でメインスレッドを止めない。本文自体は常に表示する。
+        if (el.textContent.length > (lang ? 120000 : 24000)) return;
         try { hljs.highlightElement(el); } catch { /* 読めない言語はそのまま */ }
       });
     }
     scope.querySelectorAll('pre[data-lines], pre[data-focus]').forEach((pre) => {
       if (pre.querySelector(':scope > .layer')) return;
-      const code = pre.querySelector('code') || pre;
-      const count = code.textContent.split('\n').length;
       const marks = pre.dataset.lines || '';
       const focus = new Set((pre.dataset.focus || '').split(',').filter(Boolean).map(Number));
       const layer = document.createElement('div');
       layer.className = 'layer';
       layer.setAttribute('aria-hidden', 'true');
-      for (let i = 0; i < count; i++) {
+      const lines = new Map();
+      for (let i = 0; i < marks.length; i++) {
+        if (marks[i] === 'i' || marks[i] === 'd') lines.set(i, marks[i]);
+      }
+      for (const i of focus) lines.set(i, 'f');
+      for (const [i, mark] of lines) {
         const line = document.createElement('div');
-        const m = marks[i];
-        if (m === 'i' || m === 'd') line.className = m;
-        if (focus.has(i)) line.className = 'f';
+        line.className = mark;
+        line.style.top = `${i}lh`;
         layer.append(line);
       }
       pre.prepend(layer);
@@ -115,24 +119,45 @@
     document.title = next.title;
     // 入力中の文字を守るのは検索欄だけにする。ほかの要素は、フォーカスがあっても中身を書き換える。
     const typing = document.activeElement?.id === 'q';
-    if (replaceMain) {
-      // 異なる文書の本文は似ていない。巨大な SVG やコードの木を照合せず差し替える。
-      const main = document.getElementById('main');
-      const incoming = next.getElementById('main');
-      if (main && incoming) {
-        main.replaceChildren(...incoming.childNodes);
-        // morph の照合対象から本文を外す。枠・パネルは従来どおり更新する。
-        incoming.replaceWith(main.cloneNode(false));
+    const options = { ...morphOptions, ignoreActiveValue: typing };
+    const main = document.getElementById('main');
+    const incoming = next.getElementById('main');
+    if (main && incoming) {
+      if (replaceMain) main.replaceChildren(...incoming.childNodes);
+      else window.Idiomorph.morph(main, incoming, options);
+    }
+    const tree = document.getElementById('spec-tree');
+    const nextTree = next.getElementById('spec-tree');
+    if (nextTree?.hasAttribute('data-tree-partial')) {
+      if (!tree || tree.dataset.treeKey !== nextTree.dataset.treeKey) throw Error('目次の世代が違う');
+      tree.querySelector('.tree-link.current')?.classList.remove('current');
+      tree.querySelector('.toc')?.remove();
+      const current = [...tree.querySelectorAll('.tree-link')].find((a) =>
+        a.getAttribute('href') === nextTree.dataset.treeCurrent);
+      if (current) {
+        current.classList.add('current');
+        const toc = nextTree.querySelector('.toc');
+        if (toc) (current.closest('summary') || current).after(toc);
+        for (let el = current.parentElement; el && el !== tree; el = el.parentElement) {
+          if (el.tagName === 'DETAILS') el.open = true;
+        }
       }
-      window.Idiomorph.morph(document.body, next.body, {
-        ...morphOptions, ignoreActiveValue: typing,
-        callbacks: {
-          ...morphOptions.callbacks,
-          beforeNodeMorphed: (from) => from !== main && morphOptions.callbacks.beforeNodeMorphed(from),
-        },
-      });
+      if (nextTree.dataset.treeCurrent) tree.dataset.treeCurrent = nextTree.dataset.treeCurrent;
+      else delete tree.dataset.treeCurrent;
+      const links = document.getElementById('side-links');
+      const nextLinks = next.getElementById('side-links');
+      if (links && nextLinks) window.Idiomorph.morph(links, nextLinks, options);
     } else {
-      window.Idiomorph.morph(document.body, next.body, { ...morphOptions, ignoreActiveValue: typing });
+      const side = document.getElementById('side'), nextSide = next.getElementById('side');
+      if (side && nextSide) window.Idiomorph.morph(side, nextSide, options);
+    }
+    for (const id of ['bar', 'panel']) {
+      const from = document.getElementById(id), to = next.getElementById(id);
+      if (from && to) window.Idiomorph.morph(from, to, options);
+    }
+    for (const name of ['data-worktree', 'data-diff-worktree']) {
+      if (next.body.hasAttribute(name)) document.body.setAttribute(name, next.body.getAttribute(name));
+      else document.body.removeAttribute(name);
     }
     enhance(document.body);
     applyParts();
@@ -179,12 +204,15 @@
   const PAGE_LIMIT = 12;
   const PAGE_TTL = 5000;
   const pageHeaders = { Accept: 'text/html', 'X-Owldex-Deferred': '1' };
+  const treeKey = () => document.getElementById('spec-tree')?.dataset.treeKey || '';
+  const requestHeaders = () => ({ ...pageHeaders, 'X-Owldex-Tree': treeKey() });
   let pendingNavigation = null;
   let navigationVersion = 0;
   let refreshController = null;
   let refreshTimer = 0;
   let refreshNeeded = false;
   let hoverTimer = 0;
+  let prefetch = null;
 
   function dropPage(url, abort = true) {
     const entry = cache.get(url);
@@ -195,15 +223,15 @@
 
   function load(url) {
     const old = cache.get(url);
-    if (old && (old.expires > Date.now() || pendingNavigation?.entry === old)) {
+    if (old && old.treeKey === treeKey() && (old.expires > Date.now() || pendingNavigation?.entry === old)) {
       cache.delete(url);
       cache.set(url, old);
       return old;
     }
     dropPage(url);
     const controller = new AbortController();
-    const entry = { controller, expires: Infinity, promise: null };
-    entry.promise = fetch(url, { headers: pageHeaders, signal: controller.signal }).then(async (r) => {
+    const entry = { controller, treeKey: treeKey(), expires: Infinity, promise: null };
+    entry.promise = fetch(url, { headers: requestHeaders(), signal: controller.signal }).then(async (r) => {
       const type = r.headers.get('content-type') || '';
       const page = { url: r.url, html: type.startsWith('text/html') ? await r.text() : null };
       entry.expires = Date.now() + PAGE_TTL;
@@ -252,6 +280,10 @@
     clearTimeout(hoverTimer);
     partController?.abort();
     const previous = pendingNavigation;
+    if (prefetch && prefetch.key !== key) {
+      if (cache.get(prefetch.key) === prefetch.entry) dropPage(prefetch.key);
+      prefetch = null;
+    }
     if (previous && previous.key !== key) {
       previous.entry.controller.abort();
       if (cache.get(previous.key) === previous.entry) dropPage(previous.key, false);
@@ -289,7 +321,12 @@
     clearTimeout(hoverTimer);
     const key = a.href.split('#')[0];
     hoverTimer = setTimeout(() => {
-      if (!pendingNavigation) load(key).promise.catch(() => {});
+      if (pendingNavigation || prefetch) return;
+      const entry = load(key);
+      prefetch = { key, entry };
+      entry.promise.catch(() => {}).finally(() => {
+        if (prefetch?.entry === entry) prefetch = null;
+      });
     }, 80);
   });
   document.addEventListener('pointerout', (e) => {
@@ -538,7 +575,7 @@
       const controller = new AbortController();
       refreshController = controller;
       try {
-        const r = await fetch(url, { headers: pageHeaders, signal: controller.signal, cache: 'no-cache' });
+        const r = await fetch(url, { headers: requestHeaders(), signal: controller.signal, cache: 'no-cache' });
         if (!(r.headers.get('content-type') || '').startsWith('text/html')) return;
         const html = await r.text();
         if (!controller.signal.aborted && version === navigationVersion &&
@@ -568,12 +605,26 @@
 
   // owldex-impl: ui.live-update
   const partStates = new Map();
+  let partKeys = new WeakMap();
+  let pluginPositions = new WeakMap();
 
   function partState(el, selector, init) {
-    const index = [...document.querySelectorAll(selector)].indexOf(el);
+    // 遅延取得の完了順ではなく、本文中のプラグインの位置を使う。
+    let index = partKeys.get(el);
+    if (index === undefined) {
+      const wrapper = el.closest('.plugin-view');
+      index = wrapper
+        ? `plugin:${pluginPositions.get(wrapper)}:${[...wrapper.querySelectorAll(selector)].indexOf(el)}`
+        : `other:${[...document.querySelectorAll(selector)].filter((p) => !p.closest('.plugin-view')).indexOf(el)}`;
+      partKeys.set(el, index);
+    }
     const key = `${location.pathname}${location.search}|${selector}|${index}`;
     let s = partStates.get(key);
-    if (!s) { s = init(); partStates.set(key, s); }
+    if (!s) {
+      s = init();
+      partStates.set(key, s);
+      if (partStates.size > 1024) partStates.delete(partStates.keys().next().value);
+    }
     return s;
   }
 
@@ -802,9 +853,24 @@
   });
 
   /** 差し替えの後に、覚えた状態を当て直す。 */
-  function applyParts() {
-    document.querySelectorAll('.std-table').forEach(applyTable);
-    document.querySelectorAll('.std-diagram').forEach(applyDiagram);
+  function applyParts(scope = document) {
+    if (scope === document) {
+      partKeys = new WeakMap();
+      pluginPositions = new WeakMap();
+      document.querySelectorAll('.plugin-view').forEach((p, i) => pluginPositions.set(p, i));
+      // 標準部品を一度だけ走査する。
+      for (const selector of ['.std-table', '.std-diagram']) {
+        let i = 0;
+        document.querySelectorAll(selector).forEach((el) => {
+          if (!el.closest('.plugin-view')) partKeys.set(el, `other:${i++}`);
+        });
+      }
+      document.querySelectorAll('.std-table').forEach(applyTable);
+      document.querySelectorAll('.std-diagram').forEach(applyDiagram);
+    } else {
+      scope.querySelectorAll('.std-table').forEach(applyTable);
+      scope.querySelectorAll('.std-diagram').forEach(applyDiagram);
+    }
   }
 
   // 本文と別に取得する図表。見えているものを優先し、同時実行数を制限する。
@@ -829,8 +895,9 @@
             if (controller.signal.aborted || !el.isConnected) return;
             const template = document.createElement('template');
             template.innerHTML = content;
+            const wrapper = el.parentElement;
             el.replaceWith(template.content);
-            applyParts();
+            if (wrapper) applyParts(wrapper);
           })
           .catch(() => {
             if (!controller.signal.aborted && el.isConnected) {

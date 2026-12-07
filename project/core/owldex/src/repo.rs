@@ -185,3 +185,14 @@ pub fn has_rev(root: &Path, rev: &str) -> bool {
         .status()
         .is_ok_and(|s| s.success())
 }
+
+/// Git の ref を固定したコミット ID にする。差分集計のキャッシュのキーにも使う。
+pub fn resolve_rev(root: &Path, rev: &str) -> Option<String> {
+    let out = Command::new("git")
+        .args(["rev-parse", "--verify", &format!("{rev}^{{commit}}")])
+        .current_dir(root)
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+}

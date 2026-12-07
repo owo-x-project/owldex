@@ -19,7 +19,9 @@ pub struct Frame {
     /// パンくずリストの末尾のボタンで開く、下のノード。
     pub children: Vec<Item>,
     /// 正本の目次。ルートのノード。
-    pub tree: TreeItem,
+    pub tree: Option<TreeItem>,
+    pub tree_key: String,
+    pub tree_current: Option<String>,
     /// 開いている文書の見出し。目次の中の、開いている文書の下に置く。
     pub toc: Vec<TocEntry>,
     /// プラグインのページと、文書の横の表示への入り口。
@@ -136,16 +138,22 @@ pub fn page(f: &Frame) -> Markup {
             body data-worktree=(f.worktree) data-diff-worktree=[diff_wt] {
                 div #edge aria-hidden="true" {}
                 nav #side aria-label="目次" {
-                    div .tree {
-                        div .tree-item { (tree_link(&f.tree)) (tree_toc(&f.tree, &f.toc)) }
-                        @for i in &f.tree.items {
-                            (tree_item(i, &f.toc))
+                    div #spec-tree .tree data-tree-key=(f.tree_key) data-tree-current=[f.tree_current.as_deref()] data-tree-partial[f.tree.is_none()] {
+                        @if let Some(tree) = &f.tree {
+                            div .tree-item { (tree_link(tree)) (tree_toc(tree, &f.toc)) }
+                            @for i in &tree.items {
+                                (tree_item(i, &f.toc))
+                            }
+                        } @else {
+                            (toc_markup(&f.toc))
                         }
                     }
-                    @if !f.links.is_empty() {
-                        div .gap {}
-                        @for l in &f.links {
-                            a .current[l.current] href=(l.url) { (l.label) }
+                    div #side-links {
+                        @if !f.links.is_empty() {
+                            div .gap {}
+                            @for l in &f.links {
+                                a .current[l.current] href=(l.url) { (l.label) }
+                            }
                         }
                     }
                 }
@@ -219,8 +227,12 @@ fn tree_link(t: &TreeItem) -> Markup {
 
 /// 開いている文書なら、その見出し。
 fn tree_toc(t: &TreeItem, toc: &[TocEntry]) -> Markup {
+    if t.current { toc_markup(toc) } else { html! {} }
+}
+
+fn toc_markup(toc: &[TocEntry]) -> Markup {
     html! {
-        @if t.current && !toc.is_empty() {
+        @if !toc.is_empty() {
             div .toc {
                 @for e in toc {
                     a class={ "l" (e.level) } href={ "#" (e.id) } {

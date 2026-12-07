@@ -231,8 +231,15 @@ impl Index {
         let target = RefTarget::new(self, target);
         let mut locations = BTreeSet::new();
         if let Some(doc) = &target.doc {
-            let first = Key { path: doc.clone(), anchor: None };
-            for (_, set) in self.reverse.range(first..).take_while(|(k, _)| &k.path == doc) {
+            let first = Key {
+                path: doc.clone(),
+                anchor: None,
+            };
+            for (_, set) in self
+                .reverse
+                .range(first..)
+                .take_while(|(k, _)| &k.path == doc)
+            {
                 locations.extend(set.iter().cloned());
             }
         } else if let Some(anchor) = &target.anchor {
@@ -431,6 +438,12 @@ impl RefTarget {
         }
     }
 
+    fn matches(&self, key: &Key) -> bool {
+        if let Some(doc) = &self.doc {
+            return &key.path == doc;
+        }
+        self.keys.contains(key) || self.anchor.is_some() && key.anchor == self.anchor
+    }
 }
 
 /// 語が見つかった所。元の文書の中のバイトの範囲。

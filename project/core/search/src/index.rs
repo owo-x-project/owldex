@@ -229,14 +229,27 @@ impl Index {
     /// 要件の ID か文書のパスを参照している箇所を、正本とコードの両方から返す。
     pub fn references(&self, target: &str) -> References {
         let target = RefTarget::new(self, target);
-        let specs = self
-            .reverse
-            .iter()
-            .filter(|(k, _)| target.matches(k))
-            .flat_map(|(_, set)| set.iter().cloned())
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect();
+        let mut locations = BTreeSet::new();
+        if let Some(doc) = &target.doc {
+            let first = Key { path: doc.clone(), anchor: None };
+            for (_, set) in self.reverse.range(first..).take_while(|(k, _)| &k.path == doc) {
+                locations.extend(set.iter().cloned());
+            }
+        } else if let Some(anchor) = &target.anchor {
+            // 未定義の ID は、従来どおりどの文書のアンカーにも一致させる。
+            for (key, set) in &self.reverse {
+                if key.anchor.as_ref() == Some(anchor) {
+                    locations.extend(set.iter().cloned());
+                }
+            }
+        } else {
+            for key in &target.keys {
+                if let Some(set) = self.reverse.get(key) {
+                    locations.extend(set.iter().cloned());
+                }
+            }
+        }
+        let specs = locations.into_iter().collect();
         let code = target
             .ids
             .iter()
@@ -418,12 +431,6 @@ impl RefTarget {
         }
     }
 
-    fn matches(&self, key: &Key) -> bool {
-        if let Some(doc) = &self.doc {
-            return &key.path == doc;
-        }
-        self.keys.contains(key) || self.anchor.is_some() && key.anchor == self.anchor
-    }
 }
 
 /// 語が見つかった所。元の文書の中のバイトの範囲。

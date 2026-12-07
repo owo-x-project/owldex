@@ -766,3 +766,10 @@ pre:has(> .layer) > code { position: relative; z-index: 1; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+/* 閲覧中の本文は残し、遷移を待っていることを示す。 */
+html.navigating #bar::after { content: ""; position: absolute; inset: auto 0 0; height: 2px; background: currentColor; opacity: .45; animation: nav-progress 1s ease-in-out infinite; transform-origin: left; }
+@keyframes nav-progress { 0% { transform: scaleX(.05); } 100% { transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) { html.navigating #bar::after { animation: none; } }
+.plugin-pending { min-height: 8rem; display: grid; place-items: center; color: var(--muted); }
+.doc .listingblock, .doc .literalblock, .plugin-view { content-visibility: auto; contain-intrinsic-size: auto 160px; }

@@ -30,7 +30,7 @@
   if (window.hljs) window.hljs.configure({ ignoreUnescapedHTML: true });
 
   /** 取ってきたページにも、今のページにも同じように施す。 */
-  function enhance(scope) {
+  function enhanceNow(scope) {
     const hljs = window.hljs;
     if (hljs) {
       scope.querySelectorAll('pre > code, .listingblock pre, .literalblock pre').forEach((el) => {
@@ -63,6 +63,27 @@
     });
   }
 
+  // 色分けは画面の近くのコードだけに行い、長い文書の遷移を妨げない。
+  let codeObserver;
+  function enhance(scope) {
+    codeObserver?.disconnect();
+    const blocks = [...scope.querySelectorAll('pre')];
+    if (!('IntersectionObserver' in window)) { enhanceNow(scope); return; }
+    codeObserver = new IntersectionObserver((entries, observer) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        observer.unobserve(entry.target);
+        const pre = entry.target;
+        if (!pre.isConnected) continue;
+        // 親ではなくこの pre だけを対象にする。
+        enhanceNow({ querySelectorAll: (selector) => [
+          ...(pre.matches(selector) ? [pre] : []), ...pre.querySelectorAll(selector),
+        ] });
+      }
+    }, { rootMargin: '300px' });
+    blocks.forEach((pre) => codeObserver.observe(pre));
+  }
+
   // ---- 差し替え ----
 
   const morphOptions = {
@@ -84,9 +105,8 @@
     },
   };
 
-  function swap(html, { closeMenus }) {
+  function swap(html, { closeMenus, replaceMain = false }) {
     const next = new DOMParser().parseFromString(html, 'text/html');
-    enhance(next.body);
     if (closeMenus) {
       document.querySelectorAll('[popover]').forEach((p) => {
         try { p.hidePopover(); } catch { /* 閉じている */ }
@@ -95,8 +115,28 @@
     document.title = next.title;
     // 入力中の文字を守るのは検索欄だけにする。ほかの要素は、フォーカスがあっても中身を書き換える。
     const typing = document.activeElement?.id === 'q';
-    window.Idiomorph.morph(document.body, next.body, { ...morphOptions, ignoreActiveValue: typing });
+    if (replaceMain) {
+      // 異なる文書の本文は似ていない。巨大な SVG やコードの木を照合せず差し替える。
+      const main = document.getElementById('main');
+      const incoming = next.getElementById('main');
+      if (main && incoming) {
+        main.replaceChildren(...incoming.childNodes);
+        // morph の照合対象から本文を外す。枠・パネルは従来どおり更新する。
+        incoming.replaceWith(main.cloneNode(false));
+      }
+      window.Idiomorph.morph(document.body, next.body, {
+        ...morphOptions, ignoreActiveValue: typing,
+        callbacks: {
+          ...morphOptions.callbacks,
+          beforeNodeMorphed: (from) => from !== main && morphOptions.callbacks.beforeNodeMorphed(from),
+        },
+      });
+    } else {
+      window.Idiomorph.morph(document.body, next.body, { ...morphOptions, ignoreActiveValue: typing });
+    }
+    enhance(document.body);
     applyParts();
+    observeParts();
     applyExport();
     afterSwap();
   }
@@ -136,19 +176,59 @@
   // ---- 先読みと移動 ----
 
   const cache = new Map();
+  const PAGE_LIMIT = 12;
+  const PAGE_TTL = 15000;
+  const pageHeaders = { Accept: 'text/html', 'X-Owldex-Deferred': '1' };
+  let pendingNavigation = null;
+  let navigationVersion = 0;
+  let refreshController = null;
+  let refreshTimer = 0;
+  let refreshNeeded = false;
+  let hoverTimer = 0;
+
+  function dropPage(url, abort = true) {
+    const entry = cache.get(url);
+    if (!entry) return;
+    cache.delete(url);
+    if (abort) entry.controller.abort();
+  }
 
   function load(url) {
-    let p = cache.get(url);
-    if (!p) {
-      p = fetch(url, { headers: { Accept: 'text/html' } }).then(async (r) => {
-        const type = r.headers.get('content-type') || '';
-        if (!type.startsWith('text/html')) return { url: r.url, html: null };
-        return { url: r.url, html: await r.text() };
-      });
-      cache.set(url, p);
-      setTimeout(() => { if (cache.get(url) === p) cache.delete(url); }, 15000);
+    const old = cache.get(url);
+    if (old && (old.expires > Date.now() || pendingNavigation?.entry === old)) {
+      cache.delete(url);
+      cache.set(url, old);
+      return old;
     }
-    return p;
+    dropPage(url);
+    const controller = new AbortController();
+    const entry = { controller, expires: Infinity, promise: null };
+    entry.promise = fetch(url, { headers: pageHeaders, signal: controller.signal }).then(async (r) => {
+      const type = r.headers.get('content-type') || '';
+      const page = { url: r.url, html: type.startsWith('text/html') ? await r.text() : null };
+      entry.expires = Date.now() + PAGE_TTL;
+      // 大きなページはブラウザの HTTP キャッシュに任せる。
+      if (page.html?.length > 2 * 1024 * 1024 || !r.ok || page.html === null) {
+        if (cache.get(url) === entry) dropPage(url, false);
+      }
+      return page;
+    }).catch((error) => {
+      if (cache.get(url) === entry) dropPage(url, false);
+      throw error;
+    });
+    cache.set(url, entry);
+    while (cache.size > PAGE_LIMIT) {
+      const key = [...cache.keys()].find((k) => cache.get(k) !== pendingNavigation?.entry);
+      if (key === undefined) break;
+      dropPage(key);
+    }
+    return entry;
+  }
+
+  function cancelRefresh() {
+    clearTimeout(refreshTimer);
+    refreshController?.abort();
+    refreshController = null;
   }
 
   function internal(a) {
@@ -166,27 +246,54 @@
   async function navigate(url, { push }) {
     const before = new URL(location.href);
     const target = new URL(url, location.href);
-    cache.delete(target.href.split('#')[0]);
-    let page;
-    try {
-      page = await load(target.href.split('#')[0]);
-    } catch {
-      location.href = target.href;
-      return;
+    const key = target.href.split('#')[0];
+    const version = ++navigationVersion;
+    cancelRefresh();
+    clearTimeout(hoverTimer);
+    const previous = pendingNavigation;
+    if (previous && previous.key !== key) {
+      previous.entry.controller.abort();
+      if (cache.get(previous.key) === previous.entry) dropPage(previous.key, false);
     }
-    cache.delete(target.href.split('#')[0]);
-    if (page.html === null) { location.href = target.href; return; }
-    const final = new URL(page.url);
-    final.hash = target.hash;
-    if (push) history.pushState({}, '', final.href);
-    swap(page.html, { closeMenus: true });
-    hideResults();
-    if (final.pathname !== before.pathname || final.hash) scrollToHash(final.hash);
+    // 先読み中の頼みも含め、今必要な URL の頼みをそのまま使う。
+    const entry = previous?.key === key ? previous.entry : load(key);
+    pendingNavigation = { key, entry, target, push };
+    document.getElementById('main')?.setAttribute('aria-busy', 'true');
+    root.classList.add('navigating');
+    try {
+      const page = await entry.promise;
+      if (version !== navigationVersion) return;
+      if (page.html === null) { location.href = target.href; return; }
+      const final = new URL(page.url);
+      final.hash = target.hash;
+      if (push && final.href !== location.href) history.pushState({}, '', final.href);
+      swap(page.html, { closeMenus: true, replaceMain: final.pathname !== before.pathname });
+      hideResults();
+      if (final.pathname !== before.pathname || final.hash) scrollToHash(final.hash);
+    } catch (error) {
+      if (version === navigationVersion && error.name !== 'AbortError') location.href = target.href;
+    } finally {
+      if (version === navigationVersion) {
+        pendingNavigation = null;
+        root.classList.remove('navigating');
+        document.getElementById('main')?.removeAttribute('aria-busy');
+        if (refreshNeeded) { refreshNeeded = false; refresh(); }
+      }
+    }
   }
 
   document.addEventListener('pointerover', (e) => {
     const a = e.target instanceof Element ? e.target.closest('a') : null;
-    if (a && internal(a)) load(a.href.split('#')[0]).catch(() => {});
+    if (!a || !internal(a) || a.contains(e.relatedTarget) || pendingNavigation) return;
+    clearTimeout(hoverTimer);
+    const key = a.href.split('#')[0];
+    hoverTimer = setTimeout(() => {
+      if (!pendingNavigation) load(key).promise.catch(() => {});
+    }, 80);
+  });
+  document.addEventListener('pointerout', (e) => {
+    const a = e.target instanceof Element ? e.target.closest('a') : null;
+    if (a && !a.contains(e.relatedTarget)) clearTimeout(hoverTimer);
   });
 
   document.addEventListener('click', (e) => {
@@ -419,16 +526,26 @@
 
   // ---- ファイルの変更を受けて取り直す ----
 
-  let refreshTimer = 0;
   function refresh() {
-    clearTimeout(refreshTimer);
+    cancelRefresh();
+    // すべての worktree に依存するプラグインがあるため、変更時は先読みを捨てる。
+    for (const [url, entry] of cache) dropPage(url, entry !== pendingNavigation?.entry);
+    if (pendingNavigation) { refreshNeeded = true; return; }
+    const version = navigationVersion;
+    const url = location.href.split('#')[0];
     refreshTimer = setTimeout(async () => {
-      const url = location.href.split('#')[0];
-      cache.clear();
+      const controller = new AbortController();
+      refreshController = controller;
       try {
-        const r = await fetch(url, { headers: { Accept: 'text/html' } });
-        if ((r.headers.get('content-type') || '').startsWith('text/html')) swap(await r.text(), { closeMenus: false });
-      } catch { /* 常駐プロセスが止まった */ }
+        const r = await fetch(url, { headers: pageHeaders, signal: controller.signal, cache: 'no-cache' });
+        if (!(r.headers.get('content-type') || '').startsWith('text/html')) return;
+        const html = await r.text();
+        if (!controller.signal.aborted && version === navigationVersion &&
+            url === location.href.split('#')[0] && !pendingNavigation) {
+          swap(html, { closeMenus: false });
+        }
+      } catch { /* 中止、または常駐プロセスが止まった */ }
+      finally { if (refreshController === controller) refreshController = null; }
     }, 80);
   }
 
@@ -438,8 +555,10 @@
     try { data = JSON.parse(e.data); } catch { return; }
     const b = document.body.dataset;
     if (data.worktree === b.worktree || (b.diffWorktree !== undefined && data.worktree === b.diffWorktree)) refresh();
+    else for (const [url, entry] of cache) dropPage(url, entry !== pendingNavigation?.entry);
   });
   events.addEventListener('worktrees', refresh);
+  events.addEventListener('open', refresh);
 
   // ---- 標準の部品 ----
   // 表と図の HTML は常駐プロセスが作る。ここでは動きを足し、操作した状態を部品ごとに覚えて、
@@ -526,7 +645,7 @@
 
   function applyTable(t) {
     const s = tableState(t);
-    sortTable(t, s);
+    if (s.dir) sortTable(t, s);
     filterTable(t, s);
     openRows(t, s);
   }
@@ -686,8 +805,57 @@
     document.querySelectorAll('.std-diagram').forEach(applyDiagram);
   }
 
+  // 本文と別に取得する図表。見えているものを優先し、同時実行数を制限する。
+  let partObserver;
+  let partController;
+  function observeParts() {
+    partObserver?.disconnect();
+    partController?.abort();
+    const controller = new AbortController();
+    partController = controller;
+    const queue = [];
+    let running = 0;
+    const pump = () => {
+      while (!controller.signal.aborted && running < 2 && queue.length) {
+        const el = queue.shift();
+        if (!el.isConnected) continue;
+        running++;
+        fetch(el.dataset.partUrl, { signal: controller.signal, headers: { Accept: 'text/html' } })
+          .then(async (r) => {
+            if (!r.ok) throw Error('図表を取得できない');
+            const content = await r.text();
+            if (controller.signal.aborted || !el.isConnected) return;
+            const template = document.createElement('template');
+            template.innerHTML = content;
+            el.replaceWith(template.content);
+            applyParts();
+          })
+          .catch(() => {
+            if (!controller.signal.aborted && el.isConnected) {
+              el.textContent = '図表を取得できませんでした。ページを再読み込みしてください。';
+              el.setAttribute('role', 'status');
+            }
+          })
+          .finally(() => { running--; pump(); });
+      }
+    };
+    const parts = document.querySelectorAll('[data-part-url]');
+    if ('IntersectionObserver' in window) {
+      partObserver = new IntersectionObserver((entries, observer) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          observer.unobserve(entry.target);
+          queue.push(entry.target);
+        }
+        pump();
+      }, { rootMargin: '400px' });
+      parts.forEach((el) => partObserver.observe(el));
+    } else { queue.push(...parts); pump(); }
+  }
+
   enhance(document.body);
   applyParts();
+  observeParts();
   afterSwap();
   if (location.hash) scrollToHash(location.hash);
 })();

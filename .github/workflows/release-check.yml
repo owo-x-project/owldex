@@ -3,6 +3,14 @@ name: リリースの確認
 on:
   push:
     branches: ["release/v*"]
+  workflow_call:
+    inputs:
+      branch:
+        required: true
+        type: string
+      commit:
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -21,11 +29,15 @@ jobs:
           - { name: Windows（Git Bash なし）, os: windows-2025, no_git_bash: true }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
+    env:
+      RELEASE_BRANCH: ${{ inputs.branch || github.ref_name }}
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.commit || github.sha }}
       - name: 置き場を決める
         run: |
           {
@@ -40,7 +52,8 @@ jobs:
         run: claude plugin validate --strict .
       - name: 書き込みのブランチの marketplace からプラグインを入れる
         run: |
-          claude plugin marketplace add "owo-x-project/owldex#${GITHUB_REF_NAME}"
+          test "$(git ls-remote origin "refs/heads/$RELEASE_BRANCH" | cut -f1)" = "$(git rev-parse HEAD)"
+          claude plugin marketplace add "owo-x-project/owldex#${RELEASE_BRANCH}"
           claude plugin install owldex@owldex
           version=$(jq -r .version project/claude-code/.claude-plugin/plugin.json | tr -d '\r')
           root="$CLAUDE_CONFIG_DIR/plugins/cache/owldex/owldex/$version"

@@ -229,7 +229,10 @@ fn worktree_の追加と削除に追従し_それぞれの正本を受け持つ(
     // 残ることがある。git はその場合も管理情報を消す。登録解除は必ず確かめる。
     let sharing_conflict = cfg!(windows) && stderr.contains("Permission denied");
     assert!(removed.status.success() || sharing_conflict, "{stderr}");
-    assert!(!main.join(".git/worktrees").join(&name).exists(), "{stderr}");
+    assert!(
+        !main.join(".git/worktrees").join(&name).exists(),
+        "{stderr}"
+    );
     assert!(wait_until(10, || mcp.text("search", query.clone()) == "見つからない"));
     // 見張りが登録解除を反映してから、残った作業ディレクトリを片付ける。
     // 他の失敗や、最後まで残るディレクトリは見逃さない。

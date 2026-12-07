@@ -69,7 +69,7 @@ pub async fn handle(
     let deferred = !params.contains_key("eager")
         && (headers.get("x-owldex-deferred").is_some_and(|v| v == "1")
             || headers.get("sec-fetch-dest").is_some_and(|v| v == "document"));
-    let cacheable = !path.contains("/export/") && !params.contains_key("raw");
+    let cacheable = !path.contains("/export/");
     let tree = headers.get("x-owldex-tree").and_then(|v| v.to_str().ok()).map(str::to_owned);
     let response = tokio::task::spawn_blocking(move || {
         serve(&daemon, &path, &params, deferred, tree.as_deref())

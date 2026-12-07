@@ -71,10 +71,14 @@ impl Ui {
 
     /// GET して、状態の番号と、頭と、本文のバイト列を返す。
     fn get_raw(&self, path: &str) -> (u16, String, Vec<u8>) {
+        self.get_with(path, "")
+    }
+
+    fn get_with(&self, path: &str, headers: &str) -> (u16, String, Vec<u8>) {
         let mut s = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
         write!(
             s,
-            "GET {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
+            "GET {path} HTTP/1.1\r\nHost: x\r\n{headers}Connection: close\r\n\r\n"
         )
         .unwrap();
         let mut raw = vec![];
@@ -904,4 +908,52 @@ fn 複数のファイルになる書き出しは_1_つの_zip_にまとめてダ
         .read_to_string(&mut svg)
         .unwrap();
     assert!(svg.contains("開発者"), "{svg}");
+}
+
+// owldex-test: ui.partial-navigation
+#[test]
+fn 同じ目次と変更のない応答は再利用できる() {
+    let main = repo("ui-cache");
+    let ui = Ui::start(&main);
+    let path = "/specs/a/index.adoc";
+    let deferred = "X-Owldex-Deferred: 1\r\n";
+    let (status, head, body) = ui.get_with(path, deferred);
+    assert_eq!(status, 200, "{head}");
+    assert!(head.contains("private, no-cache"), "{head}");
+    let page = String::from_utf8(body).unwrap();
+    let key = between(&page, "data-tree-key=\"", "\"");
+    let etag = head.lines().find_map(|l| l.strip_prefix("etag: ")).unwrap();
+    let etag = etag.replacen("w/", "W/", 1);
+    let (status, head, body) =
+        ui.get_with(path, &format!("{deferred}If-None-Match: {etag}\r\n"));
+    assert_eq!(status, 304, "{head}");
+    assert!(body.is_empty());
+    let (status, head, body) = ui.get_with(
+        "/specs/a/design.adoc",
+        &format!("{deferred}X-Owldex-Tree: {key}\r\n"),
+    );
+    assert_eq!(status, 200, "{head}");
+    let page = String::from_utf8(body).unwrap();
+    assert!(page.contains("data-tree-partial"), "{page}");
+}
+
+// owldex-test: ui.live-update
+#[test]
+fn 図を個別に取得し参照先の変更を反映する() {
+    let main = diagram_repo("ui-deferred");
+    let mut ui = Ui::start(&main);
+    let (status, head, body) =
+        ui.get_with("/specs/architecture.adoc", "X-Owldex-Deferred: 1\r\n");
+    assert_eq!(status, 200, "{head}");
+    let page = String::from_utf8(body).unwrap();
+    let part = between(&page, "data-part-url=\"", "\"");
+    assert!(!page.contains("<div class=\"std-diagram\""), "{page}");
+    assert!(ui.page(part).contains("開発者"));
+    std::fs::write(
+        main.join("docs/shared/people.d2"),
+        "dev: 設計者 {shape: person}\n",
+    )
+    .unwrap();
+    ui.wait_event("changed", 10).expect("変更が知らされない");
+    assert!(ui.page(part).contains("設計者"));
 }

@@ -592,7 +592,7 @@
     let data = {};
     try { data = JSON.parse(e.data); } catch { return; }
     const b = document.body.dataset;
-    if (data.worktree === b.worktree || (b.diffWorktree !== undefined && data.worktree === b.diffWorktree)) refresh();
+    if (pendingNavigation || data.worktree === b.worktree || (b.diffWorktree !== undefined && data.worktree === b.diffWorktree)) refresh();
     else for (const [url, entry] of cache) dropPage(url, entry !== pendingNavigation?.entry);
   });
   events.addEventListener('worktrees', refresh);

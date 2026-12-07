@@ -1,6 +1,6 @@
 {
   "name": "owldex",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "正本を docs/ で管理し、検査、検索、UI を提供する",
   "author": {
     "name": "owoDra"

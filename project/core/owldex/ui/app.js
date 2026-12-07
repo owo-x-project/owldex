@@ -207,7 +207,48 @@
   const treeKey = () => document.getElementById('spec-tree')?.dataset.treeKey || '';
   const requestHeaders = () => ({ ...pageHeaders, 'X-Owldex-Tree': treeKey() });
   let pendingNavigation = null;
+  let displayedUrl = new URL(location.href);
+  let loadingTimer = 0;
+  let navigationAnimation;
   let navigationVersion = 0;
+
+  // code / side は横のパネルだけの指定。その他の変更は本文を取り直す。
+  function navigationRegion(from, to) {
+    const mainQuery = (u) => {
+      const q = new URLSearchParams(u.search);
+      q.delete('code');
+      q.delete('side');
+      q.sort();
+      return q.toString();
+    };
+    if (from.pathname !== to.pathname || mainQuery(from) !== mainQuery(to)) return 'main';
+    return from.search !== to.search ? 'panel' : 'main';
+  }
+
+  function stopLoading() {
+    clearTimeout(loadingTimer);
+    root.classList.remove('loading-main', 'loading-panel');
+    for (const id of ['main', 'panel']) document.getElementById(id)?.removeAttribute('aria-busy');
+  }
+
+  function startLoading(region, version) {
+    stopLoading();
+    navigationAnimation?.cancel();
+    document.getElementById(region)?.setAttribute('aria-busy', 'true');
+    loadingTimer = setTimeout(() => {
+      if (version === navigationVersion && pendingNavigation) root.classList.add('loading-' + region);
+    }, 120);
+  }
+
+  function revealRegion(region) {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const el = region === 'main' ? document.getElementById('main')
+      : document.querySelector('#panel.open .panel-body');
+    // 画面全体のスナップショットや待ち時間を増やすフェードアウトは行わない。
+    navigationAnimation = el?.animate?.([{ opacity: 0.35 }, { opacity: 1 }], {
+      duration: 180, easing: 'ease-out',
+    });
+  }
   let refreshController = null;
   let refreshTimer = 0;
   let refreshNeeded = false;
@@ -272,7 +313,7 @@
   }
 
   async function navigate(url, { push }) {
-    const before = new URL(location.href);
+    const before = displayedUrl;
     const target = new URL(url, location.href);
     const key = target.href.split('#')[0];
     const version = ++navigationVersion;
@@ -291,8 +332,7 @@
     // 先読み中の頼みも含め、今必要な URL の頼みをそのまま使う。
     const entry = previous?.key === key ? previous.entry : load(key);
     pendingNavigation = { key, entry, target, push };
-    document.getElementById('main')?.setAttribute('aria-busy', 'true');
-    root.classList.add('navigating');
+    startLoading(navigationRegion(before, target), version);
     try {
       const page = await entry.promise;
       if (version !== navigationVersion) return;
@@ -300,16 +340,19 @@
       const final = new URL(page.url);
       final.hash = target.hash;
       if (push && final.href !== location.href) history.pushState({}, '', final.href);
+      const region = navigationRegion(before, final);
       swap(page.html, { closeMenus: true, replaceMain: final.pathname !== before.pathname });
+      displayedUrl = final;
       hideResults();
       if (final.pathname !== before.pathname || final.hash) scrollToHash(final.hash);
+      stopLoading();
+      if (before.pathname !== final.pathname || before.search !== final.search) revealRegion(region);
     } catch (error) {
       if (version === navigationVersion && error.name !== 'AbortError') location.href = target.href;
     } finally {
       if (version === navigationVersion) {
         pendingNavigation = null;
-        root.classList.remove('navigating');
-        document.getElementById('main')?.removeAttribute('aria-busy');
+        stopLoading();
         if (refreshNeeded) { refreshNeeded = false; refresh(); }
       }
     }

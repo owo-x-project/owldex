@@ -12,7 +12,13 @@ const refreshCode = source.slice(source.indexOf('  function refresh() {'),
 function setup() {
   const location = new URL('http://localhost/specs/start');
   const requests = [], swaps = [], historyUrls = [];
-  const main = { setAttribute() {}, removeAttribute() {} };
+  const busy = new Set(), classes = new Set(), animations = [];
+  const region = id => ({
+    setAttribute(name) { if (name === 'aria-busy') busy.add(id); },
+    removeAttribute(name) { if (name === 'aria-busy') busy.delete(id); },
+    animate() { animations.push(id); return { cancel() {} }; },
+  });
+  const main = region('main'), panel = region('panel');
   const tree = { dataset: { treeKey: 'gen' } };
   const env = {
     fetch(url, options) {
@@ -20,12 +26,19 @@ function setup() {
     },
     location,
     history: { pushState(_, __, url) { location.href = url; historyUrls.push(url); } },
-    root: { classList: { add() {}, remove() {} } },
-    document: { getElementById(id) { return id === 'spec-tree' ? tree : main; } },
+    root: { classList: {
+      add(...names) { names.forEach(name => classes.add(name)); },
+      remove(...names) { names.forEach(name => classes.delete(name)); },
+    } },
+    document: {
+      getElementById(id) { return id === 'spec-tree' ? tree : id === 'panel' ? panel : main; },
+      querySelector() { return panel; },
+    },
+    window: { matchMedia: () => ({ matches: false }) },
     swap(html) { swaps.push(html); },
-    hideResults() {}, scrollToHash() {}, URL, AbortController, setTimeout, clearTimeout,
+    hideResults() {}, scrollToHash() {}, URL, URLSearchParams, AbortController, setTimeout, clearTimeout,
   };
-  const api = new Function('env', 'const { fetch, location, history, root, document, swap, hideResults, scrollToHash, URL, AbortController, setTimeout, clearTimeout } = env; let partController;\n'
+  const api = new Function('env', 'const { fetch, location, history, root, document, swap, hideResults, scrollToHash, URL, URLSearchParams, AbortController, setTimeout, clearTimeout, window } = env; let partController;\n'
     + nav + refreshCode + '\nreturn { load, navigate, refresh, cache };')(env);
   function reply(i, html) {
     requests[i].resolve({
@@ -34,7 +47,7 @@ function setup() {
       text: async () => html,
     });
   }
-  return { ...api, requests, swaps, historyUrls, reply, tree };
+  return { ...api, requests, swaps, historyUrls, reply, tree, busy, classes, animations, location };
 }
 const url = name => 'http://localhost/specs/' + name;
 
@@ -83,4 +96,42 @@ test('目次の世代が異なる応答は再利用しない', async () => {
   assert.equal(x.requests.length, 2);
   x.reply(1, 'new'); await current;
   assert.deepEqual(x.swaps, ['new']);
+});
+
+test('遅い本文の移動だけに読み込み表示を出す', async () => {
+  const x = setup();
+  const a = x.navigate(url('a'), { push: true });
+  assert.deepEqual([...x.busy], ['main']);
+  assert.equal(x.classes.size, 0);
+  await new Promise(resolve => setTimeout(resolve, 150));
+  assert.deepEqual([...x.classes], ['loading-main']);
+  x.reply(0, 'a'); await a;
+  assert.equal(x.classes.size, 0);
+  assert.equal(x.busy.size, 0);
+  assert.deepEqual(x.animations, ['main']);
+});
+
+test('右パネルだけの移動で本文を覆わず、古い応答でも解除しない', async () => {
+  const x = setup();
+  const a = x.navigate(url('start?code=test:a'), { push: true });
+  const b = x.navigate(url('start?code=test:b'), { push: true });
+  await new Promise(resolve => setTimeout(resolve, 150));
+  assert.deepEqual([...x.classes], ['loading-panel']);
+  assert.deepEqual([...x.busy], ['panel']);
+  x.reply(0, 'old'); await a;
+  assert.deepEqual([...x.classes], ['loading-panel']);
+  x.reply(1, 'new'); await b;
+  assert.equal(x.classes.size, 0);
+  assert.deepEqual(x.animations, ['panel']);
+});
+
+test('履歴を戻るときも実際に表示中のページを基準にする', async () => {
+  const x = setup();
+  const a = x.navigate(url('a'), { push: true });
+  x.reply(0, 'a'); await a;
+  x.location.href = url('start');
+  const back = x.navigate(x.location.href, { push: false });
+  x.reply(1, 'start'); await back;
+  assert.deepEqual(x.animations, ['main', 'main']);
+  assert.deepEqual(x.historyUrls, [url('a')]);
 });

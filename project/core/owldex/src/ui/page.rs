@@ -206,7 +206,10 @@ pub fn page(f: &Frame) -> Markup {
                     }
                 }
                 div #body {
-                    main #main { (f.main) }
+                    div #main-region {
+                        main #main { (f.main) }
+                        (navigation_loading("main-loading"))
+                    }
                     div #sep role="separator" aria-orientation="vertical" title="幅を変える" {}
                     (panel(f.panel.as_ref()))
                 }
@@ -321,6 +324,15 @@ fn export_menu(m: &ExportMenu) -> Markup {
     }
 }
 
+fn navigation_loading(id: &str) -> Markup {
+    html! {
+        div id=(id) .navigation-loading role="status" {
+            span .navigation-spinner aria-hidden="true" {}
+            "読み込み中…"
+        }
+    }
+}
+
 fn panel(p: Option<&Panel>) -> Markup {
     html! {
         aside #panel .open[p.is_some()] aria-label="横のパネル" {
@@ -337,6 +349,7 @@ fn panel(p: Option<&Panel>) -> Markup {
                     div .panel-body { (p.body) }
                 }
             }
+            (navigation_loading("panel-loading"))
         }
     }
 }

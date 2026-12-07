@@ -5,6 +5,7 @@ rem cmd reads batch files in the console code page.
 rem The version and the checksum are written at release time.
 setlocal
 set "OWLDEX_VERSION=0.1.0"
+set "OWLDEX_RELEASE_VERSION=%OWLDEX_VERSION%"
 set "OWLDEX_BASE_URL=https://github.com/owo-x-project/owldex/releases/download"
 set "OWLDEX_SHA256=b8a3a9319809a85d534faf06f2e16711db87346e356518c11d9bb282e30b2971"
 

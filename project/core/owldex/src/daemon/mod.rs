@@ -246,7 +246,7 @@ pub fn run(root: &Path) -> Result<()> {
         &instance::DaemonInfo {
             port,
             pid,
-            version: instance::VERSION.to_string(),
+            version: instance::version().to_string(),
         },
     )?;
 

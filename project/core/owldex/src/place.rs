@@ -16,7 +16,7 @@ const KEEP: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
 /// `data` の下の自分の版のディレクトリに実行ファイルを置く。新しく置いたら `true`。
 pub fn for_mcp(data: &Path) -> Result<bool> {
-    let version = env!("CARGO_PKG_VERSION");
+    let version = owldex_plugin_host::release_version();
     let dir = data.join(version);
     let name = format!("owldex{}", std::env::consts::EXE_SUFFIX);
     let target = dir.join(&name);

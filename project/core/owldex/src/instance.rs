@@ -26,8 +26,10 @@ pub struct DaemonInfo {
     pub version: String,
 }
 
-/// この owldex の版。
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// この owldex が属する配布の版。
+pub fn version() -> &'static str {
+    owldex_plugin_host::release_version()
+}
 
 /// 版 `a` が `b` より古いか。番号の大小だけで比べる。
 pub fn older(a: &str, b: &str) -> bool {
@@ -113,7 +115,7 @@ pub fn write_next_version(dir: &Path, version: &str) -> Result<()> {
 pub fn may_start(dir: &Path) -> bool {
     let path = next_version_path(dir);
     if let Ok(next) = std::fs::read_to_string(&path)
-        && older(VERSION, next.trim())
+        && older(version(), next.trim())
     {
         return false;
     }
@@ -152,7 +154,7 @@ pub fn ensure_running(root: &Path, common: &Path) -> Result<DaemonInfo> {
                 )
                 .is_ok()
             {
-                if !older(&info.version, VERSION) {
+                if !older(&info.version, version()) {
                     return Ok(info);
                 }
                 // 頼まれた常駐プロセスは `daemon.json` を消してから止まるので、頼むのは一度で済む。
@@ -160,7 +162,7 @@ pub fn ensure_running(root: &Path, common: &Path) -> Result<DaemonInfo> {
                 let _ = crate::http::post_json(
                     info.port,
                     "/api/shutdown",
-                    &serde_json::json!({ "version": VERSION }),
+                    &serde_json::json!({ "version": version() }),
                     Some(Duration::from_secs(5)),
                 );
             }

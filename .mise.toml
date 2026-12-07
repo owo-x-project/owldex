@@ -80,9 +80,8 @@ run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 v="${usage_version}"
-workspace=$(sed -n 's/^version = "\(.*\)"$/\1/p' ../core/Cargo.toml | head -n 1)
-if [ "$v" != "$workspace" ]; then
-  echo "本体の版は $workspace で、$v ではない" >&2
+if ! [[ "$v" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+  echo "配布の版が正しくない: $v" >&2
   exit 1
 fi
 tmp=$(mktemp -d)
@@ -104,6 +103,7 @@ sed -i "s/^version=\".*\"$/version=\"$v\"/" bin/owldex
 sed -i "s/^set \"OWLDEX_VERSION=[^\"]*\"/set \"OWLDEX_VERSION=$v\"/" bin/owldex.cmd
 sed -i "s/^  \"version\": \".*\",$/  \"version\": \"$v\",/" .claude-plugin/plugin.json
 sed -i "s|\${CLAUDE_PLUGIN_DATA}/[^/]*/owldex|\${CLAUDE_PLUGIN_DATA}/$v/owldex|" .mcp.json
+sed -i "s/\(\"OWLDEX_RELEASE_VERSION\": \"\)[^\"]*\(\"\)/\1$v\2/" .mcp.json
 git diff --stat -- .
 '''
 

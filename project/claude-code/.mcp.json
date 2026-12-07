@@ -2,7 +2,8 @@
   "mcpServers": {
     "owldex": {
       "command": "${CLAUDE_PLUGIN_DATA}/0.1.0/owldex",
-      "args": ["mcp"]
+      "args": ["mcp"],
+      "env": { "OWLDEX_RELEASE_VERSION": "0.1.0" }
     }
   }
 }

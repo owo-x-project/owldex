@@ -36,11 +36,25 @@ func repo() dirFiles { return dirFiles{root: "testdata/repo"} }
 // owldex-test: plugins.diagram.look
 //
 // testdata/want は、本家の D2 v0.10.1 の CLI で、layout-engine を書いていない図には --layout tala を付けて描いたもの。
-// テーマを書いていない図は、頭に look.d2 と、look.go の色を書いた次の vars を足して描いた。
+// テーマを書いていない図は、頭に look.d2 と、当時の無彩色の色を書いた次の vars を足して描いた。
 //
 //	vars: {d2-config: {theme-overrides: {<lookLight>}; dark-theme-id: 200; dark-theme-overrides: {<lookDark>}}}
 //
 // テーマを書き、dark-theme を書いていない図には --dark-theme 200 を付ける。
+var (
+	legacyLight = palette(map[string]string{
+		"N1": "#0a0a0a", "N2": "#525252", "N3": "#a3a3a3", "N4": "#e5e5e5", "N5": "#e5e5e5", "N6": "#ededed", "N7": "#f5f5f5",
+		"B1": "#1f1f1f", "B2": "#737373", "B3": "#ffffff", "B4": "#e8e8e8", "B5": "#ffffff", "B6": "#ffffff",
+		"AA2": "#525252", "AA4": "#ffffff", "AA5": "#ffffff", "AB4": "#ffffff", "AB5": "#ffffff",
+	})
+	legacyDark = palette(map[string]string{
+		"N1": "#ededed", "N2": "#b0b0b0", "N3": "#6b6b6b", "N4": "#333333", "N5": "#2a2a2a", "N6": "#222222", "N7": "#181818",
+		"B1": "#d4d4d4", "B2": "#8f8f8f", "B3": "#2b2b2b", "B4": "#212121", "B5": "#2b2b2b", "B6": "#2b2b2b",
+		"AA2": "#b0b0b0", "AA4": "#2b2b2b", "AA5": "#2b2b2b", "AB4": "#2b2b2b", "AB5": "#2b2b2b",
+	})
+)
+
+// 既存の CLI との完全一致の基準は色の変更で失わない。
 func Test本家の_CLI_と同じ図を描く(t *testing.T) {
 	names := []string{
 		"order.flow",       // dagre を書いた図、日本語
@@ -52,7 +66,7 @@ func Test本家の_CLI_と同じ図を描く(t *testing.T) {
 	}
 	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
-			got, err := Render(context.Background(), repo(), "docs/specs/a/"+name+".d2")
+			got, _, err := compileWithPalette(context.Background(), repo(), "docs/specs/a/"+name+".d2", legacyLight, legacyDark)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -72,14 +86,72 @@ func Test本家の_CLI_と同じ図を描く(t *testing.T) {
 }
 
 // owldex-test: plugins.diagram.look
+// owldex-test: plugins.diagram.dark
+func Test既定の配色で六種類の図を描く(t *testing.T) {
+	for _, name := range []string{"order.flow", "layers.component", "net.deployment", "call.sequence", "door.state", "system.context"} {
+		t.Run(name, func(t *testing.T) {
+			got, err := Render(context.Background(), repo(), "docs/specs/a/"+name+".d2")
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := string(got)
+			if name == "door.state" {
+				// 明示したテーマは従来の出力と完全一致する。
+				want, err := os.ReadFile("testdata/want/" + name + ".svg")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if s != strings.TrimSuffix(string(want), "\n") {
+					t.Fatal("明示したテーマの出力が変わった")
+				}
+			} else {
+				for _, color := range []string{"#172033", "#f8fafc", "#f1f5f9", "#181c25"} {
+					if !strings.Contains(s, color) {
+						t.Fatalf("既定の色 %s がない", color)
+					}
+				}
+			}
+			if dir := os.Getenv("OWLDEX_DIAGRAM_PREVIEW_DIR"); dir != "" {
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, name+".svg"), got, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+func Test図形の役割に応じて色を使い分ける(t *testing.T) {
+	files := memFiles{"docs/specs/a/colors.flow.d2": "api: API\ndb: Database {shape: cylinder}\ncheck: Check {shape: diamond}\nstep: Step {shape: step}\napi -> db -> check -> step\n"}
+	got, err := Render(context.Background(), files, "docs/specs/a/colors.flow.d2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(got)
+	for _, css := range []string{
+		"fill-B6{fill:#dbeafe}", "fill-AA4{fill:#ccece3}", "fill-N4{fill:#e9d8fd}", "fill-AB4{fill:#f9e4b7}",
+		"fill-B6{fill:#25476a}", "fill-AA4{fill:#214c45}", "fill-N4{fill:#49365e}", "fill-AB4{fill:#59432a}",
+	} {
+		if !strings.Contains(s, css) {
+			t.Fatalf("色の指定がない: %s", css)
+		}
+	}
+}
+
+// owldex-test: plugins.diagram.look
 func TestD2_のファイルに書いた指定は既定の見た目に勝つ(t *testing.T) {
-	files := memFiles{"docs/specs/a/x.flow.d2": "a: {icon: ../../shared/owl.svg; shape: person}\nb: {style.stroke-width: 3}\na -> b\n"}
+	files := memFiles{"docs/specs/a/x.flow.d2": "a: {icon: ../../shared/owl.svg; shape: person}\nb: {style.stroke-width: 3; style.fill: \"#123456\"}\na -> b\n"}
 	files["docs/shared/owl.svg"] = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>`
 	got, err := Render(context.Background(), files, "docs/specs/a/x.flow.d2")
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := string(got)
+	if !strings.Contains(s, "#123456") {
+		t.Fatal("書いた色が残っていない")
+	}
 	if !strings.Contains(s, "stroke-width:3;") {
 		t.Fatal("書いた線の太さが残っていない")
 	}

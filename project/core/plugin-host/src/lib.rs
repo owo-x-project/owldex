@@ -23,6 +23,39 @@ use wasmtime::{
 };
 
 pub use declaration::{Declaration, OFFICIAL_PLUGINS, PLUGIN_LIMIT, Source, read_declarations};
+
+/// 配布の版。実行ファイルの版とは独立し、起動スクリプトと MCP の宣言が渡す。
+pub fn release_version() -> &'static str {
+    static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    VERSION.get_or_init(|| {
+        let value = std::env::var("OWLDEX_RELEASE_VERSION").unwrap_or_default();
+        if valid_release_version(&value) {
+            value
+        } else {
+            env!("CARGO_PKG_VERSION").to_string()
+        }
+    })
+}
+
+fn valid_release_version(value: &str) -> bool {
+    let parts: Vec<_> = value.split('.').collect();
+    parts.len() == 3
+        && parts.iter().all(|p| {
+            !p.is_empty()
+                && p.bytes().all(|b| b.is_ascii_digit())
+                && (p.len() == 1 || !p.starts_with('0'))
+                && p.parse::<u64>().is_ok()
+        })
+}
+
+#[cfg(test)]
+#[test]
+fn 配布の版は三つの数からなる() {
+    assert!(valid_release_version("0.2.1"));
+    for bad in ["", "../0.2.1", "v0.2.1", "0.2", "0.02.1", "0.2.1/"] {
+        assert!(!valid_release_version(bad));
+    }
+}
 pub use host::{Opened, Others};
 pub use manifest::{
     AttachedForm, CheckScope, Command, ExportFormat, Guide, INSTRUCTIONS_LIMIT, Instructions,

@@ -5,6 +5,7 @@
 set -u
 
 version="0.1.0"
+export OWLDEX_RELEASE_VERSION="$version"
 base_url="https://github.com/owo-x-project/owldex/releases/download"
 sha256_x86_64_unknown_linux_musl="46949c4d65355972ddf4954d72e6d36ba94350401662db4ae5932890187f7b92"
 sha256_aarch64_unknown_linux_musl="987ecc586d345b22b3b584cec3545a1ab62305779e3979155676d46ccaf82161"

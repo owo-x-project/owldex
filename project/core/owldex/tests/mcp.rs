@@ -138,10 +138,12 @@ fn 指示文に本体の要約とインデクスを載せ_正本の規約をリ�
     );
 
     assert_eq!(resource_uris(&mut mcp), CORE_RESOURCES);
-    assert!(
-        read_resource(&mut mcp, "owldex://guide/conventions")
-            .starts_with("正本は `docs/specs/` に AsciiDoc で書く。")
-    );
+    let conventions = read_resource(&mut mcp, "owldex://guide/conventions");
+    assert!(conventions.starts_with("正本は `docs/specs/` に AsciiDoc で書く。"));
+    assert!(conventions.contains("現在の確定した事実と仕様だけ"));
+    assert!(conventions.contains("開発・保守のためだけに必要な仕様"));
+    assert!(conventions.contains("必ず別のノードに分ける"));
+    assert!(conventions.contains("検証可能な単位"));
     assert!(
         read_resource(&mut mcp, "owldex://guide/conversation")
             .starts_with("ユーザーに伝えるときは、人が読んでも中身の分からない識別子を使わない")

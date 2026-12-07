@@ -3,42 +3,106 @@ name: CI
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
-  linux:
+  plan:
     runs-on: ubuntu-24.04
+    outputs:
+      core: ${{ steps.plan.outputs.core }}
+      launcher: ${{ steps.plan.outputs.launcher }}
+      integration: ${{ steps.plan.outputs.integration }}
+      matrix: ${{ steps.plan.outputs.matrix }}
     steps:
       - uses: actions/checkout@v7
-      - uses: jdx/mise-action@v5
-      - run: mise run lint
-      - run: mise run test
+        with:
+          fetch-depth: 0
+      - run: python3 -m unittest discover -s .github/scripts
+      - name: 最後に成功した main の CI と比較する
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/ci.py
 
-  diagram:
+  plugins:
+    needs: plan
+    if: needs.plan.outputs.integration == 'true'
     runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-      - uses: jdx/mise-action@v5
-        with:
-          install_args: go
-      - name: 図のプラグインをビルドする
-        working-directory: project/plugins/diagram
-        run: |
-          go tool componentize-go -d wit -w diagram bindings
-          go tool componentize-go -d wit -w diagram build -o target/diagram.wasm
-      - uses: actions/upload-artifact@v7
-        with:
-          name: diagram-wasm
-          path: project/plugins/diagram/target/diagram.wasm
-
-  core:
-    needs: diagram
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-2025]
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v4
+        id: wasm
+        with:
+          path: ci-wasm/${{ matrix.part }}.wasm
+          key: ci-wasm-v1-${{ runner.os }}-${{ runner.arch }}-${{ matrix.part }}-${{ matrix.key }}
+      - uses: jdx/mise-action@v5
+        if: matrix.test || steps.wasm.outputs.cache-hit != 'true'
+        with:
+          install_args: ${{ matrix.part == 'diagram' && 'go' || 'rust' }}
+      - name: 変更した Rust プラグインを検査・テストする
+        if: matrix.test && matrix.part != 'diagram'
+        working-directory: project/plugins/${{ matrix.part }}
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          flags=()
+          if [ "$PART" = pdf ]; then flags=(--release); fi
+          cargo fmt --check
+          cargo clippy --locked "${flags[@]}" --all-targets -- -D warnings
+          cargo clippy --locked "${flags[@]}" --target wasm32-wasip2 -- -D warnings
+          cargo test --locked "${flags[@]}"
+      - name: 変更した図のプラグインを検査・テストする
+        if: matrix.test && matrix.part == 'diagram'
+        working-directory: project/plugins/diagram
+        env:
+          OWLDEX_DIAGRAM_PREVIEW_DIR: ${{ runner.temp }}/diagram-preview
+        run: |
+          test -z "$(gofmt -l d2doc worktree export_owldex_plugin_*)"
+          go tool componentize-go -d wit -w diagram bindings
+          GOOS=wasip1 GOARCH=wasm go vet ./d2doc ./worktree ./export_owldex_plugin_*
+          go test ./d2doc -count=1
+      - uses: actions/upload-artifact@v7
+        if: matrix.test && matrix.part == 'diagram'
+        with:
+          name: diagram-preview
+          path: ${{ runner.temp }}/diagram-preview
+          if-no-files-found: error
+      - name: 結合テスト用の wasm を用意する
+        if: steps.wasm.outputs.cache-hit != 'true'
+        working-directory: project/plugins/${{ matrix.part }}
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/ci-wasm"
+          if [ "$PART" = diagram ]; then
+            go tool componentize-go -d wit -w diagram bindings
+            go tool componentize-go -d wit -w diagram build -o "$GITHUB_WORKSPACE/ci-wasm/diagram.wasm"
+          else
+            cargo build --release --locked --target wasm32-wasip2
+            cp "target/wasm32-wasip2/release/owldex_plugin_$PART.wasm" "$GITHUB_WORKSPACE/ci-wasm/$PART.wasm"
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ci-wasm-${{ matrix.part }}
+          path: ci-wasm/${{ matrix.part }}.wasm
+          if-no-files-found: error
+
+  core:
+    needs: [plan, plugins]
+    if: needs.plan.outputs.integration == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -47,12 +111,77 @@ jobs:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
         with:
-          # 本体のテストが Rust で作る公式プラグインをビルドするので、Rust を入れる。
           install_args: rust
-      # componentize-go は Windows で自分の実行ファイルを取得できないので、Linux でビルドした図の wasm を使う。
       - uses: actions/download-artifact@v8
         with:
-          name: diagram-wasm
-          path: ${{ runner.temp }}/diagram
+          pattern: ci-wasm-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/plugins
+      - name: 同じビルド入力の公式プラグインをテストに使う
+        run: |
+          for part in plan decisions estimate diagram pdf; do
+            file="$RUNNER_TEMP/plugins/$part.wasm"
+            test -s "$file"
+            key=$(printf '%s' "$part" | tr '[:lower:]' '[:upper:]')
+            if [ "$RUNNER_OS" = Windows ]; then file=$(cygpath -w "$file"); fi
+            echo "OWLDEX_TEST_${key}_WASM=$file" >> "$GITHUB_ENV"
+          done
+      - name: 変更した本体の書式・リントを確かめる
+        if: needs.plan.outputs.core == 'true' && runner.os == 'Linux'
+        working-directory: project/core
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          (cd plugin-host/tests/probe && cargo fmt --check)
+      - name: 変更した本体の全テストを動かす
+        if: needs.plan.outputs.core == 'true'
+        working-directory: project/core
+        run: cargo test --locked --no-fail-fast
+      - name: プラグイン変更時は本体との結合テストを動かす
+        if: needs.plan.outputs.core != 'true'
+        working-directory: project/core
+        run: cargo test --locked --no-fail-fast --workspace --test '*'
+      - name: 本体のリリースビルドの出力を確かめる
+        if: needs.plan.outputs.core == 'true' && runner.os == 'Linux'
+        working-directory: project/core
+        run: cargo test --locked --release -p owldex --test output
+
+  launcher:
+    needs: plan
+    if: needs.plan.outputs.launcher == 'true' && needs.plan.outputs.integration != 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: rust
       - working-directory: project/core
-        run: OWLDEX_TEST_DIAGRAM_WASM="$RUNNER_TEMP/diagram/diagram.wasm" cargo test --no-fail-fast
+        run: cargo test --locked -p owldex --test launcher
+
+  result:
+    needs: [plan, plugins, core, launcher]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: 必要な検証がすべて成功したことを確かめる
+        env:
+          PLAN: ${{ needs.plan.result }}
+          PLUGINS: ${{ needs.plugins.result }}
+          CORE: ${{ needs.core.result }}
+          LAUNCHER: ${{ needs.launcher.result }}
+          INTEGRATION: ${{ needs.plan.outputs.integration }}
+          LAUNCHER_NEEDED: ${{ needs.plan.outputs.launcher }}
+        run: |
+          test "$PLAN" = success
+          if [ "$INTEGRATION" = true ]; then
+            test "$PLUGINS" = success
+            test "$CORE" = success
+          else
+            test "$PLUGINS" = skipped
+            test "$CORE" = skipped
+          fi
+          if [ "$LAUNCHER_NEEDED" = true ] && [ "$INTEGRATION" != true ]; then
+            test "$LAUNCHER" = success
+          else
+            test "$LAUNCHER" = skipped
+          fi

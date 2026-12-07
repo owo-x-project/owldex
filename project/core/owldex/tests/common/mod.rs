@@ -82,24 +82,36 @@ fn build_plugin(manifest_dir: &Path, target_dir: &Path, file: &str) -> PathBuf {
 
 /// 公式プラグイン `plan` の wasm。
 pub fn plan_wasm() -> PathBuf {
+    if let Some(path) = std::env::var_os("OWLDEX_TEST_PLAN_WASM") {
+        return PathBuf::from(path);
+    }
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/plan");
     build_plugin(&dir, &dir.join("target"), "owldex_plugin_plan.wasm")
 }
 
 /// 公式プラグイン `decisions` の wasm。
 pub fn decisions_wasm() -> PathBuf {
+    if let Some(path) = std::env::var_os("OWLDEX_TEST_DECISIONS_WASM") {
+        return PathBuf::from(path);
+    }
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/decisions");
     build_plugin(&dir, &dir.join("target"), "owldex_plugin_decisions.wasm")
 }
 
 /// 公式プラグイン `estimate` の wasm。
 pub fn estimate_wasm() -> PathBuf {
+    if let Some(path) = std::env::var_os("OWLDEX_TEST_ESTIMATE_WASM") {
+        return PathBuf::from(path);
+    }
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/estimate");
     build_plugin(&dir, &dir.join("target"), "owldex_plugin_estimate.wasm")
 }
 
 /// 公式プラグイン `pdf` の wasm。
 pub fn pdf_wasm() -> PathBuf {
+    if let Some(path) = std::env::var_os("OWLDEX_TEST_PDF_WASM") {
+        return PathBuf::from(path);
+    }
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/pdf");
     build_plugin(&dir, &dir.join("target"), "owldex_plugin_pdf.wasm")
 }
@@ -347,9 +359,14 @@ pub struct Mcp {
 impl Mcp {
     /// `project` を `CLAUDE_PROJECT_DIR` として起動し、`initialize` を済ませる。その応答も返す。
     pub fn start(project: &Path) -> (Self, serde_json::Value) {
+        Self::start_with_release(project, env!("CARGO_PKG_VERSION"))
+    }
+
+    pub fn start_with_release(project: &Path, release: &str) -> (Self, serde_json::Value) {
         use std::io::BufRead;
         let mut child = Command::new(env!("CARGO_BIN_EXE_owldex"))
             .arg("mcp")
+            .env("OWLDEX_RELEASE_VERSION", release)
             .env("CLAUDE_PROJECT_DIR", project)
             .current_dir(project)
             .stdin(std::process::Stdio::piped())

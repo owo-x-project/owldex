@@ -208,10 +208,10 @@ fn search(state: &State, worktree: &str, args: Value) -> Result<String, String> 
         .worktrees
         .values()
         .filter(|w| !w.name.is_empty())
-        .map(|w| (w.name.clone(), &w.index))
+        .map(|w| (w.name.clone(), w.index.as_ref()))
         .collect();
     if let Some(main) = state.worktrees.get("") {
-        indexes.insert(MAIN_NAME.to_string(), &main.index);
+        indexes.insert(MAIN_NAME.to_string(), main.index.as_ref());
     }
     let current = search_name(worktree);
     let hits = search_worktrees(&indexes, current, &query);
@@ -296,7 +296,7 @@ fn export(state: &State, worktree: &str, args: &Value) -> Result<String, String>
     let files = host
         .export(
             &wt.root,
-            wt.files.clone(),
+            wt.files.as_ref().clone(),
             wt.ws.clone(),
             wt.code.clone(),
             state.others(),
@@ -370,7 +370,7 @@ fn command(state: &State, worktree: &str, name: &str, args: &Value) -> Result<St
     let wt = &state.worktrees[worktree];
     match host.run_command(
         &wt.root,
-        wt.files.clone(),
+        wt.files.as_ref().clone(),
         wt.ws.clone(),
         wt.code.clone(),
         state.others(),

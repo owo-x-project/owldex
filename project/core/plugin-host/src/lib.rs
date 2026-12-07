@@ -376,7 +376,7 @@ impl PluginHost {
         let ws = Arc::new(Workspace::default());
         let ctx = host::Context::new(
             PathBuf::new(),
-            BTreeSet::new(),
+            Arc::new(BTreeSet::new()),
             ws,
             Arc::new(CodeRefs::default()),
             vec![],
@@ -607,6 +607,21 @@ impl PluginHost {
         plugin: &str,
         target: &RenderTarget,
     ) -> Result<Option<Fragment>, Error> {
+        self.render_shared(root, Arc::new(files), ws, code, others, plugin, target)
+    }
+
+    /// UI のスナップショットとファイル集合を共有し、図表ごとの複製を避ける。
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_shared(
+        &self,
+        root: &Path,
+        files: Arc<BTreeSet<String>>,
+        ws: Arc<Workspace>,
+        code: Arc<CodeRefs>,
+        others: Others,
+        plugin: &str,
+        target: &RenderTarget,
+    ) -> Result<Option<Fragment>, Error> {
         let p = self.plugin(plugin)?;
         if !p.manifest.implements("render") {
             return Err(Error::plugin(plugin, "表示を持たない"));
@@ -621,7 +636,7 @@ impl PluginHost {
         let p = self.plugin(plugin)?;
         let ctx = self.context(
             Path::new(""),
-            BTreeSet::new(),
+            BTreeSet::<String>::new(),
             Arc::new(Workspace::default()),
             Arc::new(CodeRefs::default()),
             Others::none(),
@@ -651,7 +666,7 @@ impl PluginHost {
     fn context(
         &self,
         root: &Path,
-        files: BTreeSet<String>,
+        files: impl Into<Arc<BTreeSet<String>>>,
         ws: Arc<Workspace>,
         code: Arc<CodeRefs>,
         others: Others,
@@ -667,7 +682,7 @@ impl PluginHost {
         };
         host::Context::new(
             root.to_path_buf(),
-            files,
+            files.into(),
             ws,
             code,
             macros,

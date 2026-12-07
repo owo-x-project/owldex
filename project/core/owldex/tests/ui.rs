@@ -71,10 +71,14 @@ impl Ui {
 
     /// GET して、状態の番号と、頭と、本文のバイト列を返す。
     fn get_raw(&self, path: &str) -> (u16, String, Vec<u8>) {
+        self.get_with(path, "")
+    }
+
+    fn get_with(&self, path: &str, headers: &str) -> (u16, String, Vec<u8>) {
         let mut s = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
         write!(
             s,
-            "GET {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
+            "GET {path} HTTP/1.1\r\nHost: x\r\n{headers}Connection: close\r\n\r\n"
         )
         .unwrap();
         let mut raw = vec![];
@@ -529,6 +533,14 @@ fn between<'a>(text: &'a str, start: &str, end: &str) -> &'a str {
     &rest[..rest.find(end).map_or(rest.len(), |i| i + end.len())]
 }
 
+/// HTML 属性の値だけを返す（between は区切りも含む）。
+fn attribute<'a>(html: &'a str, name: &str) -> &'a str {
+    html.split_once(&format!("{name}=\""))
+        .and_then(|(_, rest)| rest.split_once('"'))
+        .map(|(value, _)| value)
+        .unwrap_or_else(|| panic!("{name} がない: {html}"))
+}
+
 // owldex-test: ui.standard-table
 // owldex-test: ui.live-update
 #[test]
@@ -607,7 +619,13 @@ fn 標準の部品の表を_前の文とまとまりと小計と合計と閉じ�
     // 動きは JS が足し、morph で差し替えた後に覚えた状態を当て直す。
     let js = ui.page("/assets/app.js");
     assert!(
-        js.contains("window.Idiomorph.morph(document.body, next.body, { ...morphOptions, ignoreActiveValue: typing });\n    applyParts();"),
+        js.split_once("function swap(").is_some_and(|(_, rest)| {
+            rest.split_once("function afterSwap()")
+                .is_some_and(|(swap, _)| {
+                    swap.contains("window.Idiomorph.morph(main, incoming, options)")
+                        && swap.contains("applyParts();")
+                })
+        }),
         "差し替えの後に部品の状態を当て直す"
     );
 }
@@ -771,6 +789,7 @@ fn 見積もりのページに見積もり表を出し_差分の設定で選ん�
 // owldex-test: plugins.diagram.embed
 // owldex-test: plugins.diagram.errors
 // owldex-test: plugins.diagram.imports
+// owldex-test: ui.live-update
 #[test]
 fn 図のプラグインは_image_の位置に図を描き_描けない図には説明を出し_取り込んだファイルを書き換えると描き直す()
  {
@@ -782,6 +801,17 @@ fn 図のプラグインは_image_の位置に図を描き_描けない図には
         "{page}"
     );
     assert!(page.contains("開発者"), "{page}");
+
+    // 同じ常駐プロセスで遅延取得も確かめる。
+    let (status, head, body) = ui.get_with("/specs/architecture.adoc", "X-Owldex-Deferred: 1\r\n");
+    assert_eq!(status, 200, "{head}");
+    let deferred = String::from_utf8(body).unwrap();
+    let part = attribute(&deferred, "data-part-url");
+    assert!(
+        !deferred.contains("<div class=\"std-diagram\""),
+        "{deferred}"
+    );
+    assert!(ui.page(part).contains("開発者"));
 
     // 検査と同じ説明を、図の位置に出す。
     let page = ui.page("/specs/a/index.adoc");
@@ -801,6 +831,7 @@ fn 図のプラグインは_image_の位置に図を描き_描けない図には
     let page = ui.page("/specs/architecture.adoc");
     assert!(page.contains("設計者"), "{page}");
     assert!(!page.contains("開発者"), "{page}");
+    assert!(ui.page(part).contains("設計者"));
 }
 
 // owldex-test: ui.export
@@ -904,4 +935,30 @@ fn 複数のファイルになる書き出しは_1_つの_zip_にまとめてダ
         .read_to_string(&mut svg)
         .unwrap();
     assert!(svg.contains("開発者"), "{svg}");
+}
+
+// owldex-test: ui.partial-navigation
+#[test]
+fn 同じ目次と変更のない応答は再利用できる() {
+    let main = repo("ui-cache");
+    let ui = Ui::start(&main);
+    let path = "/specs/a/index.adoc";
+    let deferred = "X-Owldex-Deferred: 1\r\n";
+    let (status, head, body) = ui.get_with(path, deferred);
+    assert_eq!(status, 200, "{head}");
+    assert!(head.contains("private, no-cache"), "{head}");
+    let page = String::from_utf8(body).unwrap();
+    let key = attribute(&page, "data-tree-key");
+    let etag = head.lines().find_map(|l| l.strip_prefix("etag: ")).unwrap();
+    let etag = etag.replacen("w/", "W/", 1);
+    let (status, head, body) = ui.get_with(path, &format!("{deferred}If-None-Match: {etag}\r\n"));
+    assert_eq!(status, 304, "{head}");
+    assert!(body.is_empty());
+    let (status, head, body) = ui.get_with(
+        "/specs/a/design.adoc",
+        &format!("{deferred}X-Owldex-Tree: {key}\r\n"),
+    );
+    assert_eq!(status, 200, "{head}");
+    let page = String::from_utf8(body).unwrap();
+    assert!(page.contains("data-tree-partial"), "{page}");
 }

@@ -78,7 +78,7 @@ impl Others {
 pub(crate) struct Source {
     root: PathBuf,
     /// git が無視していないファイル。worktree の直下からのパス
-    files: BTreeSet<String>,
+    files: Arc<BTreeSet<String>>,
     ws: Arc<Workspace>,
     macros: Vec<String>,
     trees: Mutex<HashMap<usize, Arc<tree::Tree>>>,
@@ -87,7 +87,7 @@ pub(crate) struct Source {
 impl Source {
     fn new(
         root: PathBuf,
-        files: BTreeSet<String>,
+        files: Arc<BTreeSet<String>>,
         ws: Arc<Workspace>,
         macros: Vec<String>,
     ) -> Self {
@@ -220,7 +220,7 @@ pub(crate) struct Context {
 impl Context {
     pub fn new(
         root: PathBuf,
-        files: BTreeSet<String>,
+        files: Arc<BTreeSet<String>>,
         ws: Arc<Workspace>,
         code: Arc<CodeRefs>,
         macros: Vec<String>,
@@ -504,7 +504,7 @@ impl host::Host for State {
         let files = code_refs::tracked_files(&opened.root).ok()?;
         let source = Source::new(
             opened.root,
-            files,
+            Arc::new(files),
             opened.ws,
             self.ctx.current.macros.clone(),
         );

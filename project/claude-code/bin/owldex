@@ -50,6 +50,11 @@ MINGW* | MSYS* | CYGWIN*)
 *) die "この OS と CPU（$os $arch）には対応していない" ;;
 esac
 
+cache="${CLAUDE_PLUGIN_DATA:-$cache}"
+# Git Bash also accepts Windows paths in CLAUDE_PLUGIN_DATA.
+case "$os" in
+MINGW* | MSYS* | CYGWIN*) cache="$(cygpath -u "$cache")" ;;
+esac
 dir="$cache/$version"
 exe="$dir/$name$suffix"
 

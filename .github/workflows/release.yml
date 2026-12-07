@@ -1,4 +1,4 @@
-name: 本体のリリース
+name: 本体と公式プラグインのリリース
 
 on:
   push:
@@ -7,35 +7,48 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   create:
     runs-on: ubuntu-24.04
+    outputs:
+      core: ${{ steps.plan.outputs.core }}
+      plugins: ${{ steps.plan.outputs.plugins }}
+      has_plugins: ${{ steps.plan.outputs.has_plugins }}
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
-      - uses: jdx/mise-action@v5
-      - name: タグの版を本体と公式のプラグインの版と比べる
+        with:
+          fetch-depth: 0
+      - name: 再利用する成果物を決める
+        id: plan
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          check() {
-            if [ "$version" != "$2" ]; then
-              echo "タグ $GITHUB_REF_NAME が、$1 の版 $2 と違う" >&2
-              exit 1
-            fi
-          }
-          check 本体 "$(sed -n 's/^version = "\(.*\)"$/\1/p' project/core/Cargo.toml | head -n 1)"
-          for name in plan decisions estimate pdf; do
-            check "$name" "$(sed -n 's/^version = "\(.*\)"$/\1/p' "project/plugins/$name/Cargo.toml" | head -n 1)"
-          done
-          check diagram "$(sed -n 's/^const Version = "\(.*\)"$/\1/p' project/plugins/diagram/export_owldex_plugin_manifest/manifest.go)"
-      - name: 依存のライセンスの一覧を作る
-        run: mise run licenses core owldex-licenses.txt
-      - name: リリースを作る
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" owldex-licenses.txt --title "$GITHUB_REF_NAME" --notes ""
+          python3 -m unittest discover -s .github/scripts
+          python3 .github/scripts/release.py plan "$GITHUB_REF_NAME"
+      - name: 下書きのリリースを作る
+        run: |
+          if gh release view "$GITHUB_REF_NAME" --json isDraft > existing.json 2>/dev/null; then
+            jq -e '.isDraft' existing.json
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "$GITHUB_REF_NAME" --notes ""
+          fi
+      - name: 変更のない成果物を検証して再利用する
+        run: python3 .github/scripts/release.py reuse "$GITHUB_REF_NAME"
+      - uses: jdx/mise-action@v5
+        if: steps.plan.outputs.core == 'true'
+      - name: 本体の依存のライセンスの一覧を作る
+        if: steps.plan.outputs.core == 'true'
+        run: |
+          mise run licenses core owldex-licenses.txt
+          gh release upload "$GITHUB_REF_NAME" owldex-licenses.txt --clobber
 
   build:
     needs: create
+    if: needs.create.outputs.core == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -73,18 +86,29 @@ jobs:
       - name: リリースに載せる
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" "owldex-${{ matrix.target }}${{ matrix.exe }}"
+        run: gh release upload "$GITHUB_REF_NAME" "owldex-${{ matrix.target }}${{ matrix.exe }}" --clobber
 
   plugins:
     needs: create
+    if: needs.create.outputs.has_plugins == 'true'
     strategy:
       fail-fast: false
       matrix:
-        name: [plan, decisions, estimate, diagram, pdf]
+        name: ${{ fromJSON(needs.create.outputs.plugins) }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
+      - name: プラグインをテストする
+        working-directory: project/plugins/${{ matrix.name }}
+        run: |
+          if [ "${{ matrix.name }}" = diagram ]; then
+            go test ./d2doc
+          elif [ "${{ matrix.name }}" = pdf ]; then
+            cargo test --locked --release
+          else
+            cargo test --locked
+          fi
       - name: wasm をビルドする
         working-directory: project/plugins/${{ matrix.name }}
         run: |
@@ -101,4 +125,42 @@ jobs:
       - name: リリースに載せる
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" dist/*
+        run: gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+
+  test-core:
+    needs: [create, plugins]
+    if: ${{ !cancelled() && needs.create.result == 'success' && needs.create.outputs.core == 'true' && (needs.plugins.result == 'success' || needs.plugins.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: rust
+      - name: ビルド済みの公式プラグインをテストに使う
+        run: |
+          mkdir -p "$RUNNER_TEMP/plugins"
+          gh release download "$GITHUB_REF_NAME" --pattern '*.wasm' --dir "$RUNNER_TEMP/plugins"
+          for name in plan decisions estimate diagram pdf; do
+            test -s "$RUNNER_TEMP/plugins/$name.wasm"
+            echo "OWLDEX_TEST_${name^^}_WASM=$RUNNER_TEMP/plugins/$name.wasm" >> "$GITHUB_ENV"
+          done
+      - name: 本体をテストする
+        working-directory: project/core
+        run: |
+          cargo test --locked --no-fail-fast
+          cargo test --locked --release -p owldex --test output
+
+  publish:
+    needs: [create, build, plugins, test-core]
+    if: ${{ !cancelled() && needs.create.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') && (needs.plugins.result == 'success' || needs.plugins.result == 'skipped') && (needs.test-core.result == 'success' || needs.test-core.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: 全成果物が揃っていることを確かめて公開する
+        run: |
+          python3 .github/scripts/release.py verify "$GITHUB_REF_NAME"
+          gh release edit "$GITHUB_REF_NAME" --draft=false

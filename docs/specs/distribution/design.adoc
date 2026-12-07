@@ -173,20 +173,13 @@ Windows では、引数の配列を使う形で `.cmd` を起動できない。
 そのため、パスを `cd` に渡し、起動は引用符の要らない相対パスで行う。
 フックの中で作業ディレクトリが変わるので、owldex は対象のディレクトリを、フックの入力の `cwd`、フックに渡る `CLAUDE_PROJECT_DIR`、作業ディレクトリの順に、先にあるものから知る。
 
-== リリース
+== 配布の版とライセンス
 
-ビルドと GitHub Releases への載せ方は GitHub Actions が行い、版の番号とチェックサムの書き込みは手元の mise のタスクで行う。
-リリースは次の順に進める。
+配布の版は GitHub Releases のタグと Claude Code プラグインの版を表し、本体および公式プラグインの版とは独立する。
+起動スクリプトと MCP の宣言は配布の版を環境変数 `OWLDEX_RELEASE_VERSION` で渡す。公式プラグインの取得先、MCP サーバー用の置き場、常駐プロセスの世代には配布の版を使う。
+実行ファイルを直接起動する場合、環境変数を省略すると本体の版を使う。
 
-. 本体の版（`core/Cargo.toml` の `workspace.package` の `version`）と、すべての公式のプラグインの版（Rust で作るプラグインでは `Cargo.toml` の `version`、図のプラグインでは `manifest` が返す版の定数）を同じ番号に上げ、`v<版>` のタグを付ける。Actions がタグの版を本体と公式のプラグインの版と比べてからリリースを作り、そのリリースに、「公開の場所」の表のターゲットをそれぞれの OS のランナーでビルドした実行ファイルと、公式のプラグインの `<名前>.wasm` を載せる。macOS の 2 つのターゲットは、Apple シリコンのランナーでビルドする。
-. `mise run release-write <版>` が、リリースに載せた実行ファイルを取得してチェックサムを取り、版の番号と一緒に、起動スクリプト（`owldex` の `version=` と `sha256_<ターゲット>=`、`owldex.cmd` の `OWLDEX_VERSION` と `OWLDEX_SHA256`）、`plugin.json` の `version`、`.mcp.json` の `command` の版に書き込む。人が確かめ、`release/v<版>` のブランチにコミットする。
-. そのブランチを push すると「リリースの確認」が動く。通ったら main に入れる。
-
-Claude Code は、`plugin.json` の `version` が変わったときだけプラグインの更新を届ける。
-書き込みは実行ファイルを載せて確かめた後に main に入るので、実行ファイルのない版や確かめていない版の起動スクリプトは届かない。
-確認に失敗したら、リリースとタグを消し、直してから付け直す。
-
-依存のライセンスの一覧は、ビルドのときに Actions が `mise run licenses <core か公式のプラグインの名前> <ファイル>` で作り、同じリリースに、本体の分を `owldex-licenses.txt`、公式のプラグインの分を `<名前>-licenses.txt` として添える。
+依存のライセンスの一覧は、変更のある成果物をビルドするときに Actions が `mise run licenses <core か公式のプラグインの名前> <ファイル>` で作り、同じリリースに、本体の分を `owldex-licenses.txt`、公式のプラグインの分を `<名前>-licenses.txt` として添える。
 
 [cols="1,3"]
 |===
@@ -200,16 +193,5 @@ Claude Code は、`plugin.json` の `version` が変わったときだけプラ�
 |===
 これで xref:requirements.adoc#distribution.license-notice[同梱したもののライセンスを示すこと] を満たす。
 
-== リリースの確認
-
-`release/v<版>` のブランチを push すると、Actions が、Linux（x86_64 と aarch64）、macOS（Intel と Apple シリコン）、Windows（Git Bash のあるときと、ないとき）のランナーで、次を確かめる。
-Claude Code は npm で入れ、ログインせずに使う。
-
-. リポジトリの直下で `claude plugin validate --strict` を動かし、marketplace と Claude Code プラグインの宣言を確かめる。
-. 書き込みのブランチを指した marketplace（`owo-x-project/owldex#<ブランチ>`）から、`claude plugin install` でプラグインを入れる。
-. 入った場所から、起動時のフックと MCP サーバーの宣言のコマンドを、宣言の中の変数を置き換えて直接起動する。公式のプラグインをすべて宣言したリポジトリで、実行ファイルと公式のプラグインを GitHub Releases から取得できることと、MCP サーバーがツールの一覧を返すことを確かめる。Git Bash のない Windows では、`PATH` から Git を外した PowerShell で起動時のフックを起動する。
-
-Claude Code にモデルを呼ばせる確認はしない。
-Windows で Claude Code がフックのコマンドをどのシェルで解釈するかは、「フックからの起動」のとおりに作り、この確認では確かめない。
-
-これで xref:requirements.adoc#distribution.verified-before-delivery[全 OS で確かめてから届けること] を満たす。
+全 OS での取得と起動の確認は xref:requirements.adoc#distribution.verified-before-delivery[全 OS で確かめてから届ける] を満たす。
+開発者が行うリリース作業は xref:../development/design.adoc[開発・保守の設計] を参照。

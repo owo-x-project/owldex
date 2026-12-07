@@ -1,0 +1,10 @@
+= 開発・保守
+:description: owldex の開発者が実行するビルド、テスト、リリースの範囲
+:toc: left
+
+owldex を開発し、配布物を作成して確認するための仕組みを扱う。利用者に提供する配布の仕様は xref:../distribution/index.adoc[配布] に置く。
+
+== 文書
+
+* xref:requirements.adoc[要件]
+* xref:design.adoc[設計]

@@ -33,6 +33,7 @@ owldex が受け持たないこと::
 * xref:claude-code/index.adoc[Claude Code との統合]
 * xref:code/index.adoc[コードの規約]
 * xref:conventions/index.adoc[正本の規約]
+* xref:development/index.adoc[開発・保守]
 * xref:distribution/index.adoc[配布]
 * xref:plugin-host/index.adoc[プラグインホスト]
 * xref:plugins/index.adoc[公式プラグイン]

@@ -46,6 +46,7 @@ jobs:
           root="$CLAUDE_CONFIG_DIR/plugins/cache/owldex/owldex/$version"
           test -f "$root/.claude-plugin/plugin.json"
           echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "OWLDEX_RELEASE_VERSION=$version" >> "$GITHUB_ENV"
           echo "CLAUDE_PLUGIN_ROOT=$root" >> "$GITHUB_ENV"
       - name: 公式のプラグインをすべて宣言したリポジトリを作る
         run: |
@@ -82,6 +83,7 @@ jobs:
           ls -la "$CLAUDE_PROJECT_DIR/.owldex/plugins"
           for p in plan decisions estimate diagram pdf; do
             test -f "$CLAUDE_PROJECT_DIR/.owldex/plugins/$p.wasm"
+            jq -e --arg version "$VERSION" '.source.version == $version' "$CLAUDE_PROJECT_DIR/.owldex/plugins/$p.manifest.json"
           done
       - name: MCP サーバーの宣言のコマンドがツールの一覧を返す
         run: |

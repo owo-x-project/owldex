@@ -219,11 +219,35 @@ fn worktree_の追加と削除に追従し_それぞれの正本を受け持つ(
     other.close();
 
     // 消した worktree は受け持たない。
-    git(
-        &main,
-        &["worktree", "remove", "--force", wt.to_str().unwrap()],
-    );
+    let removed = std::process::Command::new("git")
+        .args(["worktree", "remove", "--force", wt.to_str().unwrap()])
+        .current_dir(&main)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&removed.stderr);
+    // Windows では見張りや git の読み取りと削除が競合し、作業ディレクトリだけが
+    // 残ることがある。git はその場合も管理情報を消す。登録解除は必ず確かめる。
+    let sharing_conflict = cfg!(windows) && stderr.contains("Permission denied");
+    assert!(removed.status.success() || sharing_conflict, "{stderr}");
+    assert!(!main.join(".git/worktrees").join(&name).exists(), "{stderr}");
     assert!(wait_until(10, || mcp.text("search", query.clone()) == "見つからない"));
+    // 見張りが登録解除を反映してから、残った作業ディレクトリを片付ける。
+    // 他の失敗や、最後まで残るディレクトリは見逃さない。
+    assert!(
+        wait_until(10, || match std::fs::remove_dir_all(&wt) {
+            Ok(()) => true,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => true,
+            Err(e) => {
+                if cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32 | 33 | 145)) {
+                    false
+                } else {
+                    panic!("worktree の削除に失敗: {e}");
+                }
+            }
+        }),
+        "{} が残っている: {stderr}",
+        wt.display()
+    );
     mcp.close();
 }
 

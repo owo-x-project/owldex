@@ -82,49 +82,11 @@ jobs:
 
   build:
     needs: create
-    env:
-      RELEASE_TAG: ${{ needs.create.outputs.tag }}
     if: needs.create.outputs.core == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { target: x86_64-unknown-linux-musl, os: ubuntu-24.04 }
-          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm }
-          - { target: x86_64-apple-darwin, os: macos-15 }
-          - { target: aarch64-apple-darwin, os: macos-15 }
-          - { target: x86_64-pc-windows-msvc, os: windows-2025, exe: .exe }
-    runs-on: ${{ matrix.os }}
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.create.outputs.sha }}
-      - uses: jdx/mise-action@v5
-        with:
-          install_args: rust
-      - name: musl の C コンパイラを入れる
-        if: contains(matrix.target, 'musl')
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y musl-tools
-          # ring の C のコードを musl 向けにビルドし、musl でリンクする。
-          target="${{ matrix.target }}"
-          echo "CC_${target//-/_}=musl-gcc" >> "$GITHUB_ENV"
-          key=$(echo "${target//-/_}" | tr '[:lower:]' '[:upper:]')
-          echo "CARGO_TARGET_${key}_LINKER=musl-gcc" >> "$GITHUB_ENV"
-      - name: ビルドする
-        working-directory: project/core
-        run: |
-          rustup target add "${{ matrix.target }}"
-          cargo build --release --locked -p owldex --target "${{ matrix.target }}"
-          cp "target/${{ matrix.target }}/release/owldex${{ matrix.exe }}" "$GITHUB_WORKSPACE/owldex-${{ matrix.target }}${{ matrix.exe }}"
-      - name: リリースに載せる
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$RELEASE_TAG" "owldex-${{ matrix.target }}${{ matrix.exe }}" --clobber
+    uses: ./.github/workflows/core-build.yml
+    with:
+      commit: ${{ needs.create.outputs.sha }}
+      release_tag: ${{ needs.create.outputs.tag }}
 
   plugins:
     needs: create

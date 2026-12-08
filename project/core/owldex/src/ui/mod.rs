@@ -1038,7 +1038,8 @@ impl Ctx<'_> {
             return not_found();
         };
         // index ページで対象を使うプラグインは正本のノードを選べる。
-        let scoped = (name == "index" || name == "er") && m.export_formats.iter().any(|f| f.uses_target);
+        let scoped =
+            (name == "index" || name == "er") && m.export_formats.iter().any(|f| f.uses_target);
         let node = if scoped {
             self.param("scope").unwrap_or_default()
         } else {

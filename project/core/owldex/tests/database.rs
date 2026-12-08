@@ -12,7 +12,13 @@ fn wasm() -> PathBuf {
     }
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/database");
     let status = std::process::Command::new(env!("CARGO"))
-        .args(["build", "--locked", "--release", "--target", "wasm32-wasip2"])
+        .args([
+            "build",
+            "--locked",
+            "--release",
+            "--target",
+            "wasm32-wasip2",
+        ])
         .current_dir(&dir)
         .env_remove("CARGO_TARGET_DIR")
         .env_remove("RUSTFLAGS")
@@ -34,7 +40,12 @@ fn database_wasm_list_and_export() {
     git(&root, &["add", "-A"]);
     git(&root, &["commit", "-q", "-m", "fixture"]);
     let (mut mcp, init) = Mcp::start(&root);
-    assert!(init["instructions"].as_str().unwrap().contains("[database]"));
+    assert!(
+        init["instructions"]
+            .as_str()
+            .unwrap()
+            .contains("[database]")
+    );
     let list = mcp.text("database_list", json!({"target":"docs/specs/platform"}));
     assert!(list.contains("payments"), "{list}");
     assert!(!list.contains("tools"), "{list}");
@@ -42,13 +53,17 @@ fn database_wasm_list_and_export() {
     assert!(detail.contains("bigint"), "{detail}");
     mcp.close();
 
-    for (format, file) in [("database-csv", "database.csv"), ("database-er-svg", "database.svg")] {
+    for (format, file) in [
+        ("database-csv", "database.csv"),
+        ("database-er-svg", "database.svg"),
+    ] {
         let result = owldex(
             &root,
             &["export", format, "--target", "docs/specs/platform"],
         );
         assert!(result.status.success(), "{result:?}");
-        let data = std::fs::read_to_string(root.join(".owldex/out").join(format).join(file)).unwrap();
+        let data =
+            std::fs::read_to_string(root.join(".owldex/out").join(format).join(file)).unwrap();
         assert!(data.contains("payments"));
         assert!(!data.contains("tools"));
     }

@@ -92,7 +92,8 @@ pub fn parse_as(text: &str, expected_asyncapi: Option<bool>) -> Result<Vec<Event
 // owldex-impl: plugins.events.internal
 fn internal(root: &Value) -> Result<Vec<Event>, String> {
     if root.as_object().is_none_or(|m| {
-        m.keys().any(|k| !matches!(k.as_str(), "version" | "events"))
+        m.keys()
+            .any(|k| !matches!(k.as_str(), "version" | "events"))
     }) {
         return Err("内部イベントのルートには version と events を書く".into());
     }

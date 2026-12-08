@@ -43,7 +43,8 @@ impl manifest::Guest for Plugin {
             })
             .collect(),
             attributes: vec![],
-            check_scope: manifest::CheckScope::ATTACHED_FILES | manifest::CheckScope::SPEC_DOCUMENTS,
+            check_scope: manifest::CheckScope::ATTACHED_FILES
+                | manifest::CheckScope::SPEC_DOCUMENTS,
             rules: vec![manifest::Rule {
                 name: "contract".into(),
                 description: "イベント定義と参照の検査".into(),
@@ -626,7 +627,9 @@ impl render::Guest for Plugin {
                     return Ok(None);
                 };
                 let s = selection(&scope, call.against.as_deref())?;
-                return Ok(Some(render::Fragment::Table(page_table(&s.entries, &scope))));
+                return Ok(Some(render::Fragment::Table(page_table(
+                    &s.entries, &scope,
+                ))));
             }
             render::Target::AttachedFileView(path) => {
                 let scope = parent(&path).to_string();

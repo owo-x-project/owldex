@@ -425,6 +425,11 @@ fn 圧縮後とサブエージェントに取得済みの案内を返す() {
     assert!(stdout(&out).contains("owldex://guide/plan/writing"));
     let cache = root.join(".owldex/plugins/plan.cwasm");
     let before = std::fs::metadata(&cache).unwrap().modified().unwrap();
+    let declarations = std::fs::read_to_string(root.join("docs/owldex.toml")).unwrap();
+    declare(
+        &root,
+        &format!("{declarations}\n[plugins.missing]\npath = \"missing.wasm\"\n"),
+    );
     for (command, event) in [
         ("session-start", "SessionStart"),
         ("subagent-start", "SubagentStart"),
@@ -452,6 +457,10 @@ fn 圧縮後とサブエージェントに取得済みの案内を返す() {
             .unwrap();
         assert!(context.contains("owldex://guide/plan/writing"));
         assert!(context.contains("owldex://guide/conventions"));
+        let warning = json["systemMessage"].as_str().unwrap();
+        assert!(warning.contains("プラグインの案内を取得できない: missing"));
+        assert!(context.contains(warning));
+        assert!(!root.join(".owldex/plugins/missing.cwasm").exists());
         assert_eq!(
             std::fs::metadata(&cache).unwrap().modified().unwrap(),
             before

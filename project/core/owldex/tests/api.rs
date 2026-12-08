@@ -2,26 +2,8 @@
 
 mod common;
 
-use common::{Mcp, git, git_repo, owldex, stdout};
+use common::{Mcp, api_wasm, git, git_repo, owldex, stdout};
 use serde_json::json;
-use std::path::{Path, PathBuf};
-
-fn wasm() -> PathBuf {
-    if let Some(path) = std::env::var_os("OWLDEX_TEST_API_WASM") {
-        return path.into();
-    }
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/api");
-    let status = std::process::Command::new(env!("CARGO"))
-        .args(["build", "--release", "--target", "wasm32-wasip2"])
-        .current_dir(&dir)
-        .env_remove("CARGO_TARGET_DIR")
-        .env_remove("RUSTFLAGS")
-        .env_remove("CARGO_ENCODED_RUSTFLAGS")
-        .status()
-        .unwrap();
-    assert!(status.success());
-    dir.join("target/wasm32-wasip2/release/owldex_plugin_api.wasm")
-}
 
 // owldex-test: plugins.api.contract
 // owldex-test: plugins.api.scope
@@ -29,7 +11,7 @@ fn wasm() -> PathBuf {
 #[test]
 fn api_wasm_list_and_export() {
     let root = git_repo("api", "api-wasm");
-    std::fs::copy(wasm(), root.join("api.wasm")).unwrap();
+    std::fs::copy(api_wasm(), root.join("api.wasm")).unwrap();
     std::fs::write(root.join(".gitignore"), "/api.wasm\n/.owldex/\n").unwrap();
     git(&root, &["add", "-A"]);
     git(&root, &["commit", "-q", "-m", "fixture"]);

@@ -84,16 +84,10 @@ impl manifest::Guest for Plugin {
                 .collect(),
             ui: manifest::Ui {
                 beside_document: false,
-                pages: vec![
-                    manifest::Page {
-                        name: "index".into(),
-                        title: "テーブル一覧".into(),
-                    },
-                    manifest::Page {
-                        name: "er".into(),
-                        title: "ER 図".into(),
-                    },
-                ],
+                pages: vec![manifest::Page {
+                    name: "index".into(),
+                    title: "テーブル一覧".into(),
+                }],
                 attached_file_view: true,
                 custom_elements: vec![],
             },

@@ -13,8 +13,60 @@ paths:
           required: true
           schema:
             type: string
+        - name: include
+          in: query
+          description: 注文に含める追加情報
+          schema:
+            type: string
+            enum: [items, shipping]
+          example: items
+        - name: X-Request-Id
+          in: header
+          description: リクエストの追跡に使う識別子
+          schema:
+            type: string
+        - name: locale
+          in: cookie
+          description: レスポンスの言語を選ぶ設定
+          schema:
+            type: string
+            default: ja
       responses:
         '200':
           description: 取得成功
+          headers:
+            X-Request-Id:
+              description: リクエストに対応する追跡用の識別子
+              schema:
+                type: string
+              example: req-123
+            Set-Cookie:
+              description: 使用した言語設定を保存する
+              schema:
+                type: string
+              example: 'locale=ja; Path=/; SameSite=Lax'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, status]
+                properties:
+                  id:
+                    type: string
+                  status:
+                    type: string
+              example:
+                id: ord-123
+                status: confirmed
         '404':
           description: 注文が存在しない
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code]
+                properties:
+                  code:
+                    type: string
+              example:
+                code: order_not_found

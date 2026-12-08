@@ -1026,9 +1026,12 @@ fn batch_page_scope_and_export() {
     git(&root, &["commit", "-q", "-m", "batch"]);
     let ui = Ui::start(&root);
     let page = ui.page("/pages/batch/index?scope=platform");
-    let table = between(&page, "<div class=\"std-table\">", "</table></div>");
-    assert!(table.contains("daily-job"), "{table}");
-    assert!(!table.contains("tools-job"), "{table}");
+    let main = between(&page, "<main id=\"main\">", "</main>");
+    assert!(main.contains("reference-catalog"), "{main}");
+    assert!(main.contains("<h2><a href=\"../../specs/platform/deep/\">platform/deep"));
+    assert!(!main.contains("reference-meta"));
+    assert!(main.contains("daily-job"), "{main}");
+    assert!(!main.contains("tools-job"), "{main}");
     let (status, _, data) = ui.get_raw("/export/batch-csv?target=docs/specs/platform");
     assert_eq!(status, 200);
     let csv = String::from_utf8_lossy(&data);
@@ -1038,4 +1041,82 @@ fn batch_page_scope_and_export() {
     assert_eq!(status, 422);
     let empty = ui.page("/pages/batch/index?scope=empty");
     assert!(empty.contains("0 件"), "{empty}");
+}
+
+// owldex-test: plugins.api.contract
+// owldex-test: plugins.database.contract
+#[test]
+fn reference_pages_render_http_contracts_and_share_the_database_route() {
+    let root = git_repo("api", "reference-pages");
+    std::fs::copy(common::api_wasm(), root.join("api.wasm")).unwrap();
+    std::fs::copy(common::database_wasm(), root.join("database.wasm")).unwrap();
+    std::fs::write(root.join(".gitignore"), "/*.wasm\n/.owldex/\n").unwrap();
+    std::fs::write(
+        root.join("docs/owldex.toml"),
+        "[plugins.api]\npath = \"api.wasm\"\n[plugins.database]\npath = \"database.wasm\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("docs/specs/platform/index.adoc"),
+        "= Platform\n\nimage::service.openapi.yaml[API]\n\nimage::sample.schema.dbml[DB]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("docs/specs/platform/service.openapi.yaml"),
+        include_str!("../../../../docs/specs/example/api/sample.openapi.yaml"),
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("docs/specs/platform/sample.schema.dbml"),
+        include_str!("../../../../docs/specs/example/database/sample.schema.dbml"),
+    )
+    .unwrap();
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "reference fixtures"]);
+    let ui = Ui::start(&root);
+
+    let page = ui.page("/pages/api/index?scope=platform");
+    let body = between(&page, "<main id=\"main\">", "</main>");
+    assert!(body.contains("<h2><a href=\"../../specs/platform/\">platform"));
+    assert!(!body.contains("href=\"../../files/"));
+    let spec = between(body, "class=\"reference-description\"", "<aside");
+    for label in [
+        "クエリパラメータ",
+        "リクエストヘッダー",
+        "Cookie の読み取り",
+        "レスポンスヘッダー",
+        "Cookie の設定",
+    ] {
+        assert!(spec.contains(label), "{label}: {spec}");
+    }
+    let examples = between(body, "<aside class=\"reference-examples\"", "</aside>");
+    for snippet in [
+        "GET /orders/{id}?include={include} HTTP/1.1",
+        "X-Request-Id: {X-Request-Id}",
+        "Cookie: locale={locale}",
+        "HTTP/1.1 200 OK",
+        "Set-Cookie: locale=ja; Path=/; SameSite=Lax",
+        "ord-123",
+        "HTTP/1.1 404 Not Found",
+        "order_not_found",
+    ] {
+        assert!(examples.contains(snippet), "{snippet}: {examples}");
+    }
+
+    let page = ui.page("/pages/database/index?scope=platform");
+    let sidebar = between(&page, "<div id=\"side-links\">", "</nav>");
+    assert!(sidebar.contains("href=\"/pages/database/index\">テーブル一覧</a>"));
+    assert!(!sidebar.contains("href=\"/pages/database/er"));
+    assert!(page.contains("class=\"reference-catalog\""));
+    assert!(page.contains("<h3><code>orders</code></h3>"));
+    assert!(!page.contains("<code>public.orders</code>"));
+    assert!(page.contains("db-view=er&amp;scope=platform"));
+
+    let er = ui.page("/pages/database/index?db-view=er&scope=platform");
+    let body = between(&er, "<main id=\"main\">", "</main>");
+    assert!(body.contains("class=\"std-diagram\""), "{body}");
+    assert!(body.contains("/pages/database/index?scope=platform"));
+    let (status, headers, _) = ui.get_raw("/pages/database/er?scope=platform");
+    assert_eq!(status, 307);
+    assert!(headers.contains("location: /pages/database/index?db-view=er&scope=platform"));
 }

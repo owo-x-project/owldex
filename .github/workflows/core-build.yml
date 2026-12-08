@@ -48,6 +48,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/cross-tools"
           "$RUNNER_TEMP/cross-tools/bin/pip" install --only-binary=:all: cargo-zigbuild==0.24.1 ziglang==0.15.2
           echo "$RUNNER_TEMP/cross-tools/bin" >> "$GITHUB_PATH"
+          echo "CARGO_ZIGBUILD_PYTHON_PATH=$RUNNER_TEMP/cross-tools/bin/python" >> "$GITHUB_ENV"
       - name: Windows 向けクロスコンパイラを用意する
         if: matrix.compiler == 'xwin'
         run: |

@@ -1,0 +1,19 @@
+= 表示確認
+:description: 公式プラグインの表示と書き出しを確かめるためのサンプルの文書
+:toc: left
+
+ここにある文書は、公式プラグインの表示と書き出しを確かめるための例であり、製品の仕様ではない。
+
+== 要件
+
+[[example.scope]]サンプルは表示の確認だけに使う::
+ここに置く文書は、公式プラグインの表示と書き出しを確かめるためだけに使う。製品の仕様は書かない。
+
+== ノード
+
+* xref:api/index.adoc[API]
+* xref:batch/index.adoc[バッチ・非同期ジョブ]
+* xref:database/index.adoc[データベース]
+* xref:diagram/index.adoc[図]
+* xref:events/index.adoc[イベント]
+* xref:pdf/index.adoc[PDF]

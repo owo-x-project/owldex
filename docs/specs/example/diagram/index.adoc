@@ -1,0 +1,10 @@
+= 図の例
+:description: 図プラグインの表示を確かめるためのサンプル
+:toc: left
+
+== 要件
+
+[[example.diagram.order-flow]]注文から確定までの流れを図で示す::
+利用者が注文すると、決済を経て注文が確定する。
+
+image::sample.flow.d2[注文の流れ]

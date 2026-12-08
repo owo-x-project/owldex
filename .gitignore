@@ -1,3 +1,5 @@
 /.owldex/
 /project/core/target/
 /project/plugins/*/target/
+/box/in/
+/box/out/

@@ -35,6 +35,7 @@ owldex が受け持たないこと::
 * xref:conventions/index.adoc[正本の規約]
 * xref:development/index.adoc[開発・保守]
 * xref:distribution/index.adoc[配布]
+* xref:example/index.adoc[表示確認]
 * xref:plugin-host/index.adoc[プラグインホスト]
 * xref:plugins/index.adoc[公式プラグイン]
 * xref:search/index.adoc[検索]

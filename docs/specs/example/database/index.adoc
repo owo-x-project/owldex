@@ -1,0 +1,12 @@
+= データベースの例
+:description: データベースプラグインの表示を確かめるためのサンプル
+:toc: left
+
+== 要件
+
+[[example.database.schema]]利用者と注文のテーブルを定義する::
+利用者と注文を別のテーブルに持ち、注文は利用者を参照する。
+
+image::sample.schema.dbml[利用者と注文]
+
+database-index::[]

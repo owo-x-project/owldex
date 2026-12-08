@@ -1,0 +1,20 @@
+version: 1
+jobs:
+  - id: cancel-expired-orders
+    name: 期限切れ注文の取り消し
+    description: 支払い期限を過ぎた注文を取り消す
+    trigger:
+      type: cron
+      expression: "0 3 * * *"
+      timezone: Asia/Tokyo
+    effects: 期限切れの注文を取り消す
+    completion: 対象の注文の取り消しが完了する
+    timeout: 300s
+    concurrency: forbid
+    idempotent: true
+    retry:
+      maxAttempts: 3
+      interval: 60s
+    failure:
+      notification: 運用監視に通知する
+      recovery: 原因解消後に再実行する

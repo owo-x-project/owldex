@@ -23,6 +23,28 @@ run = [
     "cd project/plugins/diagram && go tool componentize-go -d wit -w diagram build -o target/diagram.wasm",
 ]
 
+[tasks.dev]
+description = "手元でビルドした本体と公式プラグインを使って Claude Code を起動する"
+depends = ["build", "build-plugins"]
+# Claude Code は対話で動くので、端末の入力と出力をそのまま渡す。
+raw = true
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(pwd)
+exe="$root/project/core/target/release/owldex"
+dir="$root/.owldex/dev/owldex"
+# プラグインを複製し、起動の先を手元のビルドに差し替える。複製は .owldex/ の下にあり、版管理に入らない。
+rm -rf "$dir"
+mkdir -p "$(dirname "$dir")"
+cp -R "$root/project/claude-code" "$dir"
+printf '#!/bin/sh\nexec "%s" "$@"\n' "$exe" > "$dir/bin/owldex"
+chmod +x "$dir/bin/owldex"
+printf '{"mcpServers":{"owldex":{"command":"%s","args":["mcp"]}}}\n' "$exe" > "$dir/.mcp.json"
+# 公式のリリースから入れたプラグインと二重に読み込まないよう、それを無効にして起動する。
+exec claude --plugin-dir "$dir" --settings '{"enabledPlugins":{"owldex@owldex":false}}' "$@"
+'''
+
 [tasks.test]
 description = "本体と公式プラグインのテストを動かす"
 run = [

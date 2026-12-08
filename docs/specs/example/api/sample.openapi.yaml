@@ -1,0 +1,20 @@
+openapi: 3.1.0
+info:
+  title: 注文API
+  version: 1.0.0
+paths:
+  /orders/{id}:
+    get:
+      operationId: getOrder
+      summary: 注文を取得する
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 取得成功
+        '404':
+          description: 注文が存在しない

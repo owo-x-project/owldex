@@ -1,0 +1,13 @@
+= イベントの例
+:description: イベントプラグインの表示を確かめるためのサンプル
+:toc: left
+
+== 要件
+
+[[example.events.purchase-completed]]決済完了を通知する::
+決済が正常に完了すると、決済完了のメッセージを送り、内部のイベントを発火する。
+
+image::sample.asyncapi.yaml[決済メッセージ]
+image::sample.events.yaml[内部イベント]
+
+events-index::[]

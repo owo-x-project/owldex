@@ -58,8 +58,8 @@ fn 配布の版は三つの数からなる() {
 }
 pub use host::{Opened, Others};
 pub use manifest::{
-    AttachedForm, CheckScope, Command, ExportFormat, Guide, Instructions, Manifest, Named, Page, Read,
-    Ui, guide_uri, index_line, read_line,
+    AttachedForm, CheckScope, Command, ExportFormat, Guide, Instructions, Manifest, Named, Page,
+    Read, Ui, guide_uri, index_line, read_line,
 };
 
 /// プラグインの表示を置く位置。

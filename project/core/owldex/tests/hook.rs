@@ -447,9 +447,14 @@ fn 圧縮後とサブエージェントに取得済みの案内を返す() {
         assert!(out.status.success());
         let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
         assert_eq!(json["hookSpecificOutput"]["hookEventName"], event);
-        let context = json["hookSpecificOutput"]["additionalContext"].as_str().unwrap();
+        let context = json["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap();
         assert!(context.contains("owldex://guide/plan/writing"));
         assert!(context.contains("owldex://guide/conventions"));
-        assert_eq!(std::fs::metadata(&cache).unwrap().modified().unwrap(), before);
+        assert_eq!(
+            std::fs::metadata(&cache).unwrap().modified().unwrap(),
+            before
+        );
     }
 }

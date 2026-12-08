@@ -25,7 +25,8 @@ OpenAPI 3.0.x と 3.1.x の YAML または JSON を扱う。新規設計では 3
 --
 +
 MCP の api_list、api_show と書き出しで target にノードの worktree ルート相対パスを指定できる。
-書き出し形式は api-csv、api-markdown、api-openapi とする。
+書き出し形式は api-xlsx、api-markdown、api-openapi とする。
+Excel ブックにはサービス別・メソッド別の概要、操作一覧、パラメータ・応答・認証などの操作仕様を置く。
 against を指定すると worktree 間の操作の差分を示し、元定義の書き出しでは両側を分ける。
 
 [[plugins.api.guide]]AI に API の契約の書き方を案内する::

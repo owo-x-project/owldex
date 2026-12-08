@@ -16,7 +16,8 @@ DBML の参照関係から ER 図を生成する。範囲外の参照先は外�
 [[plugins.database.scope]]ノードを指定して閲覧と書き出しを行う::
 選択ノード自身と子孫を対象にする。付随ファイルは所有ノード、既存定義は参照元ノードに所属する。
 database-index::[] は現在のノード以下を表示する。scope=node 属性で任意のノードを指定できる。
-database_list、database_show および database-csv、database-markdown、database-dbml、database-er-svg の書き出しに target を指定できる。
+database_list、database_show および database-xlsx、database-markdown、database-dbml、database-er-svg の書き出しに target を指定できる。
+Excel ブックには DB 別の概要、テーブル一覧、カラム定義、テーブル関連を置く。テーブルは修飾なしの名前で示す。
 worktree の比較では追加、変更、削除を示す。
 
 [[plugins.database.guide]]AI に DBML の書き方を案内する::

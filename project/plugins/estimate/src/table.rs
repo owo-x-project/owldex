@@ -1,4 +1,4 @@
-//! 見積もりを、標準の部品の表と CSV にする。host に頼らない。表は WIT の `table` と同じ形で、lib.rs が写す。
+//! 見積もりを、標準の部品の表にする。host に頼らない。表は WIT の `table` と同じ形で、lib.rs が写す。
 
 use crate::calc::{AiSum, Change, Estimate, Line, Row, ai_sum, ceil0, ceil1, sum};
 
@@ -260,92 +260,4 @@ pub fn table(e: &Estimate) -> Table {
         groups,
         totals,
     }
-}
-
-fn csv_field(s: &str) -> String {
-    if s.contains([',', '"', '\n', '\r']) {
-        format!("\"{}\"", s.replace('"', "\"\""))
-    } else {
-        s.to_string()
-    }
-}
-
-// owldex-impl: plugins.estimate.export
-/// CSV。1 行を「要件の中の 1 つの作業の種類」とする。内訳のない要件は、小項目を空にした 1 行にする。
-/// 表計算ソフトが UTF-8 と分かるよう BOM を付け、行は CRLF で区切る。
-pub fn csv(e: &Estimate) -> String {
-    let diff = e.against.is_some();
-    let mut header = vec!["大項目", "中項目", "小項目", "要件ID"];
-    if diff {
-        header.push("区分");
-    }
-    header.extend(["個数", "段階", "係数"]);
-    let mut head: Vec<String> = header.iter().map(|s| s.to_string()).collect();
-    head.extend(e.phases.iter().map(|p| p.label.clone()));
-    head.push("合計".to_string());
-    if e.ai {
-        head.extend(["AI の時間", "AI のトークン", "人に残る工数"].map(String::from));
-    }
-
-    let mut out = String::from("\u{feff}");
-    let mut push = |fields: Vec<String>| {
-        let line: Vec<String> = fields.iter().map(|f| csv_field(f)).collect();
-        out.push_str(&line.join(","));
-        out.push_str("\r\n");
-    };
-    push(head);
-    let n = e.phases.len();
-    for r in &e.rows {
-        let mut lines = r.lines.clone();
-        if lines.is_empty() {
-            lines.push(Line {
-                kind: String::new(),
-                label: String::new(),
-                change: r.change,
-                count: 0,
-                costs: vec![0.0; n],
-                ai: None,
-            });
-        }
-        for Line {
-            label,
-            change,
-            count,
-            costs,
-            ai,
-            ..
-        } in lines
-        {
-            let mut fields = vec![r.group.clone(), r.heading.clone(), label, r.id.clone()];
-            if diff {
-                fields.push(change.map(|c| c.label().to_string()).unwrap_or_default());
-            }
-            fields.push(count.to_string());
-            fields.push(r.stage.label().to_string());
-            fields.push(format!("{}", r.factor));
-            let total: f64 = costs.iter().sum();
-            fields.extend(
-                costs
-                    .iter()
-                    .chain(std::iter::once(&total))
-                    .map(|c| format!("{:.1}", ceil1(*c))),
-            );
-            if e.ai {
-                match ai {
-                    Some(a) => fields.extend([
-                        format!("{:.1}", ceil1(a.hours)),
-                        format!("{}", ceil0(a.tokens)),
-                        "0.0".to_string(),
-                    ]),
-                    None => fields.extend([
-                        String::new(),
-                        String::new(),
-                        format!("{:.1}", ceil1(total)),
-                    ]),
-                }
-            }
-            push(fields);
-        }
-    }
-    out
 }

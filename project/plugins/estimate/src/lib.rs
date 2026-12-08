@@ -1,5 +1,9 @@
 //! 公式プラグイン `estimate`。`docs/estimates/` の内訳と工数の表から、要件ごとの工数を計算して見積もり表を出す。
 
+mod workbook;
+#[path = "../../shared/xlsx.rs"]
+mod xlsx;
+
 pub mod breakdown;
 pub mod calc;
 pub mod guide;
@@ -36,9 +40,9 @@ const AGAINST_SCHEMA: &str = r#"{"type":"object","properties":{"against":{"type"
 fn export_formats() -> Vec<manifest::ExportFormat> {
     vec![
         manifest::ExportFormat {
-            name: "estimate-csv".to_string(),
-            label: "見積もり表（CSV）".to_string(),
-            description: "要件の中の作業の種類ごとに 1 行とした見積もりの CSV".to_string(),
+            name: "estimate-xlsx".to_string(),
+            label: "見積もり表（Excel）".to_string(),
+            description: "概要・要件別・作業内訳を含む Excel ブック".to_string(),
             uses_target: false,
             uses_against: true,
         },
@@ -365,6 +369,7 @@ impl command::Guest for Plugin {
     }
 }
 
+// owldex-impl: plugins.estimate.export
 impl exporter::Guest for Plugin {
     fn build(
         format: String,
@@ -377,14 +382,11 @@ impl exporter::Guest for Plugin {
             None => "estimate".to_string(),
         };
         let (path, data) = match format.as_str() {
-            "estimate-csv" => (format!("{stem}.csv"), table::csv(&e)),
-            "estimate-markdown" => (format!("{stem}.md"), markdown(&e)),
+            "estimate-xlsx" => (format!("{stem}.xlsx"), workbook::build(&e)?),
+            "estimate-markdown" => (format!("{stem}.md"), markdown(&e).into_bytes()),
             f => return Err(format!("書き出しの形式 `{f}` はない")),
         };
-        Ok(vec![exporter::OutputFile {
-            path,
-            data: data.into_bytes(),
-        }])
+        Ok(vec![exporter::OutputFile { path, data }])
     }
 }
 

@@ -921,13 +921,19 @@ fn ほかの_worktree_との差分を表示している間は_その_worktree_�
         menu.contains("<div class=\"row export-against\" data-against=\"main\"><span class=\"against\">main と比べる</span></div>"),
         "{menu}"
     );
-    let (status, head, body) = ui.get_raw(&format!("/w/{name}/export/estimate-csv?against=main"));
+    let (status, head, body) = ui.get_raw(&format!("/w/{name}/export/estimate-xlsx?against=main"));
     assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
     assert!(
-        head.contains("filename=\"estimate-against-main.csv\""),
+        head.contains("filename=\"estimate-against-main.xlsx\""),
         "{head}"
     );
-    assert!(head.contains("content-type: text/csv"), "{head}");
+    assert!(
+        head.contains(
+            "content-type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        ),
+        "{head}"
+    );
+    assert!(common::xlsx_part(&body, "xl/workbook.xml").contains("見積もり概要"));
 }
 
 // owldex-test: ui.export
@@ -1016,9 +1022,14 @@ fn batch_page_scope_and_export() {
             format!("= {id}\n\nimage::jobs.batch.yaml[Jobs]\n"),
         )
         .unwrap();
+        let trigger = if id == "daily" {
+            "{type: cron, expression: '15 */2 * * *', timezone: UTC}"
+        } else {
+            "{type: manual}"
+        };
         std::fs::write(
             dir.join("jobs.batch.yaml"),
-            format!("version: 1\njobs:\n- id: {id}\n  name: {id}-job\n  description: purpose\n  trigger: {{type: manual}}\n"),
+            format!("version: 1\njobs:\n- id: {id}\n  name: {id}-job\n  description: purpose\n  trigger: {trigger}\n"),
         )
         .unwrap();
     }
@@ -1032,12 +1043,38 @@ fn batch_page_scope_and_export() {
     assert!(!main.contains("reference-meta"));
     assert!(main.contains("daily-job"), "{main}");
     assert!(!main.contains("tools-job"), "{main}");
-    let (status, _, data) = ui.get_raw("/export/batch-csv?target=docs/specs/platform");
+    let schedule = [
+        "協定世界時（UTC）で毎日00:15から22:15まで、2時間ごと",
+        "日本時間では毎日01:15から23:15まで、2時間ごと",
+    ];
+    let attached = ui.page("/specs/platform/deep/");
+    let embedded_index = ui.page("/specs/");
+    for line in schedule {
+        assert!(main.contains(line), "{main}");
+        assert!(attached.contains(line), "{attached}");
+        assert!(embedded_index.contains(line), "{embedded_index}");
+    }
+    assert!(!main.contains("15 */2 * * *"), "{main}");
+    let (status, _, data) = ui.get_raw("/export/batch-xlsx?target=docs/specs/platform");
     assert_eq!(status, 200);
-    let csv = String::from_utf8_lossy(&data);
-    assert!(csv.contains("daily-job"), "{csv}");
-    assert!(!csv.contains("tools-job"), "{csv}");
-    let (status, _, _) = ui.get_raw("/export/batch-csv?target=docs/specs/missing");
+    let strings = common::xlsx_part(&data, "xl/sharedStrings.xml");
+    assert!(strings.contains("daily-job"), "{strings}");
+    assert!(!strings.contains("tools-job"), "{strings}");
+    for line in schedule {
+        assert!(strings.contains(line), "{strings}");
+    }
+    assert!(!strings.contains("15 */2 * * *"), "{strings}");
+    for internal in [
+        "<t>ID</t>",
+        "所属ノード",
+        "定義元",
+        "docs/specs/platform",
+        "#daily",
+    ] {
+        assert!(!strings.contains(internal), "{strings}");
+    }
+    assert!(common::xlsx_part(&data, "xl/workbook.xml").contains("ジョブ仕様"));
+    let (status, _, _) = ui.get_raw("/export/batch-xlsx?target=docs/specs/missing");
     assert_eq!(status, 422);
     let empty = ui.page("/pages/batch/index?scope=empty");
     assert!(empty.contains("0 件"), "{empty}");

@@ -25,6 +25,18 @@ pub fn stdout(out: &Output) -> String {
     String::from_utf8(out.stdout.clone()).unwrap()
 }
 
+pub fn xlsx_part(bytes: &[u8], part: &str) -> String {
+    use std::io::{Cursor, Read};
+
+    let mut book = zip::ZipArchive::new(Cursor::new(bytes)).expect("XLSX の ZIP");
+    let mut text = String::new();
+    book.by_name(part)
+        .unwrap_or_else(|error| panic!("{part}: {error}"))
+        .read_to_string(&mut text)
+        .unwrap();
+    text
+}
+
 fn copy_dir(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
     for entry in std::fs::read_dir(from).unwrap() {

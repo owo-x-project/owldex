@@ -8,7 +8,15 @@ use crate::Error;
 
 /// 公式のプラグインの名前。公式のプラグインは同じ配布のリリースに載せる。
 pub const OFFICIAL_PLUGINS: [&str; 9] = [
-    "api", "batch", "database", "decisions", "diagram", "estimate", "events", "pdf", "plan",
+    "api",
+    "batch",
+    "database",
+    "decisions",
+    "diagram",
+    "estimate",
+    "events",
+    "pdf",
+    "plan",
 ];
 
 /// プラグインの取得元。置き場の記録には `{"url": ...}` のように宣言と同じ欄の名前で書き、

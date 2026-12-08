@@ -9,6 +9,7 @@ license = "MIT OR Apache-2.0"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+rust_xlsxwriter = "=0.105.0"
 serde_json = "1"
 toml = { version = "1", default-features = false, features = ["std", "parse", "serde"] }
 wit-bindgen = "0.64.0"

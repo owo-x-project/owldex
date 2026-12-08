@@ -64,9 +64,9 @@ claude plugin update owldex@owldex
 
 見積もりのプラグインは、使わないなら宣言しないでください。宣言すると、すべての要件に内訳の提案が出ます。
 
-`[plugins.api]` を宣言すると、`*.openapi.yaml` / `*.openapi.json` を正本から参照できます。`api-index::[]` でノード配下の一覧を表示します。専用ページからノードを選び、`owldex export api-csv --target docs/specs/platform` のように書き出せます。
+`[plugins.api]` を宣言すると、`*.openapi.yaml` / `*.openapi.json` を正本から参照できます。`api-index::[]` でノード配下の一覧を表示します。専用ページからノードを選び、`owldex export api-xlsx --target docs/specs/platform` のように書き出せます。
 
-`[plugins.database]` を宣言し、`*.schema.dbml` を正本から参照できます。`database-index::[]` で一覧を表示します。`owldex export database-csv --target docs/specs/platform` で範囲を指定できます。
+`[plugins.database]` を宣言し、`*.schema.dbml` を正本から参照できます。`database-index::[]` で一覧を表示します。`owldex export database-xlsx --target docs/specs/platform` で範囲を指定できます。
 
 ## UI の開き方
 
@@ -87,5 +87,7 @@ Claude Code の外からは、リポジトリの中で `owldex webui` を打つ�
 
 `docs/owldex.toml` に `[plugins.events]` を追加すると、ほかのプラグインなしで有効にできます。
 AsyncAPI 3.0・3.1 と内部イベント v1 を責務のノードに置き、`image::payment.asyncapi.yaml[決済イベント]` または `events-index::[]` で表示します。
-専用ページで対象ノードを選び、CSV、Markdown、元の定義を出力できます。MCP では `events_list`、`events_show` を使用します。
+専用ページで対象ノードを選び、Excel、Markdown、元の定義を出力できます。MCP では `events_list`、`events_show` を使用します。
+
+見積もり、API、DB、イベント、バッチの Excel ブックは、それぞれ `estimate-xlsx`、`api-xlsx`、`database-xlsx`、`events-xlsx`、`batch-xlsx` で書き出せます。各ブックの先頭に概要と一覧・詳細へのリンクがあります。 Excel には人が読む名称や説明を載せます。見積もりの大項目・中項目は、それぞれのまとまりの先頭行に表示します。
 AsyncAPI 2 系、外部スキーマ参照、traits、reply、チャネルだけの定義は現在未対応です。

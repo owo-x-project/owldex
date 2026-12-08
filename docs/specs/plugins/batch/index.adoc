@@ -28,11 +28,13 @@ batch-index::[] は現在のノード配下、明示的なノードは scope=nod
 
 [[plugins.batch.views]]同じ定義から一覧と詳細を表示する::
 一覧と詳細は同じ解析結果を使う。専用ページはサイドバーから開き、ジョブごとに起動条件と実行ポリシーを示す。正本に挿入する一覧は標準の表で表示する。
+Web UI と Excel は定期実行の曜日・日付・時刻を日本語で示す。日付に制約がない UTC の定期実行には日本時間も併記する。
 専用ページは実際のノードツリーから範囲を選び、所属ノードごとにまとめる。見出しから所属ノードを開ける。対象範囲は書き出しに引き継ぐ。
 MCP は batch_list と batch_show を提供する。target でノード、against で比較相手、id でジョブを指定する。
 
 [[plugins.batch.export]]ジョブの契約を書き出す::
-batch-yaml、batch-csv、batch-markdown は target で対象ノードを指定できる。
+batch-yaml、batch-xlsx、batch-markdown は target で対象ノードを指定できる。
+Excel ブックには起動方式と定期実行の概要、ジョブ一覧、契約と運用条件を並べたジョブ仕様を置く。依存や後続起動の対象は処理名で示す。
 比較相手を指定した場合は一覧の追加・変更・削除を区別する。元の YAML は両側の対象定義を別々に書き出す。
 
 [[plugins.batch.guide]]AI に書き方を案内する::

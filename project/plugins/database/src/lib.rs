@@ -1,5 +1,9 @@
 //! 公式 database プラグイン
 
+mod workbook;
+#[path = "../../shared/xlsx.rs"]
+mod xlsx;
+
 mod er;
 mod parser;
 mod scope;
@@ -48,7 +52,11 @@ impl manifest::Guest for Plugin {
             block_macros: vec!["database-index".into()],
             export_formats: [
                 ("database-dbml", "DBML", "元の DBML 定義"),
-                ("database-csv", "DB 一覧（CSV）", "DB のテーブルごとの CSV"),
+                (
+                    "database-xlsx",
+                    "DB 一覧（Excel）",
+                    "概要・テーブル一覧・カラム定義・参照関係を含む Excel ブック",
+                ),
                 (
                     "database-markdown",
                     "テーブル一覧（Markdown）",
@@ -511,23 +519,6 @@ fn page_table(rows: &[Entry], target: &str) -> types::Table {
     table
 }
 
-fn csv(rows: &[Entry]) -> String {
-    fn line(values: impl IntoIterator<Item = String>) -> String {
-        values
-            .into_iter()
-            .map(|s| format!("\"{}\"", s.replace('"', "\"\"")))
-            .collect::<Vec<_>>()
-            .join(",")
-            + "\r\n"
-    }
-    let mut out = "\u{feff}".to_string();
-    out.push_str(&line(HEADINGS.iter().map(|s| (*s).into())));
-    for row in rows {
-        out.push_str(&line(values(row)));
-    }
-    out
-}
-
 impl check::Guest for Plugin {
     fn check(_changed: Vec<String>) -> Result<Vec<check::Finding>, String> {
         Ok(Catalog::load(&Tree::Current)?
@@ -620,7 +611,10 @@ impl exporter::Guest for Plugin {
             data: data.into_bytes(),
         };
         match format.as_str() {
-            "database-csv" => Ok(vec![file("database.csv".into(), csv(&rows))]),
+            "database-xlsx" => Ok(vec![exporter::OutputFile {
+                path: "database.xlsx".into(),
+                data: workbook::build(&rows, against.as_deref())?,
+            }]),
             "database-markdown" => Ok(vec![file(
                 "database.md".into(),
                 host::table_markdown(&table(&rows, &selection.target)),

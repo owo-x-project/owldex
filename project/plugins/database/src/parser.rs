@@ -1,6 +1,6 @@
 //! DBML の AST を一覧・詳細・ER 図に変換する
 
-use dbml_rs::ast::{IndexesColumnType, RefIdent, Relation, TableBlock};
+use dbml_rs::ast::{IndexesColumnType, Nullable, RefIdent, Relation, TableBlock};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
@@ -12,6 +12,7 @@ pub struct TableDef {
     pub summary: String,
     pub count: usize,
     pub columns: Vec<Column>,
+    pub indexes: Vec<String>,
     pub relations: Vec<Reference>,
     pub detail: Value,
 }
@@ -20,7 +21,10 @@ pub struct TableDef {
 pub struct Column {
     pub name: String,
     pub data_type: String,
+    pub display_type: String,
     pub primary: bool,
+    pub nullable: Option<bool>,
+    pub default: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -93,6 +97,15 @@ fn endpoint(r: &RefIdent, aliases: &BTreeMap<String, &TableBlock>) -> Endpoint {
     }
 }
 
+fn unqualified_type(column: &dbml_rs::ast::ColumnType) -> String {
+    let name_end = column.raw.find(['(', '[']).unwrap_or(column.raw.len());
+    let (name, suffix) = column.raw.split_at(name_end);
+    name.rsplit_once('.').map_or_else(
+        || column.raw.clone(),
+        |(_, name)| format!("{}{suffix}", name.trim().trim_matches('"')),
+    )
+}
+
 pub fn error_line(message: &str) -> u32 {
     message
         .lines()
@@ -160,14 +173,47 @@ pub fn parse(source: &str) -> Result<Definition, String> {
                 IndexesColumnType::Expr(_) => None,
             })
             .collect();
+        let indexes = t
+            .indexes
+            .iter()
+            .flat_map(|block| &block.defs)
+            .map(|index| {
+                let columns = index
+                    .cols
+                    .iter()
+                    .map(|col| match col {
+                        IndexesColumnType::String(name) => name.to_string.as_str(),
+                        IndexesColumnType::Expr(_) => "式",
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let kind = match &index.settings {
+                    Some(s) if s.is_pk => "主キー",
+                    Some(s) if s.is_unique => "一意",
+                    _ => "インデックス",
+                };
+                format!("{columns}（{kind}）")
+            })
+            .collect();
         let mut columns = Vec::new();
         let mut column_details = Vec::new();
         for c in &t.cols {
+            let settings = c.settings.as_ref();
             columns.push(Column {
                 name: c.name.to_string.clone(),
                 data_type: c.r#type.raw.clone(),
+                display_type: unqualified_type(&c.r#type),
                 primary: indexed_pk.contains(&&c.name.to_string)
-                    || c.settings.as_ref().is_some_and(|s| s.is_pk),
+                    || settings.is_some_and(|s| s.is_pk),
+                nullable: settings
+                    .and_then(|s| s.nullable.as_ref())
+                    .map(|nullable| matches!(nullable, Nullable::Null)),
+                default: settings
+                    .and_then(|s| s.default.as_ref())
+                    .map(|value| match value {
+                        dbml_rs::ast::Value::Expr(_) => "式で設定".into(),
+                        value => value.to_string(),
+                    }),
             });
             let mut detail = json!({"物理名":c.name.to_string,"型":c.r#type.raw,"NULL":"指定なし","PK":false,"一意":false});
             if let Some(s) = &c.settings {
@@ -202,6 +248,7 @@ pub fn parse(source: &str) -> Result<Definition, String> {
             summary,
             count: columns.len(),
             columns,
+            indexes,
             relations,
             detail,
         });

@@ -66,25 +66,40 @@ fn estimate_show_は見積もり表を返し_against_で比べる_worktree_を�
 // owldex-test: plugins.estimate.export
 // owldex-test: plugins.estimate.stage
 #[test]
-fn csv_と_markdown_に書き出し_差分は比べる_worktree_を指定して書き出す() {
+fn xlsx_と_markdown_に書き出し_差分は比べる_worktree_を指定して書き出す() {
     let (main, wt, _) = estimate_repo("estimate-export");
 
-    let out = owldex(&main, &["export", "estimate-csv"]);
+    let out = owldex(&main, &["export", "estimate-xlsx"]);
     assert!(out.status.success(), "{out:?}");
     assert_eq!(
         stdout(&out),
-        "wrote: .owldex/out/estimate-csv/estimate.csv\n"
+        "wrote: .owldex/out/estimate-xlsx/estimate.xlsx\n"
     );
-    let csv = std::fs::read_to_string(main.join(".owldex/out/estimate-csv/estimate.csv")).unwrap();
-    let lines: Vec<&str> = csv.trim_start_matches('\u{feff}').lines().collect();
-    assert_eq!(
-        lines,
-        [
-            "大項目,中項目,小項目,要件ID,個数,段階,係数,設計,実装,単体テスト,合計,AI の時間,AI のトークン,人に残る工数",
-            "a,一つめ,画面,a.one,2,設計あり,1.2,1.2,4.8,2.4,8.4,4.2,3360000,0.0",
-            "a,二つめ,画面,a.two,1,実装あり,1,0.5,2.0,1.0,3.5,1.8,1400000,0.0",
-        ]
+    let book = std::fs::read(main.join(".owldex/out/estimate-xlsx/estimate.xlsx")).unwrap();
+    let names = common::xlsx_part(&book, "xl/workbook.xml");
+    for sheet in ["見積もり概要", "要件別", "作業内訳", "AI試算"] {
+        assert!(names.contains(sheet), "{names}");
+    }
+    let strings = common::xlsx_part(&book, "xl/sharedStrings.xml");
+    for value in ["一つめ", "二つめ", "画面", "実装あり", "人に残る工数"] {
+        assert!(strings.contains(value), "{strings}");
+    }
+    assert!(
+        !strings.contains("要件ID") && !strings.contains("a.one") && !strings.contains("a.two"),
+        "{strings}"
     );
+    let work = common::xlsx_part(&book, "xl/worksheets/sheet3.xml");
+    assert!(
+        cell_has_value(&work, "A5") && !cell_has_value(&work, "A6"),
+        "{work}"
+    );
+    assert!(
+        cell_has_value(&work, "B5") && cell_has_value(&work, "B6"),
+        "{work}"
+    );
+    assert!(work.contains("<v>8.4</v>"), "{work}");
+    let ai = common::xlsx_part(&book, "xl/worksheets/sheet4.xml");
+    assert!(ai.contains("<v>3360000</v>"), "{ai}");
 
     let out = owldex(&main, &["export", "estimate-markdown"]);
     assert!(out.status.success(), "{out:?}");
@@ -98,31 +113,56 @@ fn csv_と_markdown_に書き出し_差分は比べる_worktree_を指定して�
     );
     assert!(md.contains("| 合計 |"), "{md}");
 
-    let out = owldex(&wt, &["export", "estimate-csv", "--against", "main"]);
+    let out = owldex(&wt, &["export", "estimate-xlsx", "--against", "main"]);
     assert!(out.status.success(), "{out:?}");
-    let csv =
-        std::fs::read_to_string(wt.join(".owldex/out/estimate-csv/estimate-against-main.csv"))
-            .unwrap();
-    let lines: Vec<&str> = csv.trim_start_matches('\u{feff}').lines().collect();
-    assert_eq!(
-        lines,
-        [
-            "大項目,中項目,小項目,要件ID,区分,個数,段階,係数,設計,実装,単体テスト,合計,AI の時間,AI のトークン,人に残る工数",
-            "a,一つめ,画面,a.one,改修,2,設計あり,1.2,0.6,2.4,1.2,4.2,2.1,1680000,0.0",
-            "a,一つめ,画面,a.one,新規,1,設計あり,1.2,0.6,2.4,1.2,4.2,2.1,1680000,0.0",
-            // 今の worktree のコードで実装あり。
-            "a,三つめ,画面,a.three,新規,1,実装あり,1,0.5,2.0,1.0,3.5,1.8,1400000,0.0",
-            // 消えた要件は、比べる側の worktree のコードで実装あり。
-            "a,二つめ,画面,a.two,削除,1,実装あり,1,0.3,1.0,0.5,1.8,0.9,700000,0.0",
-        ]
+    let book =
+        std::fs::read(wt.join(".owldex/out/estimate-xlsx/estimate-against-main.xlsx")).unwrap();
+    let strings = common::xlsx_part(&book, "xl/sharedStrings.xml");
+    for value in [
+        "比較先  main",
+        "区分",
+        "改修",
+        "新規",
+        "削除",
+        "一つめ",
+        "二つめ",
+        "三つめ",
+    ] {
+        assert!(strings.contains(value), "{strings}");
+    }
+    assert!(
+        !strings.contains("a.one") && !strings.contains("a.two") && !strings.contains("a.three"),
+        "{strings}"
     );
+    let work = common::xlsx_part(&book, "xl/worksheets/sheet3.xml");
+    assert!(
+        cell_has_value(&work, "A5") && !cell_has_value(&work, "A6"),
+        "{work}"
+    );
+    assert!(
+        cell_has_value(&work, "B5") && !cell_has_value(&work, "B6"),
+        "{work}"
+    );
+    assert!(
+        cell_has_value(&work, "B7") && cell_has_value(&work, "C6"),
+        "{work}"
+    );
+    assert!(work.contains("<v>4.2</v>"), "{work}");
+    let ai = common::xlsx_part(&book, "xl/worksheets/sheet4.xml");
+    assert!(ai.contains("<v>700000</v>"), "{ai}");
 
-    let out = owldex(&wt, &["export", "estimate-csv", "--against", "nothing"]);
+    let out = owldex(&wt, &["export", "estimate-xlsx", "--against", "nothing"]);
     assert!(!out.status.success());
     assert!(
         String::from_utf8_lossy(&out.stderr).contains("worktree `nothing` がない"),
         "{out:?}"
     );
+}
+
+fn cell_has_value(xml: &str, cell: &str) -> bool {
+    xml.split_once(&format!(r#"<c r="{cell}""#))
+        .and_then(|(_, tail)| tail.split('<').nth(1))
+        .is_some_and(|tag| tag.starts_with("v>"))
 }
 
 // owldex-test: plugins.estimate.check

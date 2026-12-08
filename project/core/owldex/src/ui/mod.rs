@@ -266,6 +266,7 @@ fn content_type(path: &str) -> &'static str {
         "json" => "application/json",
         "zip" => "application/zip",
         "csv" => "text/csv; charset=utf-8",
+        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "md" => "text/markdown; charset=utf-8",
         _ => "text/plain; charset=utf-8",
     }

@@ -35,7 +35,7 @@ impl Kind {
     fn title_column(self) -> &'static str {
         match self {
             Self::Api => "パス",
-            Self::Batch => "ID",
+            Self::Batch => "処理名",
             Self::Database => "テーブル",
             Self::Events => "イベント名",
         }
@@ -44,7 +44,7 @@ impl Kind {
     fn subtitle_column(self) -> &'static str {
         match self {
             Self::Api | Self::Events => "概要",
-            Self::Batch => "処理名",
+            Self::Batch => "目的",
             Self::Database => "用途",
         }
     }
@@ -71,12 +71,7 @@ impl<'a> Entry<'a> {
     }
 
     fn title(&self) -> &str {
-        let title = self.text(self.kind.title_column());
-        if matches!(self.kind, Kind::Batch) {
-            title.rsplit_once('#').map_or(title, |(_, id)| id)
-        } else {
-            title
-        }
+        self.text(self.kind.title_column())
     }
 
     fn owner(&self, fallback: &'a str) -> (&'a str, Option<&'a str>) {
@@ -100,7 +95,12 @@ impl<'a> Entry<'a> {
         }
         let schema = self.text("スキーマ");
         let title = self.title();
-        if matches!(self.kind, Kind::Database) && !schema.is_empty() {
+        if matches!(self.kind, Kind::Batch) {
+            let key = self.text("ID");
+            key.rsplit_once('#')
+                .map_or(key, |(_, id)| id)
+                .hash(&mut hash);
+        } else if matches!(self.kind, Kind::Database) && !schema.is_empty() {
             format!("{schema}.{title}").hash(&mut hash);
         } else {
             title.hash(&mut hash);
@@ -173,7 +173,11 @@ pub(super) fn catalog(kind: Kind, table: &Table) -> Markup {
                                         @if matches!(kind, Kind::Api) {
                                             (badge(entry.text("メソッド"), "method"))
                                         }
-                                        code { (entry.title()) }
+                                        @if matches!(kind, Kind::Batch) {
+                                            span { (entry.title()) }
+                                        } @else {
+                                            code { (entry.title()) }
+                                        }
                                     }
                                 }
                             }
@@ -222,15 +226,16 @@ fn article(entry: &Entry) -> Markup {
             header .reference-entry-head {
                 h3 {
                     @if matches!(entry.kind, Kind::Api) { (badge(entry.text("メソッド"), "method")) }
-                    code { (title) }
+                    @if matches!(entry.kind, Kind::Batch) {
+                        span { (title) }
+                    } @else {
+                        code { (title) }
+                    }
                 }
                 @if !change.is_empty() { (badge(change, "change")) }
                 a .reference-anchor href={ "#" (entry.anchor()) } aria-label={ (title) " へのリンク" } { "#" }
             }
             @if !subtitle.is_empty() { p .reference-summary { (subtitle) } }
-            @if matches!(entry.kind, Kind::Batch) && !entry.text("目的").is_empty() {
-                p { (entry.text("目的")) }
-            }
             @match entry.kind {
                 Kind::Api => (api::contract(entry.text("メソッド"), entry.text("パス"), &entry.definition())),
                 Kind::Batch => (batch(entry)),
@@ -257,6 +262,14 @@ fn batch(entry: &Entry) -> Markup {
         )
     };
     html! {
+        @if !entry.text("起動方式").is_empty() {
+            dl .reference-pairs {
+                div {
+                    dt { "起動条件" }
+                    dd { (entry.text("起動条件")) }
+                }
+            }
+        }
         div .reference-columns {
             div {
                 (fields(&flow))

@@ -30,7 +30,7 @@ fn database_wasm_list_and_export() {
     mcp.close();
 
     for (format, file) in [
-        ("database-csv", "database.csv"),
+        ("database-xlsx", "database.xlsx"),
         ("database-er-svg", "database.svg"),
     ] {
         let result = owldex(
@@ -38,8 +38,27 @@ fn database_wasm_list_and_export() {
             &["export", format, "--target", "docs/specs/platform"],
         );
         assert!(result.status.success(), "{result:?}");
-        let data =
-            std::fs::read_to_string(root.join(".owldex/out").join(format).join(file)).unwrap();
+        let bytes = std::fs::read(root.join(".owldex/out").join(format).join(file)).unwrap();
+        let data = if format == "database-xlsx" {
+            let sheets = common::xlsx_part(&bytes, "xl/workbook.xml");
+            assert!(sheets.contains("カラム定義") && sheets.contains("テーブル関連"));
+            let list = common::xlsx_part(&bytes, "xl/worksheets/sheet2.xml");
+            assert!(list.contains("カラム定義") && list.contains(r#"<c r="D5" s=""#));
+            let strings = common::xlsx_part(&bytes, "xl/sharedStrings.xml");
+            for internal in [
+                "スキーマ",
+                "public.payments",
+                "DBML 定義",
+                "所属ノード",
+                "定義元",
+                "docs/specs/platform",
+            ] {
+                assert!(!strings.contains(internal), "{strings}");
+            }
+            strings
+        } else {
+            String::from_utf8(bytes).unwrap()
+        };
         assert!(data.contains("payments"));
         assert!(!data.contains("tools"));
     }

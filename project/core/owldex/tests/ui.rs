@@ -821,8 +821,7 @@ fn 図のプラグインは_image_の位置に図を描き_描けない図には
     );
 
     // ブラウザーの遅延取得でも、同じエラーを空欄や取得失敗に置き換えない。
-    let (status, _, body) =
-        ui.get_with("/specs/a/index.adoc", "X-Owldex-Deferred: 1\r\n");
+    let (status, _, body) = ui.get_with("/specs/a/index.adoc", "X-Owldex-Deferred: 1\r\n");
     assert_eq!(status, 200);
     let deferred = String::from_utf8(body).unwrap();
     let part = deferred

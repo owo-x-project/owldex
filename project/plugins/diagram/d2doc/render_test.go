@@ -2,6 +2,7 @@ package d2doc
 
 import (
 	"context"
+	"fmt"
 	"errors"
 	"io/fs"
 	"os"
@@ -9,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/d2lang/d2/d2compiler"
 )
 
 // dirFiles は、テスト用に OS のディレクトリを worktree として読む。ignored のパスは git が無視するものとする。
@@ -256,7 +259,7 @@ func Test画像の寸法と辺がある図を描ける(t *testing.T) {
 	for _, dimensions := range []string{"width: 96", "height: 64", "width: 96; height: 64"} {
 		t.Run(dimensions, func(t *testing.T) {
 			files := memFiles{
-				p: "photo: {shape: image; icon: ../../shared/owl.svg; " + dimensions + "}\nphoto -> next\n",
+				p:                     "photo: {shape: image; icon: ../../shared/owl.svg; " + dimensions + "}\nphoto -> next\n",
 				"docs/shared/owl.svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1 1\"><rect width=\"1\" height=\"1\"/></svg>",
 			}
 			got, err := Render(context.Background(), files, p)
@@ -283,5 +286,53 @@ func Test利用者の再帰的なglobの上限は緩めない(t *testing.T) {
 	_, err := Render(context.Background(), files, p)
 	if err == nil || !strings.Contains(err.Error(), "glob expansion exceeds limit of 65536 work units") {
 		t.Fatalf("展開上限の誤りがない: %v", err)
+	}
+}
+
+func Test既定の装飾はglobの展開予算を使わない(t *testing.T) {
+	const p = "docs/specs/a/many.flow.d2"
+	var src strings.Builder
+	for i := 0; i < 300; i++ {
+		fmt.Fprintf(&src, "photo%d: {shape: image; icon: https://example.com/icon.svg; width: 64; height: 64}\n", i)
+		fmt.Fprintf(&src, "photo%d -> next%d\n", i, i)
+	}
+	g, _, err := d2compiler.Compile(p, strings.NewReader(src.String()), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := d2compiler.Compile(p, strings.NewReader(src.String()+lookDefaults(g)), &d2compiler.CompileOptions{MaxGlobExpansion: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Objects) != len(g.Objects) || len(got.Edges) != len(g.Edges) {
+		t.Fatal("装飾が図形や辺を増やした")
+	}
+	for _, e := range got.Edges {
+		if e.Style.StrokeWidth == nil || e.Style.StrokeWidth.Value != "1" {
+			t.Fatal("辺の装飾が失われた")
+		}
+	}
+}
+
+func Test既定の装飾は明示指定と階層を保つ(t *testing.T) {
+	const src = "box: {a: {style.bold: true; style.stroke-width: 3}; b}\nbox.a -> box.b: {style.italic: true}\n"
+	g, _, err := d2compiler.Compile("test.d2", strings.NewReader(src), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := d2compiler.Compile("test.d2", strings.NewReader(src+lookDefaults(g)), &d2compiler.CompileOptions{MaxGlobExpansion: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, obj := range got.Objects {
+		if obj.IDVal == "a" && (obj.Style.Bold == nil || obj.Style.Bold.Value != "true" || obj.Style.StrokeWidth == nil || obj.Style.StrokeWidth.Value != "3") {
+			t.Fatal("明示指定が失われた")
+		}
+		if obj.IDVal == "b" && (obj.Style.BorderRadius == nil || obj.Style.BorderRadius.Value != "8") {
+			t.Fatal("既定の装飾が失われた")
+		}
+	}
+	if len(got.Edges) != 1 || got.Edges[0].Style.Italic == nil || got.Edges[0].Style.Italic.Value != "true" {
+		t.Fatal("辺の明示指定が失われた")
 	}
 }

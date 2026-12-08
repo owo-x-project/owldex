@@ -1,0 +1,10 @@
+= テスト
+:description: データベースのテスト
+:toc: left
+
+database-index::[]
+
+== ノード
+
+* xref:platform/index.adoc[本番]
+* xref:platform-tools/index.adoc[開発]

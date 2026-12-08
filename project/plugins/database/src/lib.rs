@@ -1,4 +1,4 @@
-//! 公式 api プラグイン
+//! 公式 database プラグイン
 
 mod parser;
 mod scope;
@@ -77,10 +77,16 @@ impl manifest::Guest for Plugin {
                 .collect(),
             ui: manifest::Ui {
                 beside_document: false,
-                pages: vec![manifest::Page {
-                    name: "index".into(),
-                    title: "テーブル一覧".into(),
-                }, manifest::Page { name: "er".into(), title: "ER 図".into() }],
+                pages: vec![
+                    manifest::Page {
+                        name: "index".into(),
+                        title: "テーブル一覧".into(),
+                    },
+                    manifest::Page {
+                        name: "er".into(),
+                        title: "ER 図".into(),
+                    },
+                ],
                 attached_file_view: true,
                 custom_elements: vec![],
             },
@@ -237,7 +243,11 @@ impl Catalog {
                         };
                         registrations.insert((owner.to_string(), target));
                     }
-                    Ok(target) => catalog.issues.push(Issue { path: path.clone(), line, message: format!("DBML ファイルではない: {target}") }),
+                    Ok(target) => catalog.issues.push(Issue {
+                        path: path.clone(),
+                        line,
+                        message: format!("DBML ファイルではない: {target}"),
+                    }),
                     Err(message) => catalog.issues.push(Issue {
                         path: path.clone(),
                         line,
@@ -249,7 +259,9 @@ impl Catalog {
         for (owner, path) in registrations {
             let parsed = tree.read(&path).and_then(|source| {
                 let mut definition = parser::parse(&source)?;
-                if definition.title.is_empty() { definition.title = path.clone(); }
+                if definition.title.is_empty() {
+                    definition.title = path.clone();
+                }
                 Ok((source, definition))
             });
             match parsed {
@@ -525,7 +537,7 @@ impl command::Guest for Plugin {
                     .ok_or("id を指定する")?;
                 let matches: Vec<_> = rows
                     .iter()
-                    .filter(|r| r.table_def.id == id || r.identifier() == id)
+                    .filter(|r| r.table_def.id == id || r.table_def.name == id || r.identifier() == id)
                     .collect();
                 match matches.as_slice() {
                     [row] => Ok(format!(
@@ -634,7 +646,9 @@ impl exporter::Guest for Plugin {
 fn file_rows(path: &str, owner: &str) -> Result<Vec<Entry>, String> {
     let source = Tree::Current.read(path)?;
     let mut definition = parser::parse(&source)?;
-    if definition.title.is_empty() { definition.title = path.into(); }
+    if definition.title.is_empty() {
+        definition.title = path.into();
+    }
     Ok(entries(std::iter::once(&Contract {
         owner: owner.into(),
         path: path.into(),

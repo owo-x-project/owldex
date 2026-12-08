@@ -107,7 +107,7 @@ mod tests {
     // owldex-test: plugins.database.contract
     #[test]
     fn parses_guide() {
-        let example = include_str!("writing.txt").split("``dbml\n").nth(1).unwrap().split("\n```").next().unwrap();
+        let example = include_str!("writing.txt").split("```dbml\n").nth(1).unwrap().split("\n```").next().unwrap();
         let schema = parse(example).unwrap();
         assert_eq!(schema.title, "commerce");
         assert_eq!(schema.tables.len(), 2);

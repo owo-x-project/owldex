@@ -1,0 +1,5 @@
+= platform
+:description: DBML 定義
+:toc: left
+
+image::service.schema.dbml[DB]

@@ -1,0 +1,7 @@
+Project platform_tools {
+  database_type: 'PostgreSQL'
+}
+
+Table tools {
+  id bigint [pk]
+}

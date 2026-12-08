@@ -1,0 +1,7 @@
+Project platform {
+  database_type: 'PostgreSQL'
+}
+
+Table payments {
+  id bigint [pk]
+}

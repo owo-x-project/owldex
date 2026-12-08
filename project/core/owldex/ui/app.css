@@ -750,6 +750,19 @@ pre:has(> .layer) > code { position: relative; z-index: 1; }
 .std-diagram.dragging { cursor: grabbing; }
 .std-diagram-view { transform-origin: 0 0; }
 .std-diagram-view > svg { display: block; max-width: 100%; height: auto; }
+
+/* 図そのものを開くページは、見出しと操作欄の下をプレビューに使う。 */
+#main:has(> :is(.plugin-page, .file) > .std-diagram) { padding-bottom: 24px; }
+.doc:is(.plugin-page, .file):has(> .std-diagram) {
+  display: flex; flex-direction: column; min-height: 100%; max-width: none;
+}
+.doc:is(.plugin-page, .file) > .std-diagram {
+  flex: 1 0 240px; max-height: none; margin: 0;
+  display: flex; align-items: safe center;
+}
+.doc:is(.plugin-page, .file) > .std-diagram > .std-diagram-view { width: 100%; }
+.doc:is(.plugin-page, .file) > .std-diagram > .std-diagram-view > svg { margin-inline: auto; }
+
 /* 暗い表示では、黒いアイコンが背景に沈まないよう、図の中の画像を明るい縁で囲む。 */
 [data-theme="dark"] .std-diagram-view image { filter: drop-shadow(0 0 1px rgba(255, 255, 255, .9)) drop-shadow(0 0 2px rgba(255, 255, 255, .5)); }
 

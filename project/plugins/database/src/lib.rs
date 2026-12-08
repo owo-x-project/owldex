@@ -1,5 +1,6 @@
 //! 公式 database プラグイン
 
+mod er;
 mod parser;
 mod scope;
 
@@ -14,6 +15,7 @@ mod bindings {
 
 use bindings::exports::owldex::plugin::{check, command, exporter, manifest, render};
 use bindings::owldex::plugin::{host, types};
+use er::diagram;
 use parser::{Definition, TableDef};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -609,86 +611,6 @@ impl command::Guest for Plugin {
             _ => Err(format!("コマンドがない: {name}")),
         }
     }
-}
-
-fn xml(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&apos;")
-}
-
-fn diagram(rows: &[Entry]) -> String {
-    use std::fmt::Write as _;
-    let width = 1200;
-    let mut positions = BTreeMap::new();
-    let mut y = 20;
-    for row in rows {
-        let height = 54 + 20 * (row.table_def.columns.len() + row.table_def.relations.len());
-        positions.insert(
-            (
-                row.owner.clone(),
-                row.source.clone(),
-                row.table_def.id.clone(),
-            ),
-            (y, height),
-        );
-        y += height + 34;
-    }
-    let mut out = format!(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {width} {}\" role=\"img\" aria-label=\"ER 図\"><title>ER 図</title>",
-        y.max(70)
-    );
-    for row in rows {
-        let (y, height) = positions[&(
-            row.owner.clone(),
-            row.source.clone(),
-            row.table_def.id.clone(),
-        )];
-        let _ = write!(
-            out,
-            "<rect x=\"20\" y=\"{y}\" width=\"580\" height=\"{height}\" rx=\"5\" fill=\"#f0f4fa\" stroke=\"#52647a\"/><text x=\"30\" y=\"{}\" font-size=\"15\" font-weight=\"bold\" fill=\"#18283c\">{}</text>",
-            y + 22,
-            xml(&format!("{} / {}", row.service, row.table_def.id))
-        );
-        for (i, column) in row.table_def.columns.iter().enumerate() {
-            let _ = write!(
-                out,
-                "<text x=\"30\" y=\"{}\" font-size=\"13\" fill=\"#18283c\">{}</text>",
-                y + 44 + i * 20,
-                xml(column)
-            );
-        }
-        for (i, (target, label)) in row.table_def.relations.iter().enumerate() {
-            let start = y + 44 + 20 * (row.table_def.columns.len() + i);
-            let lane = 640 + (i % 12) * 20;
-            let _ = write!(
-                out,
-                "<text x=\"30\" y=\"{start}\" font-size=\"12\" fill=\"#52647a\">{}</text>",
-                xml(&format!("{label} → {target}"))
-            );
-            if let Some((end, _)) =
-                positions.get(&(row.owner.clone(), row.source.clone(), target.clone()))
-            {
-                let end = end + 18;
-                let _ = write!(
-                    out,
-                    "<path d=\"M600 {start} H{lane} V{end} H600\" fill=\"none\" stroke=\"#52647a\"/>"
-                );
-            } else {
-                let _ = write!(
-                    out,
-                    "<path d=\"M600 {start} H{lane}\" stroke=\"#52647a\" stroke-dasharray=\"4 3\"/><text x=\"{}\" y=\"{}\" font-size=\"12\">{} (外部参照)</text>",
-                    lane + 5,
-                    start,
-                    xml(target)
-                );
-            }
-        }
-    }
-    out.push_str("</svg>");
-    out
 }
 
 impl exporter::Guest for Plugin {

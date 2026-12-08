@@ -55,11 +55,14 @@ claude plugin update owldex@owldex
 | `plan` | AI に書かせる作業計画を `docs/plans/` で管理する |
 | `decisions` | 検討して採らなかった案を `docs/decisions/` に積み重ねる |
 | `estimate` | 要件ごとの工数を見積もり、見積もり表を書き出す |
+| `api` | OpenAPI 3.0 / 3.1 の API 一覧・詳細をノード別に表示し、書き出す |
 | `events` | AsyncAPI と内部イベント定義の検査、ノード別一覧、詳細、書き出し |
 | `diagram` | D2 で描いた図を正本の中に表示する |
 | `pdf` | 正本を PDF に書き出す |
 
 見積もりのプラグインは、使わないなら宣言しないでください。宣言すると、すべての要件に内訳の提案が出ます。
+
+`[plugins.api]` を宣言すると、`*.openapi.yaml` / `*.openapi.json` を正本から参照できます。`api-index::[]` でノード配下の一覧を表示します。専用ページからノードを選び、`owldex export api-csv --target docs/specs/platform` のように書き出せます。
 
 ## UI の開き方
 

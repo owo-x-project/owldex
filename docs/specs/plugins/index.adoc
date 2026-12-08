@@ -30,8 +30,8 @@
 |工数の見積もりと、見積もり表の書き出し。xref:estimate/index.adoc[見積もり] を参照
 
 |`api`
-|付随ファイル `*.openapi.yaml`
-|OpenAPI による API 定義の管理、一覧の表示、書き出し
+|付随ファイル `*.openapi.yaml` / `*.openapi.json`
+|OpenAPI による API 定義の管理、一覧の表示、書き出し。xref:api/index.adoc[API] を参照
 
 |`events`
 |付随ファイル `*.asyncapi.yaml`、`*.asyncapi.json`、`*.events.yaml`
@@ -44,6 +44,7 @@
 
 == ノード
 
+* xref:api/index.adoc[API]
 * xref:decisions/index.adoc[取捨選択の記録]
 * xref:diagram/index.adoc[図]
 * xref:estimate/index.adoc[見積もり]

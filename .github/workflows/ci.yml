@@ -143,7 +143,7 @@ jobs:
           path: ${{ runner.temp }}/plugins
       - name: 同じビルド入力の公式プラグインをテストに使う
         run: |
-          for part in plan decisions estimate diagram pdf events; do
+          for part in plan decisions estimate diagram pdf api events; do
             file="$RUNNER_TEMP/plugins/$part.wasm"
             test -s "$file"
             key=$(printf '%s' "$part" | tr '[:lower:]' '[:upper:]')

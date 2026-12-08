@@ -1,0 +1,5 @@
+= 本番
+:description: 本番の API
+:toc: left
+
+image::service.openapi.yaml[API]

@@ -1,0 +1,10 @@
+= API fixture
+:description: API の検証
+:toc: left
+
+api-index::[]
+
+== ノード
+
+* xref:platform/index.adoc[本番]
+* xref:platform-tools/index.adoc[保守]

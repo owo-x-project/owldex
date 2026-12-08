@@ -1037,6 +1037,21 @@ impl Ctx<'_> {
         let Some(p) = m.ui.pages.iter().find(|p| p.name == name) else {
             return not_found();
         };
+        // index ページで対象を使うプラグインは正本のノードを選べる。
+        let scoped = name == "index" && m.export_formats.iter().any(|f| f.uses_target);
+        let node = if scoped {
+            self.param("scope").unwrap_or_default()
+        } else {
+            ""
+        };
+        if scoped && self.snap.ws.node(node).is_none() {
+            return not_found();
+        }
+        let page_name = if scoped && !node.is_empty() {
+            format!("{name}/docs/specs/{node}")
+        } else {
+            name.to_string()
+        };
         // ページでは、比べる相手を worktree だけから選ぶ。
         let target = self.target(None).ok().flatten();
         let against = match &target {
@@ -1048,7 +1063,7 @@ impl Ctx<'_> {
                 &host,
                 plugin,
                 &RenderTarget::Page {
-                    name: name.to_string(),
+                    name: page_name,
                     against,
                 },
             )
@@ -1056,13 +1071,27 @@ impl Ctx<'_> {
         let main = html! {
             article .doc .plugin-page {
                 h1 { (p.title) }
+                @if scoped {
+                    nav aria-label="対象ノード" {
+                        p { "対象: " (self.node_title(node)) }
+                        ul {
+                            @for n in &self.snap.ws.nodes {
+                                li {
+                                    a href=(self.url_with(&[("scope", Some(&n.path))])) aria-current=[(n.path == node).then_some("true")] {
+                                        (self.node_title(&n.path)) " (" (if n.path.is_empty() { "docs/specs" } else { &n.path }) ")"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 (body)
             }
         };
         let links = self.page_links();
         html_response(self.frame_with_diff(
             p.title.clone(),
-            "",
+            node,
             None,
             vec![],
             links,

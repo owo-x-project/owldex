@@ -1,0 +1,5 @@
+= 保守
+:description: 保守の API
+:toc: left
+
+image::service.openapi.yaml[API]

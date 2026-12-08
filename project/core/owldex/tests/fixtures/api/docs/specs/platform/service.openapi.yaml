@@ -1,0 +1,12 @@
+openapi: 3.1.0
+info:
+  title: 本番
+  version: 1.0.0
+paths:
+  /payments:
+    get:
+      operationId: getPayment
+      summary: API を取得する
+      responses:
+        '200':
+          description: 成功

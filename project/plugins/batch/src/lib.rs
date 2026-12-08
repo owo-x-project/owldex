@@ -268,7 +268,9 @@ fn selected(
             .map(|j| (j.path.clone(), definitions[&j.path].clone()))
             .collect();
         return Ok((
-            jobs.into_iter().map(|job| Entry { job, change: "" }).collect(),
+            jobs.into_iter()
+                .map(|job| Entry { job, change: "" })
+                .collect(),
             files,
         ));
     };
@@ -287,11 +289,12 @@ fn selected(
     let files = after
         .values()
         .map(|j| (format!("current/{}", j.path), definitions[&j.path].clone()))
-        .chain(
-            before
-                .values()
-                .map(|j| (format!("against/{}", j.path), old.definitions[&j.path].clone())),
-        )
+        .chain(before.values().map(|j| {
+            (
+                format!("against/{}", j.path),
+                old.definitions[&j.path].clone(),
+            )
+        }))
         .collect();
     let mut entries = Vec::new();
     for (key, j) in &after {

@@ -47,7 +47,11 @@ impl manifest::Guest for Plugin {
             export_formats: [
                 ("database-dbml", "DBML", "元の DBML 定義"),
                 ("database-csv", "DB 一覧（CSV）", "DB のテーブルごとの CSV"),
-                ("database-markdown", "テーブル一覧（Markdown）", "テーブル一覧の Markdown"),
+                (
+                    "database-markdown",
+                    "テーブル一覧（Markdown）",
+                    "テーブル一覧の Markdown",
+                ),
                 ("database-er-svg", "ER 図（SVG）", "DBML の関係図"),
             ]
             .into_iter()
@@ -72,7 +76,8 @@ impl manifest::Guest for Plugin {
                             "id":{"type":"string","description":"テーブル名 またはテーブルの識別子"}
                         },
                         "additionalProperties":false
-                    }).to_string(),
+                    })
+                    .to_string(),
                 })
                 .collect(),
             ui: manifest::Ui {
@@ -193,7 +198,10 @@ fn explicit_macros(source: &str) -> Vec<(u32, &str)> {
             && let Some((target, attributes)) = call.split_once('[')
             && attributes.ends_with(']')
             && !target.is_empty()
-            && !attributes.trim_end_matches(']').split(',').any(|a| a.trim() == "scope=node")
+            && !attributes
+                .trim_end_matches(']')
+                .split(',')
+                .any(|a| a.trim() == "scope=node")
         {
             out.push((i as u32 + 1, target));
         }
@@ -416,7 +424,14 @@ fn columns(names: &[&str]) -> Vec<types::Column> {
 }
 
 const HEADINGS: &[&str] = &[
-    "DB", "スキーマ", "テーブル", "用途", "カラム数", "所属ノード", "定義元", "差分",
+    "DB",
+    "スキーマ",
+    "テーブル",
+    "用途",
+    "カラム数",
+    "所属ノード",
+    "定義元",
+    "差分",
 ];
 
 fn values(entry: &Entry) -> Vec<String> {
@@ -445,13 +460,17 @@ fn table(rows: &[Entry], target: &str) -> types::Table {
         } else {
             section
         };
-        let detail = entry.table_def.detail.as_object().map(|fields| types::Detail {
-            columns: columns(&["項目", "定義"]),
-            rows: fields
-                .iter()
-                .map(|(key, value)| cells(vec![key.clone(), value.to_string()]))
-                .collect(),
-        });
+        let detail = entry
+            .table_def
+            .detail
+            .as_object()
+            .map(|fields| types::Detail {
+                columns: columns(&["項目", "定義"]),
+                rows: fields
+                    .iter()
+                    .map(|(key, value)| cells(vec![key.clone(), value.to_string()]))
+                    .collect(),
+            });
         groups.entry(name.into()).or_default().push(types::Row {
             cells: cells(values(entry)),
             detail,
@@ -525,7 +544,11 @@ impl command::Guest for Plugin {
             "list" => {
                 let mut output = host::table_markdown(&table(&rows, &selection.target));
                 for row in rows {
-                    output.push_str(&format!("\n- {} — {}\n", row.identifier(), row.table_def.id));
+                    output.push_str(&format!(
+                        "\n- {} — {}\n",
+                        row.identifier(),
+                        row.table_def.id
+                    ));
                 }
                 Ok(output)
             }
@@ -537,7 +560,9 @@ impl command::Guest for Plugin {
                     .ok_or("id を指定する")?;
                 let matches: Vec<_> = rows
                     .iter()
-                    .filter(|r| r.table_def.id == id || r.table_def.name == id || r.identifier() == id)
+                    .filter(|r| {
+                        r.table_def.id == id || r.table_def.name == id || r.identifier() == id
+                    })
                     .collect();
                 match matches.as_slice() {
                     [row] => Ok(format!(
@@ -562,9 +587,12 @@ impl command::Guest for Plugin {
     }
 }
 
-
 fn xml(text: &str) -> String {
-    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;")
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
 }
 
 fn diagram(rows: &[Entry]) -> String {
@@ -574,24 +602,62 @@ fn diagram(rows: &[Entry]) -> String {
     let mut y = 20;
     for row in rows {
         let height = 44 + 20 * row.table_def.columns.len();
-        positions.insert((row.owner.clone(), row.source.clone(), row.table_def.id.clone()), (y, height));
+        positions.insert(
+            (
+                row.owner.clone(),
+                row.source.clone(),
+                row.table_def.id.clone(),
+            ),
+            (y, height),
+        );
         y += height + 34;
     }
-    let mut out = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {width} {}\" role=\"img\" aria-label=\"ER 図\"><title>ER 図</title>", y.max(70));
+    let mut out = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {width} {}\" role=\"img\" aria-label=\"ER 図\"><title>ER 図</title>",
+        y.max(70)
+    );
     for row in rows {
-        let (y, height) = positions[&(row.owner.clone(), row.source.clone(), row.table_def.id.clone())];
-        let _ = write!(out, "<rect x=\"20\" y=\"{y}\" width=\"370\" height=\"{height}\" rx=\"5\" fill=\"#f0f4fa\" stroke=\"#52647a\"/><text x=\"30\" y=\"{}\" font-size=\"15\" font-weight=\"bold\" fill=\"#18283c\">{}</text>", y+22, xml(&format!("{} / {}",row.service,row.table_def.id)));
+        let (y, height) = positions[&(
+            row.owner.clone(),
+            row.source.clone(),
+            row.table_def.id.clone(),
+        )];
+        let _ = write!(
+            out,
+            "<rect x=\"20\" y=\"{y}\" width=\"370\" height=\"{height}\" rx=\"5\" fill=\"#f0f4fa\" stroke=\"#52647a\"/><text x=\"30\" y=\"{}\" font-size=\"15\" font-weight=\"bold\" fill=\"#18283c\">{}</text>",
+            y + 22,
+            xml(&format!("{} / {}", row.service, row.table_def.id))
+        );
         for (i, column) in row.table_def.columns.iter().enumerate() {
-            let _ = write!(out, "<text x=\"30\" y=\"{}\" font-size=\"13\" fill=\"#18283c\">{}</text>", y+44+i*20,xml(column));
+            let _ = write!(
+                out,
+                "<text x=\"30\" y=\"{}\" font-size=\"13\" fill=\"#18283c\">{}</text>",
+                y + 44 + i * 20,
+                xml(column)
+            );
         }
         for (i, (target, label)) in row.table_def.relations.iter().enumerate() {
             let start = y + 18;
             let lane = 420 + (i % 12) * 20;
-            if let Some((end, _)) = positions.get(&(row.owner.clone(), row.source.clone(), target.clone())) {
+            if let Some((end, _)) =
+                positions.get(&(row.owner.clone(), row.source.clone(), target.clone()))
+            {
                 let end = end + 18;
-                let _ = write!(out, "<path d=\"M390 {start} H{lane} V{end} H390\" fill=\"none\" stroke=\"#52647a\"/><text x=\"{}\" y=\"{}\" font-size=\"12\" fill=\"#52647a\">{}</text>", lane+5,start-3,xml(label));
+                let _ = write!(
+                    out,
+                    "<path d=\"M390 {start} H{lane} V{end} H390\" fill=\"none\" stroke=\"#52647a\"/><text x=\"{}\" y=\"{}\" font-size=\"12\" fill=\"#52647a\">{}</text>",
+                    lane + 5,
+                    start - 3,
+                    xml(label)
+                );
             } else {
-                let _ = write!(out, "<path d=\"M390 {start} H{lane}\" stroke=\"#52647a\" stroke-dasharray=\"4 3\"/><text x=\"{}\" y=\"{}\" font-size=\"12\">{} (外部参照)</text>", lane+5,start,xml(target));
+                let _ = write!(
+                    out,
+                    "<path d=\"M390 {start} H{lane}\" stroke=\"#52647a\" stroke-dasharray=\"4 3\"/><text x=\"{}\" y=\"{}\" font-size=\"12\">{} (外部参照)</text>",
+                    lane + 5,
+                    start,
+                    xml(target)
+                );
             }
         }
     }
@@ -636,7 +702,10 @@ impl exporter::Guest for Plugin {
                         }
                     }
                 }
-                Ok(files.into_iter().map(|(path, source)| file(path, source)).collect())
+                Ok(files
+                    .into_iter()
+                    .map(|(path, source)| file(path, source))
+                    .collect())
             }
             _ => Err(format!("書き出し形式がない: {format}")),
         }
@@ -661,7 +730,11 @@ impl render::Guest for Plugin {
     fn render(target: render::Target) -> Result<Option<render::Fragment>, String> {
         let output = match target {
             render::Target::Page(call) => {
-                let node = call.name.strip_prefix("index/").or_else(|| call.name.strip_prefix("er/")).unwrap_or(scope::ROOT);
+                let node = call
+                    .name
+                    .strip_prefix("index/")
+                    .or_else(|| call.name.strip_prefix("er/"))
+                    .unwrap_or(scope::ROOT);
                 let selection = Selection::load(Some(node), call.against.as_deref())?;
                 if call.name == "er" || call.name.starts_with("er/") {
                     return Ok(Some(render::Fragment::Diagram(diagram(&selection.rows()))));
@@ -671,9 +744,16 @@ impl render::Guest for Plugin {
             render::Target::BlockMacro(call) => {
                 let owner = scope::parent(&call.document);
                 if call.target.is_empty()
-                    || call.attributes.iter().any(|a| a.name == "scope" && a.value == "node")
+                    || call
+                        .attributes
+                        .iter()
+                        .any(|a| a.name == "scope" && a.value == "node")
                 {
-                    let node = if call.target.is_empty() { owner } else { &call.target };
+                    let node = if call.target.is_empty() {
+                        owner
+                    } else {
+                        &call.target
+                    };
                     let selection = Selection::load(Some(node), None)?;
                     table(&selection.rows(), node)
                 } else {
@@ -683,7 +763,9 @@ impl render::Guest for Plugin {
             }
             render::Target::AttachedImage(call) => {
                 let owner = scope::parent(&call.path);
-                return Ok(Some(render::Fragment::Diagram(diagram(&file_rows(&call.path, owner)?))))
+                return Ok(Some(render::Fragment::Diagram(diagram(&file_rows(
+                    &call.path, owner,
+                )?))));
             }
             render::Target::AttachedFileView(path) => {
                 let owner = scope::parent(&path);
@@ -709,10 +791,15 @@ mod tests {
     #[test]
     fn nested_scope_and_empty_node() {
         let mut catalog = Catalog::default();
-        catalog.nodes = ["docs/specs", "docs/specs/a", "docs/specs/a/empty", "docs/specs/ab"]
-            .into_iter()
-            .map(str::to_string)
-            .collect();
+        catalog.nodes = [
+            "docs/specs",
+            "docs/specs/a",
+            "docs/specs/a/empty",
+            "docs/specs/ab",
+        ]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
         for owner in ["docs/specs/a", "docs/specs/a/deep", "docs/specs/ab"] {
             catalog.contracts.push(Contract {
                 owner: owner.into(),
@@ -726,13 +813,18 @@ mod tests {
         }
         assert_eq!(catalog.scoped("docs/specs/a").count(), 2);
         assert_eq!(catalog.scoped("docs/specs/a/empty").count(), 0);
-        assert_eq!(explicit_macros("database-index::docs/specs/a[scope=node]\ndatabase-index::x.dbml[]"), [(2, "x.dbml")]);
+        assert_eq!(
+            explicit_macros("database-index::docs/specs/a[scope=node]\ndatabase-index::x.dbml[]"),
+            [(2, "x.dbml")]
+        );
     }
 
     // owldex-test: plugins.database.guide
     #[test]
     fn instructions_fit_and_have_no_final_punctuation() {
-        let index = format!("[database]\n{SUMMARY}\n- {WHEN}は、owldex://guide/database/writing を読んでから進める");
+        let index = format!(
+            "[database]\n{SUMMARY}\n- {WHEN}は、owldex://guide/database/writing を読んでから進める"
+        );
         assert!(index.chars().count() <= 300);
         for line in include_str!("writing.txt").lines() {
             assert!(!line.ends_with(['。', '、']));

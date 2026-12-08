@@ -99,7 +99,7 @@ pub fn parse(source: &str) -> Result<Definition, String> {
                 relation_details.push(source[r.span_range.clone()].to_owned());
             }
             if lhs == id {
-                relations.push((rhs, format!("{:?}", r.rel)));
+                relations.push((rhs, source[r.span_range.clone()].trim().to_owned()));
             }
         }
         let mut columns = Vec::new();
@@ -115,7 +115,10 @@ pub fn parse(source: &str) -> Result<Definition, String> {
                 detail["説明"] = json!(s.note);
                 detail["設定"] = json!(source[s.span_range.clone()]);
                 for r in &s.refs {
-                    relations.push((ref_id(&r.rhs, &aliases), format!("{:?}", r.rel)));
+                    relations.push((
+                        ref_id(&r.rhs, &aliases),
+                        format!("{} {:?}", c.name.to_string, r.rel),
+                    ));
                 }
             }
             column_details.push(detail);

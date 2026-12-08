@@ -39,13 +39,9 @@ fn database_wasm_list_and_export() {
     std::fs::write(root.join(".gitignore"), "/database.wasm\n/.owldex/\n").unwrap();
     git(&root, &["add", "-A"]);
     git(&root, &["commit", "-q", "-m", "fixture"]);
-    let (mut mcp, init) = Mcp::start(&root);
-    assert!(
-        init["instructions"]
-            .as_str()
-            .unwrap()
-            .contains("[database]")
-    );
+    let (mut mcp, _) = Mcp::start(&root);
+    let resources = mcp.request("resources/list", json!({}));
+    assert!(resources.to_string().contains("owldex://guide/database/writing"));
     let list = mcp.text("database_list", json!({"target":"docs/specs/platform"}));
     assert!(list.contains("payments"), "{list}");
     assert!(!list.contains("tools"), "{list}");

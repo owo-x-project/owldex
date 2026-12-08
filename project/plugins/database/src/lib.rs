@@ -491,6 +491,30 @@ fn table(rows: &[Entry], target: &str) -> types::Table {
     }
 }
 
+fn page_table(rows: &[Entry], target: &str) -> types::Table {
+    let mut table = table(rows, target);
+    for row in table.groups.iter_mut().flat_map(|g| &mut g.rows) {
+        if let types::Cell::Text(owner) = &row.cells[5]
+            && let Some(relative) = owner.strip_prefix(scope::ROOT)
+        {
+            let relative = relative.trim_start_matches('/');
+            row.cells[5] = types::Cell::Link(types::LinkCell {
+                text: owner.clone(),
+                href: format!("../../specs/{relative}/"),
+            });
+        }
+        if let types::Cell::Text(path) = &row.cells[6]
+            && let Some(relative) = path.strip_prefix("docs/specs/")
+        {
+            row.cells[6] = types::Cell::Link(types::LinkCell {
+                text: path.clone(),
+                href: format!("../../files/{relative}"),
+            });
+        }
+    }
+    table
+}
+
 fn csv(rows: &[Entry]) -> String {
     fn line(values: impl IntoIterator<Item = String>) -> String {
         values
@@ -739,7 +763,7 @@ impl render::Guest for Plugin {
                 if call.name == "er" || call.name.starts_with("er/") {
                     return Ok(Some(render::Fragment::Diagram(diagram(&selection.rows()))));
                 }
-                table(&selection.rows(), node)
+                page_table(&selection.rows(), node)
             }
             render::Target::BlockMacro(call) => {
                 let owner = scope::parent(&call.document);

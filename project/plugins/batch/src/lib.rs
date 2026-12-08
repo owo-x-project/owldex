@@ -46,7 +46,7 @@ impl manifest::Guest for Plugin {
             }).collect(),
             ui: manifest::Ui {
                 beside_document: false,
-                pages: vec![manifest::Page { name: "jobs".into(), title: "バッチ・非同期ジョブ".into() }],
+                pages: vec![manifest::Page { name: "nodes".into(), title: "バッチ・非同期ジョブ".into() }],
                 attached_file_view: true,
                 custom_elements: vec![],
             },
@@ -69,11 +69,14 @@ enum Tree {
 }
 impl Tree {
     fn files(&self) -> Result<Vec<String>, String> {
-        match self {
+        match match self {
             Self::Current => host::list_files(ROOT),
             Self::Other(w) => w.list_files(ROOT),
+        } {
+            Ok(files) => Ok(files),
+            Err(host::FileError::NotFound) => Ok(vec![]),
+            Err(e) => Err(format!("{e:?}")),
         }
-        .map_err(|e| format!("{e:?}"))
     }
     fn read(&self, p: &str) -> Result<String, String> {
         match self {
@@ -152,7 +155,8 @@ fn other_macros(source: &str, path: &str, out: &mut Vec<(String, String)>) {
 // owldex-impl: plugins.batch.scope
 fn load(tree: &Tree) -> Result<Catalog, String> {
     let files = tree.files()?;
-    let nodes = tree.nodes(&files);
+    let mut nodes = tree.nodes(&files);
+    nodes.insert(ROOT.into());
     let mut registered = BTreeMap::new();
     for path in &files {
         if path.ends_with(SUFFIX) {
@@ -473,8 +477,28 @@ fn file_entries(path: &str) -> Result<Vec<Entry>, String> {
 impl render::Guest for Plugin {
     fn render(target: render::Target) -> Result<Option<render::Fragment>, String> {
         let (entries, scope) = match target {
-            render::Target::Page(c) if c.name == "jobs" => {
-                (selected(None, c.against.as_deref())?.0, ROOT.into())
+            render::Target::Page(c) if c.name == "nodes" || c.name.starts_with("nodes:") => {
+                let scope = c.name.strip_prefix("nodes:").unwrap_or(ROOT);
+                let (entries, _) = selected(Some(scope), c.against.as_deref())?;
+                let mut table = table(&entries, scope);
+                for row in table.groups.iter_mut().flat_map(|g| &mut g.rows) {
+                    if let types::Cell::Text(node) = &row.cells[5] {
+                        let path = node.strip_prefix(ROOT).unwrap_or_default().trim_start_matches('/');
+                        row.cells[5] = types::Cell::Link(types::LinkCell {
+                            text: node.clone(),
+                            href: format!("../../specs/{path}"),
+                        });
+                    }
+                    if let types::Cell::Text(path) = &row.cells[6]
+                        && let Some(rel) = path.strip_prefix("docs/specs/")
+                    {
+                        row.cells[6] = types::Cell::Link(types::LinkCell {
+                            text: path.clone(),
+                            href: format!("../../files/{rel}"),
+                        });
+                    }
+                }
+                return Ok(Some(render::Fragment::Table(table)));
             }
             render::Target::AttachedImage(c) => (file_entries(&c.path)?, ROOT.into()),
             render::Target::AttachedFileView(p) => (file_entries(&p)?, ROOT.into()),

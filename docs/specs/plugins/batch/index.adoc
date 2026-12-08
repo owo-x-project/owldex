@@ -28,6 +28,7 @@ batch-index::[] は現在のノード配下、明示的なノードは scope=nod
 
 [[plugins.batch.views]]同じ定義から一覧と詳細を表示する::
 一覧と詳細は同じ解析結果から標準の表で表示する。
+専用ページは実際のノードツリーから範囲を選び、直下の子ノードごとにまとめ、対象範囲を書き出しに引き継ぐ。
 MCP は batch_list と batch_show を提供する。target でノード、against で比較相手、id でジョブを指定する。
 
 [[plugins.batch.export]]ジョブの契約を書き出す::

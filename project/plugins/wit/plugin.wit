@@ -469,7 +469,7 @@ interface render {
 
     /// プラグインのページ
     record page-call {
-        /// manifest の page の name
+        /// manifest の page の name。name が nodes の場合は nodes:<worktree 相対ノードパス> を渡す。
         name: string,
         /// UI で差分を表示している間の、比べる相手の worktree の名前（メインの worktree は main）。
         /// 相手が worktree でなければ none

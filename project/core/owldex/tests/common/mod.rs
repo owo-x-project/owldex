@@ -107,6 +107,15 @@ pub fn estimate_wasm() -> PathBuf {
     build_plugin(&dir, &dir.join("target"), "owldex_plugin_estimate.wasm")
 }
 
+/// 公式プラグイン `batch` の wasm。
+pub fn batch_wasm() -> PathBuf {
+    if let Some(path) = std::env::var_os("OWLDEX_TEST_BATCH_WASM") {
+        return PathBuf::from(path);
+    }
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/batch");
+    build_plugin(&dir, &dir.join("target"), "owldex_plugin_batch.wasm")
+}
+
 /// 公式プラグイン `pdf` の wasm。
 pub fn pdf_wasm() -> PathBuf {
     if let Some(path) = std::env::var_os("OWLDEX_TEST_PDF_WASM") {

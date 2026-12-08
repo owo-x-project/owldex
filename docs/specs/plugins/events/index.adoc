@@ -1,0 +1,27 @@
+= イベント契約
+:description: AsyncAPI と内部イベントの定義、一覧、検査と出力
+:toc: left
+
+メッセージ通信とアプリケーション内部のイベントを、責務を持つノードの定義として管理する。
+
+== 要件
+
+[[plugins.events.messaging]]メッセージ通信の契約を管理する::
+AsyncAPI 3.0.0 の YAML と JSON から送受信操作とメッセージを読み取る。同一ファイル内の参照を解決する。2 系と外部スキーマ参照は検査で未対応と示す。発火元と受信先は操作の向きを対象アプリケーションに対して解釈し、書かれていない相手や配送保証を推測しない。
+
+[[plugins.events.internal]]アプリケーション内部のイベントを管理する::
+`*.events.yaml` の version: 1 と events 配列を読む。name、summary、emitter、listeners、trigger、payload、delivery を必須とし、cancelable、bubbles、ordering、description は任意とする。同じ定義の発火元とイベント名の組は一意とする。受信者が不特定なら listeners は空配列とし、description に契約を書く。
+
+[[plugins.events.scope]]ノードの範囲で一覧と詳細を表示する::
+付随ファイルと正本から明示的に参照した同じ worktree の定義を扱う。`events-index::[]` は現在のノード、`events-index::docs/specs/development[scope=node]` は指定したノードの配下を集約する。`events-index::相対パス[]` は文書を基準に既存定義を参照する。専用ページはノードを選び、直下の子ノードごとに一覧をまとめる。一覧と詳細は同じ解析結果を使う。MCP の events_list、events_show は target で対象を選ぶ。曖昧なイベント名は候補を示す。
+
+[[plugins.events.output]]対象のイベントを出力する::
+CSV、Markdown、AsyncAPI または内部イベントの元の定義を、選んだノードと子孫に限定して書き出す。元の定義はファイルごとに保持する。worktree 比較では項目の追加、変更、削除を示す。
+
+[[plugins.events.guide]]AI にイベントの書き方を案内する::
+要約とインデクスは見出しを含めて 300 文字以内とし、通信契約と内部イベントの書き方を例とともに案内する。
++
+[source,rust]
+----
+include::../../../../project/plugins/events/src/guide.rs[tag=instructions]
+----

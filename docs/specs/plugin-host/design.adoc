@@ -424,3 +424,7 @@ WIT のパッケージは `owldex:plugin@<版>` とし、semver に従う。
 
 これで xref:requirements.adoc#plugin-host.storage[wasm の実体をメインの worktree に 1 組だけ置くこと] を満たす。
 
+
+== ノード別の一覧ページ
+
+`node-index` を宣言したページでは、本体のノードツリーから対象を選べる。対象を選んだときは render のページ名に `/docs/specs/<ノード>` を付ける。指定しない場合は `node-index` のままとする。書き出しの既定の対象も同じノードにする。WIT の型は変更しない。

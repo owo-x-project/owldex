@@ -1,0 +1,267 @@
+//! イベント契約を同じデータ型に読み込む
+
+use serde_json::Value;
+use std::collections::BTreeSet;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Event {
+    pub id: String,
+    pub name: String,
+    pub summary: String,
+    pub emitter: String,
+    pub listeners: String,
+    pub trigger: String,
+    pub category: String,
+    pub detail: Value,
+}
+
+fn string(v: &Value, key: &str) -> String {
+    v[key].as_str().unwrap_or_default().to_string()
+}
+
+fn required(v: &Value, key: &str) -> Result<String, String> {
+    v[key]
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+        .map(str::to_string)
+        .ok_or_else(|| format!("{key} は空でない文字列にする"))
+}
+
+fn resolve<'a>(root: &'a Value, mut v: &'a Value) -> Result<&'a Value, String> {
+    let mut seen = BTreeSet::new();
+    while let Some(reference) = v.get("$ref") {
+        let path = reference
+            .as_str()
+            .and_then(|s| s.strip_prefix('#'))
+            .ok_or("外部参照には対応していない")?;
+        if !seen.insert(path) {
+            return Err(format!("参照が循環している: {path}"));
+        }
+        v = root
+            .pointer(path)
+            .ok_or_else(|| format!("参照先がない: {path}"))?;
+    }
+    Ok(v)
+}
+
+fn check_refs(root: &Value, v: &Value) -> Result<(), String> {
+    if let Some(reference) = v.get("$ref") {
+        let path = reference
+            .as_str()
+            .and_then(|s| s.strip_prefix('#'))
+            .ok_or("外部参照には対応していない")?;
+        if root.pointer(path).is_none() {
+            return Err(format!("参照先がない: {path}"));
+        }
+    }
+    match v {
+        Value::Object(map) => {
+            for child in map.values() {
+                check_refs(root, child)?;
+            }
+        }
+        Value::Array(list) => {
+            for child in list {
+                check_refs(root, child)?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+pub fn parse(text: &str) -> Result<Vec<Event>, String> {
+    let yaml: serde_yaml::Value = serde_yaml::from_str(text).map_err(|e| e.to_string())?;
+    let root = serde_json::to_value(yaml).map_err(|e| e.to_string())?;
+    check_refs(&root, &root)?;
+    if root.get("asyncapi").is_some() {
+        messaging(&root)
+    } else {
+        internal(&root)
+    }
+}
+
+// owldex-impl: plugins.events.internal
+fn internal(root: &Value) -> Result<Vec<Event>, String> {
+    if root["version"].as_u64() != Some(1) {
+        return Err("内部イベントの version は 1 にする".into());
+    }
+    let events = root["events"].as_array().ok_or("events は配列にする")?;
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
+    for v in events {
+        let name = required(v, "name")?;
+        let emitter = required(v, "emitter")?;
+        if !seen.insert((emitter.clone(), name.clone())) {
+            return Err(format!("イベントが重複している: {emitter}/{name}"));
+        }
+        let summary = required(v, "summary")?;
+        let trigger = required(v, "trigger")?;
+        let delivery = required(v, "delivery")?;
+        if !matches!(delivery.as_str(), "synchronous" | "asynchronous" | "unknown") {
+            return Err(format!("不明な delivery: {delivery}"));
+        }
+        let listeners = v["listeners"]
+            .as_array()
+            .ok_or("listeners は配列にする")?
+            .iter()
+            .map(|s| s.as_str().filter(|s| !s.trim().is_empty()).ok_or("listeners の要素は文字列にする"))
+            .collect::<Result<Vec<_>, _>>()?;
+        if listeners.is_empty() && string(v, "description").trim().is_empty() {
+            return Err("受信者が不特定の場合は description に契約を書く".into());
+        }
+        if !v["payload"].is_object() && !v["payload"].is_boolean() {
+            return Err("payload は JSON Schema にする".into());
+        }
+        for key in ["cancelable", "bubbles"] {
+            if v.get(key).is_some_and(|x| !x.is_boolean()) {
+                return Err(format!("{key} は真偽値にする"));
+            }
+        }
+        for key in ["ordering", "description"] {
+            if v.get(key).is_some_and(|x| !x.is_string()) {
+                return Err(format!("{key} は文字列にする"));
+            }
+        }
+        if v.as_object().is_some_and(|m| {
+            m.keys().any(|k| {
+                !matches!(
+                    k.as_str(),
+                    "name" | "summary" | "emitter" | "listeners" | "trigger" | "payload"
+                        | "delivery" | "cancelable" | "bubbles" | "ordering" | "description"
+                )
+            })
+        }) {
+            return Err(format!("未対応のイベント項目: {name}"));
+        }
+        out.push(Event {
+            id: serde_json::json!([emitter, name]).to_string(),
+            name,
+            summary,
+            emitter,
+            listeners: listeners.join(", "),
+            trigger,
+            category: "internal".into(),
+            detail: v.clone(),
+        });
+    }
+    Ok(out)
+}
+
+// owldex-impl: plugins.events.messaging
+fn messaging(root: &Value) -> Result<Vec<Event>, String> {
+    if root["asyncapi"].as_str() != Some("3.0.0") {
+        return Err("対応する AsyncAPI は 3.0.0 のみ".into());
+    }
+    let application = required(&root["info"], "title")?;
+    required(&root["info"], "version")?;
+    let mut out = Vec::new();
+    let Some(operations) = root.get("operations") else {
+        return Ok(out);
+    };
+    let operations = operations.as_object().ok_or("operations はオブジェクトにする")?;
+    for (op_id, value) in operations {
+        let op = resolve(root, value)?;
+        let action = required(op, "action")?;
+        if !matches!(action.as_str(), "send" | "receive") {
+            return Err(format!("{op_id}: action は send または receive にする"));
+        }
+        let channel = resolve(root, &op["channel"])?;
+        let channel_messages = channel["messages"].as_object().ok_or("channel.messages がない")?;
+        let messages: Vec<&Value> = match op.get("messages") {
+            Some(v) => v.as_array().ok_or("messages は配列にする")?.iter().collect(),
+            None => channel_messages.values().collect(),
+        };
+        let mut seen = BTreeSet::new();
+        for (i, msg) in messages.into_iter().enumerate() {
+            let message = resolve(root, msg)?;
+            if !message.is_object() {
+                return Err(format!("{op_id}: メッセージがオブジェクトでない"));
+            }
+            let name = message["name"]
+                .as_str()
+                .or_else(|| message["title"].as_str())
+                .or_else(|| msg["$ref"].as_str().and_then(|s| s.rsplit('/').next()))
+                .unwrap_or(op_id)
+                .to_string();
+            let key = msg["$ref"].as_str().map(str::to_string).unwrap_or_else(|| i.to_string());
+            if !seen.insert(key.clone()) {
+                return Err(format!("{op_id}: メッセージが重複している"));
+            }
+            let (emitter, listeners) = if action == "send" {
+                (application.clone(), String::new())
+            } else {
+                (String::new(), application.clone())
+            };
+            let summary = message["summary"]
+                .as_str()
+                .or_else(|| op["summary"].as_str())
+                .unwrap_or_default()
+                .to_string();
+            out.push(Event {
+                id: serde_json::json!([op_id, key]).to_string(),
+                name,
+                summary,
+                emitter,
+                listeners,
+                trigger: string(op, "description"),
+                category: format!("AsyncAPI {action}"),
+                detail: serde_json::json!({
+                    "operation": op,
+                    "channel": channel,
+                    "message": message,
+                    "servers": root["servers"],
+                    "components": root["components"],
+                }),
+            });
+        }
+    }
+    Ok(out)
+}
+
+pub fn in_scope(owner: &str, target: &str) -> bool {
+    owner == target || owner.strip_prefix(target).is_some_and(|s| s.starts_with('/'))
+}
+
+pub fn group(owner: &str, target: &str) -> String {
+    if owner == target {
+        return target.to_string();
+    }
+    let relative = owner.strip_prefix(target).unwrap_or(owner).trim_start_matches('/');
+    format!("{target}/{}", relative.split('/').next().unwrap_or_default())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // owldex-test: plugins.events.messaging
+    // owldex-test: plugins.events.internal
+    // owldex-test: plugins.events.guide
+    #[test]
+    fn guide_examples_parse() {
+        for guide in [crate::guide::MESSAGING, crate::guide::INTERNAL] {
+            let example = guide.split("~~~yaml\n").nth(1);
+            let example = example.or_else(|| guide.split("\x60\x60\x60yaml\n").nth(1)).unwrap();
+            let text = example.split("\x60\x60\x60").next().unwrap();
+            assert_eq!(parse(text).unwrap().len(), 1);
+        }
+    }
+
+    // owldex-test: plugins.events.scope
+    #[test]
+    fn node_boundaries() {
+        assert!(in_scope("docs/specs/a/b/c", "docs/specs/a"));
+        assert!(!in_scope("docs/specs/ab", "docs/specs/a"));
+        assert!(!in_scope("docs/specs/b/a", "docs/specs/a"));
+        assert_eq!(group("docs/specs/a/b/c", "docs/specs/a"), "docs/specs/a/b");
+    }
+
+    #[test]
+    fn rejects_invalid_contracts() {
+        assert!(parse("asyncapi: 2.6.0").is_err());
+        assert!(parse("version: 1\nevents: [{}]").is_err());
+        assert!(parse("version: 1\nversion: 1\nevents: []").is_err());
+        assert!(parse("version: 1\nevents: []\nref: {$ref: '#/missing'}").is_err());
+    }
+}

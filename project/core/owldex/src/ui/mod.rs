@@ -1037,6 +1037,21 @@ impl Ctx<'_> {
         let Some(p) = m.ui.pages.iter().find(|p| p.name == name) else {
             return not_found();
         };
+        // node-index は対象ノードを選べるページの共通規約。
+        let scoped = name == "node-index";
+        let selected = if scoped {
+            self.param("node").unwrap_or("")
+        } else {
+            ""
+        };
+        if scoped && self.snap.ws.node(selected).is_none() {
+            return not_found();
+        }
+        let page_name = if scoped && !selected.is_empty() {
+            format!("{name}/docs/specs/{selected}")
+        } else {
+            name.to_string()
+        };
         // ページでは、比べる相手を worktree だけから選ぶ。
         let target = self.target(None).ok().flatten();
         let against = match &target {
@@ -1048,7 +1063,7 @@ impl Ctx<'_> {
                 &host,
                 plugin,
                 &RenderTarget::Page {
-                    name: name.to_string(),
+                    name: page_name,
                     against,
                 },
             )
@@ -1056,13 +1071,25 @@ impl Ctx<'_> {
         let main = html! {
             article .doc .plugin-page {
                 h1 { (p.title) }
+                @if scoped {
+                    label {
+                        "対象ノード "
+                        select data-nav aria-label="対象ノード" {
+                            @for n in &self.snap.ws.nodes {
+                                option value=(self.url_with(&[("node", Some(&n.path))])) selected[n.path == selected] {
+                                    (self.node_title(&n.path)) " — docs/specs/" (n.path)
+                                }
+                            }
+                        }
+                    }
+                }
                 (body)
             }
         };
         let links = self.page_links();
         html_response(self.frame_with_diff(
             p.title.clone(),
-            "",
+            selected,
             None,
             vec![],
             links,

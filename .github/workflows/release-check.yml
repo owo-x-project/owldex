@@ -64,7 +64,7 @@ jobs:
         run: |
           mkdir -p "$CLAUDE_PROJECT_DIR/docs"
           git init -q "$CLAUDE_PROJECT_DIR"
-          printf '[plugins.%s]\n\n' plan decisions estimate diagram pdf > "$CLAUDE_PROJECT_DIR/docs/owldex.toml"
+          printf '[plugins.%s]\n\n' plan decisions estimate diagram pdf events > "$CLAUDE_PROJECT_DIR/docs/owldex.toml"
 
       - name: 起動時のフックを sh か Git Bash で起動する
         if: ${{ !matrix.no_git_bash }}
@@ -93,7 +93,7 @@ jobs:
           ls -la "$CLAUDE_PLUGIN_DATA/$VERSION"
           test -f "$CLAUDE_PLUGIN_DATA/$VERSION/$exe"
           ls -la "$CLAUDE_PROJECT_DIR/.owldex/plugins"
-          for p in plan decisions estimate diagram pdf; do
+          for p in plan decisions estimate diagram pdf events; do
             test -f "$CLAUDE_PROJECT_DIR/.owldex/plugins/$p.wasm"
             jq -e --arg version "$VERSION" '.source.version == $version' "$CLAUDE_PROJECT_DIR/.owldex/plugins/$p.manifest.json"
           done

@@ -186,13 +186,22 @@ jobs:
       - working-directory: project/core
         run: cargo test --locked -p owldex --test launcher
 
+  distribution:
+    needs: plan
+    if: needs.plan.outputs.core == 'true'
+    uses: ./.github/workflows/core-build.yml
+    with:
+      commit: ${{ github.sha }}
+
   result:
-    needs: [plan, plugins, core, launcher]
+    needs: [plan, plugins, core, launcher, distribution]
     if: always()
     runs-on: ubuntu-24.04
     steps:
       - name: 必要な検証がすべて成功したことを確かめる
         env:
+          DISTRIBUTION: ${{ needs.distribution.result }}
+          CORE_NEEDED: ${{ needs.plan.outputs.core }}
           PLAN: ${{ needs.plan.result }}
           PLUGINS: ${{ needs.plugins.result }}
           CORE: ${{ needs.core.result }}
@@ -201,6 +210,11 @@ jobs:
           LAUNCHER_NEEDED: ${{ needs.plan.outputs.launcher }}
         run: |
           test "$PLAN" = success
+          if [ "$CORE_NEEDED" = true ]; then
+            test "$DISTRIBUTION" = success
+          else
+            test "$DISTRIBUTION" = skipped
+          fi
           if [ "$INTEGRATION" = true ]; then
             test "$PLUGINS" = success
             test "$CORE" = success

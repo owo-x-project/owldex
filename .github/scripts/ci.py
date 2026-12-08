@@ -10,7 +10,7 @@ from release import PLUGINS
 
 def category(path):
     """不明な入力は共通の変更として扱い、検証を省略しない。"""
-    if path.startswith("project/core/"):
+    if path.startswith("project/core/") or path == ".github/workflows/core-build.yml":
         return "core"
     if path.startswith("project/claude-code/") or path.startswith(".claude-plugin/"):
         return "launcher"

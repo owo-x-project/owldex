@@ -20,13 +20,14 @@ pub fn section<'a>(node: &str, owner: &'a str) -> &'a str {
 }
 
 pub fn resolve(document: &str, target: &str) -> Result<String, String> {
-    if target.is_empty()
-        || target.starts_with('/')
-        || target.contains(['\\', ':', '?', '#', '\0'])
+    if target.is_empty() || target.starts_with('/') || target.contains(['\\', ':', '?', '#', '\0'])
     {
         return Err(format!("worktree 内の相対パスではない: {target}"));
     }
-    let mut parts: Vec<&str> = parent(document).split('/').filter(|p| !p.is_empty()).collect();
+    let mut parts: Vec<&str> = parent(document)
+        .split('/')
+        .filter(|p| !p.is_empty())
+        .collect();
     for part in target.split('/') {
         match part {
             "" | "." => {}
@@ -48,7 +49,10 @@ mod tests {
     #[test]
     fn node_boundaries_and_sections() {
         assert!(contains("docs/specs/platform", "docs/specs/platform/api"));
-        assert!(!contains("docs/specs/platform", "docs/specs/platform-tools"));
+        assert!(!contains(
+            "docs/specs/platform",
+            "docs/specs/platform-tools"
+        ));
         assert!(!contains("docs/specs/platform", "docs/specs/dev/platform"));
         assert_eq!(section("docs/specs", "docs/specs/platform/api"), "platform");
         assert_eq!(section("docs/specs/platform", "docs/specs/platform"), "");

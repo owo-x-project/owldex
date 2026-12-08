@@ -34,7 +34,12 @@ fn string<'a>(value: &'a Value, key: &str) -> &'a str {
 }
 
 /// 同一文書内の参照を展開する。再帰スキーマは参照のまま残す
-fn expand(value: &Value, root: &Value, stack: &mut BTreeSet<String>, depth: usize) -> Result<Value, String> {
+fn expand(
+    value: &Value,
+    root: &Value,
+    stack: &mut BTreeSet<String>,
+    depth: usize,
+) -> Result<Value, String> {
     if depth > 64 {
         return Err("参照またはスキーマの入れ子が深すぎる".into());
     }
@@ -115,8 +120,10 @@ pub fn parse(root: &Value) -> Result<Definition, String> {
         let fields = item.as_object().ok_or("Path Item はオブジェクトで書く")?;
         for (method, operation) in fields {
             if !METHODS.contains(&method.as_str()) {
-                if matches!(method.as_str(), "summary" | "description" | "servers" | "parameters")
-                    || method.starts_with("x-")
+                if matches!(
+                    method.as_str(),
+                    "summary" | "description" | "servers" | "parameters"
+                ) || method.starts_with("x-")
                 {
                     continue;
                 }
@@ -144,7 +151,10 @@ pub fn parse(root: &Value) -> Result<Definition, String> {
             }
             let mut detail = operation.clone();
             let mut parameters = BTreeMap::new();
-            for list in [item.get("parameters"), operation.get("parameters")].into_iter().flatten() {
+            for list in [item.get("parameters"), operation.get("parameters")]
+                .into_iter()
+                .flatten()
+            {
                 let list = list.as_array().ok_or("parameters は配列で書く")?;
                 let mut seen = BTreeSet::new();
                 for p in list {
@@ -177,7 +187,12 @@ pub fn parse(root: &Value) -> Result<Definition, String> {
                 tags: operation
                     .get("tags")
                     .and_then(Value::as_array)
-                    .map(|tags| tags.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "))
+                    .map(|tags| {
+                        tags.iter()
+                            .filter_map(Value::as_str)
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    })
                     .unwrap_or_default(),
                 detail,
             });
@@ -197,7 +212,11 @@ mod tests {
     #[test]
     fn guide_example_and_validation() {
         let guide = include_str!("writing.txt");
-        let yaml = guide.split("~~~yaml").nth(1).or_else(|| guide.split(concat!("\x60\x60\x60", "yaml")).nth(1)).unwrap();
+        let yaml = guide
+            .split("~~~yaml")
+            .nth(1)
+            .or_else(|| guide.split(concat!("\x60\x60\x60", "yaml")).nth(1))
+            .unwrap();
         let source = yaml.split("\x60\x60\x60").next().unwrap().trim();
         let definition = parse(&parse_value(source).unwrap()).unwrap();
         assert_eq!(definition.operations[0].id, "getPayment");

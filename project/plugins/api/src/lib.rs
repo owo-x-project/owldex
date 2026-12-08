@@ -48,7 +48,11 @@ impl manifest::Guest for Plugin {
             export_formats: [
                 ("api-openapi", "OpenAPI", "元の OpenAPI 定義"),
                 ("api-csv", "API 一覧（CSV）", "API の操作ごとの CSV"),
-                ("api-markdown", "API 一覧（Markdown）", "API 一覧の Markdown"),
+                (
+                    "api-markdown",
+                    "API 一覧（Markdown）",
+                    "API 一覧の Markdown",
+                ),
             ]
             .into_iter()
             .map(|(name, label, description)| manifest::ExportFormat {
@@ -72,7 +76,8 @@ impl manifest::Guest for Plugin {
                             "id":{"type":"string","description":"operationId または操作の識別子"}
                         },
                         "additionalProperties":false
-                    }).to_string(),
+                    })
+                    .to_string(),
                 })
                 .collect(),
             ui: manifest::Ui {
@@ -187,7 +192,10 @@ fn explicit_macros(source: &str) -> Vec<(u32, &str)> {
             && let Some((target, attributes)) = call.split_once('[')
             && attributes.ends_with(']')
             && !target.is_empty()
-            && !attributes.trim_end_matches(']').split(',').any(|a| a.trim() == "scope=node")
+            && !attributes
+                .trim_end_matches(']')
+                .split(',')
+                .any(|a| a.trim() == "scope=node")
         {
             out.push((i as u32 + 1, target));
         }
@@ -403,7 +411,14 @@ fn columns(names: &[&str]) -> Vec<types::Column> {
 }
 
 const HEADINGS: &[&str] = &[
-    "サービス", "タグ", "メソッド", "パス", "概要", "所属ノード", "定義元", "差分",
+    "サービス",
+    "タグ",
+    "メソッド",
+    "パス",
+    "概要",
+    "所属ノード",
+    "定義元",
+    "差分",
 ];
 
 fn values(entry: &Entry) -> Vec<String> {
@@ -432,13 +447,17 @@ fn table(rows: &[Entry], target: &str) -> types::Table {
         } else {
             section
         };
-        let detail = entry.operation.detail.as_object().map(|fields| types::Detail {
-            columns: columns(&["項目", "定義"]),
-            rows: fields
-                .iter()
-                .map(|(key, value)| cells(vec![key.clone(), value.to_string()]))
-                .collect(),
-        });
+        let detail = entry
+            .operation
+            .detail
+            .as_object()
+            .map(|fields| types::Detail {
+                columns: columns(&["項目", "定義"]),
+                rows: fields
+                    .iter()
+                    .map(|(key, value)| cells(vec![key.clone(), value.to_string()]))
+                    .collect(),
+            });
         groups.entry(name.into()).or_default().push(types::Row {
             cells: cells(values(entry)),
             detail,
@@ -512,7 +531,11 @@ impl command::Guest for Plugin {
             "list" => {
                 let mut output = host::table_markdown(&table(&rows, &selection.target));
                 for row in rows {
-                    output.push_str(&format!("\n- {} — {}\n", row.identifier(), row.operation.id));
+                    output.push_str(&format!(
+                        "\n- {} — {}\n",
+                        row.identifier(),
+                        row.operation.id
+                    ));
                 }
                 Ok(output)
             }
@@ -585,7 +608,10 @@ impl exporter::Guest for Plugin {
                         }
                     }
                 }
-                Ok(files.into_iter().map(|(path, source)| file(path, source)).collect())
+                Ok(files
+                    .into_iter()
+                    .map(|(path, source)| file(path, source))
+                    .collect())
             }
             _ => Err(format!("書き出し形式がない: {format}")),
         }
@@ -614,9 +640,16 @@ impl render::Guest for Plugin {
             render::Target::BlockMacro(call) => {
                 let owner = scope::parent(&call.document);
                 if call.target.is_empty()
-                    || call.attributes.iter().any(|a| a.name == "scope" && a.value == "node")
+                    || call
+                        .attributes
+                        .iter()
+                        .any(|a| a.name == "scope" && a.value == "node")
                 {
-                    let node = if call.target.is_empty() { owner } else { &call.target };
+                    let node = if call.target.is_empty() {
+                        owner
+                    } else {
+                        &call.target
+                    };
                     let selection = Selection::load(Some(node), None)?;
                     table(&selection.rows(), node)
                 } else {
@@ -652,10 +685,15 @@ mod tests {
     #[test]
     fn nested_scope_and_empty_node() {
         let mut catalog = Catalog::default();
-        catalog.nodes = ["docs/specs", "docs/specs/a", "docs/specs/a/empty", "docs/specs/ab"]
-            .into_iter()
-            .map(str::to_string)
-            .collect();
+        catalog.nodes = [
+            "docs/specs",
+            "docs/specs/a",
+            "docs/specs/a/empty",
+            "docs/specs/ab",
+        ]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
         for owner in ["docs/specs/a", "docs/specs/a/deep", "docs/specs/ab"] {
             catalog.contracts.push(Contract {
                 owner: owner.into(),
@@ -669,13 +707,17 @@ mod tests {
         }
         assert_eq!(catalog.scoped("docs/specs/a").count(), 2);
         assert_eq!(catalog.scoped("docs/specs/a/empty").count(), 0);
-        assert_eq!(explicit_macros("api-index::docs/specs/a[scope=node]\napi-index::x.yaml[]"), [(2, "x.yaml")]);
+        assert_eq!(
+            explicit_macros("api-index::docs/specs/a[scope=node]\napi-index::x.yaml[]"),
+            [(2, "x.yaml")]
+        );
     }
 
     // owldex-test: plugins.api.guide
     #[test]
     fn instructions_fit_and_have_no_final_punctuation() {
-        let index = format!("[api]\n{SUMMARY}\n- {WHEN}は、owldex://guide/api/writing を読んでから進める");
+        let index =
+            format!("[api]\n{SUMMARY}\n- {WHEN}は、owldex://guide/api/writing を読んでから進める");
         assert!(index.chars().count() <= 300);
         for line in include_str!("writing.txt").lines() {
             assert!(!line.ends_with(['。', '、']));

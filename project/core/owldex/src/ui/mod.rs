@@ -1042,12 +1042,44 @@ impl Ctx<'_> {
             Some(Target::Worktree(n, _)) => Some(label_of(n).to_string()),
             _ => None,
         };
+        // 対象を持つ一覧・ER 図では同じノード選択を使う。
+        let scoped =
+            (name == "index" || name == "er") && m.export_formats.iter().any(|f| f.uses_target);
+        let node = if scoped {
+            self.param("scope").unwrap_or_default()
+        } else {
+            ""
+        };
+        let mut nodes = BTreeMap::new();
+        if scoped {
+            nodes.insert(String::new(), self.node_title(""));
+            for n in &self.snap.ws.nodes {
+                nodes.insert(n.path.clone(), self.node_title(&n.path));
+            }
+            if let Some(Target::Worktree(n, _)) = &target
+                && let Some(other) = Snap::take(self.daemon, n)
+            {
+                for n in &other.ws.nodes {
+                    nodes
+                        .entry(n.path.clone())
+                        .or_insert_with(|| n.path.clone());
+                }
+            }
+            if !nodes.contains_key(node) {
+                return not_found();
+            }
+        }
+        let render_name = if scoped && !node.is_empty() {
+            format!("{name}/docs/specs/{node}")
+        } else {
+            name.to_string()
+        };
         let body = self
             .render_plugin(
                 &host,
                 plugin,
                 &RenderTarget::Page {
-                    name: name.to_string(),
+                    name: render_name,
                     against,
                 },
             )
@@ -1055,13 +1087,26 @@ impl Ctx<'_> {
         let main = html! {
             article .doc .plugin-page {
                 h1 { (p.title) }
+                @if scoped {
+                    label {
+                        "対象ノード "
+                        select data-nav aria-label="対象ノード" {
+                            @for (path, title) in &nodes {
+                                option value=(self.url_with(&[("scope", Some(path))])) selected[path == node] {
+                                    @if path.is_empty() { "全体" }
+                                    @else { (path) " — " (title) }
+                                }
+                            }
+                        }
+                    }
+                }
                 (body)
             }
         };
         let links = self.page_links();
         html_response(self.frame_with_diff(
             p.title.clone(),
-            "",
+            node,
             None,
             vec![],
             links,

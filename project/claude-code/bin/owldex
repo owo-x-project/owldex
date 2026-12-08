@@ -4,14 +4,14 @@
 # 版の番号とチェックサムは、リリースのときに書き込む。
 set -u
 
-version="0.2.0"
+version="0.3.0"
 export OWLDEX_RELEASE_VERSION="$version"
 base_url="https://github.com/owo-x-project/owldex/releases/download"
-sha256_x86_64_unknown_linux_musl="f9c60ccd8eefa8979eec765fb140ec0ceab2654728963c1bdb5b0dc43f121e80"
-sha256_aarch64_unknown_linux_musl="edc31034d843072f99460cb22c18f1908aeabe08e27f1c9560b5881f1f2c1dc2"
-sha256_x86_64_apple_darwin="98bd94cccf139996db47964c8e28cde0ea1fdfc5fee6b129b3b8af484cc6ae9f"
-sha256_aarch64_apple_darwin="6a4e5c79bd94c6a9a9481180d52e3afa1bde7c86e3edb586f4d24d7a1162f250"
-sha256_x86_64_pc_windows_msvc="ced4d602e091a76b512f30253be099f28a9cae0c692fae3ab7c968ea19a54b32"
+sha256_x86_64_unknown_linux_musl="961020408441ab31e4c8ac662e3e28b2f844379d2e4dd7f42bff3c0f85f5b0e9"
+sha256_aarch64_unknown_linux_musl="0b52fc06df18e51a53fb4dc36c17572816495b79f71fcfec3d39bc60c31ab55f"
+sha256_x86_64_apple_darwin="73c8a2a30cabe97060245d2b5b8ab09e564077353b793ff0657b7c72e87efc16"
+sha256_aarch64_apple_darwin="7daef5f6c5a936232ec9390198909de2858850610aa1c1f5ec1c35c0f48599ae"
+sha256_x86_64_pc_windows_msvc="015d4a2acafa2952aece86c9348f1dac6e69e0e338ea0c58bc9fc70e2551bafe"
 
 die() {
 	echo "owldex: $*" >&2

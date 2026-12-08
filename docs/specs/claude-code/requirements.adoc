@@ -31,8 +31,8 @@ MCP のツールが書くのは、書き出しのツールが書き出し先に�
 正本と `docs/` の配下のファイルの中身は、AI が Edit と Write で書く。
 
 [[claude-code.mcp-instructions]]有効なプラグインに応じた案内を渡す::
-MCP サーバーは、本体とそのリポジトリで有効なプラグインの要約と、何をするときにどの書き方を読むかを、サーバーの指示文として渡す。
-書き方の中身は、MCP のリソースとして渡す。
+起動時、会話の圧縮後、サブエージェントの起動時のフックで、本体とそのリポジトリで有効なプラグインの要約と、何をするときにどの書き方を読むかを渡す。
+案内の全体と書き方の中身は MCP のリソースとして渡す。MCP サーバーの指示文はプラグインの数に依存しない。
 関連する要件: xref:../plugin-host/requirements.adoc#plugin-host.ai-instructions[AI 向けの案内を足せる]。
 
 [[claude-code.restart-on-plugin-change]]有効なプラグインの変更は起動し直して反映する::
@@ -55,7 +55,7 @@ owldex は人の `PATH` を書き換えない。
 == AI への案内
 
 [[claude-code.writing-rules]]正本の書き方を AI に教える::
-MCP サーバーは、xref:../conventions/index.adoc[正本の規約] の要点を AI 向けに書いたリソースを渡し、正本を書くときに読むよう指示文で示す。
+MCP サーバーは、xref:../conventions/index.adoc[正本の規約] の要点を AI 向けに書いたリソースを渡し、正本を書くときに読むよう AI 向けの案内で示す。
 
 [[claude-code.no-ids-in-conversation]]会話では人向けでない識別子を使わない::
 AI がユーザーに伝えるときは、要件の ID、取捨選択の記録の ID、作業計画のフェーズの番号などの人向けでない識別子を使わない。

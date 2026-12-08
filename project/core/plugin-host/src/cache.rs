@@ -98,6 +98,17 @@ impl Store {
         Ok((manifest, component))
     }
 
+    /// 案内を返すフック用。wasm を読み込まず、取得元と本体の版を確認する。
+    pub fn cached_manifest(&self, decl: &Declaration) -> Option<Manifest> {
+        let saved = self.saved(&decl.name)?;
+        (saved.owldex == OWLDEX_VERSION
+            && saved.source.as_ref() == Some(&decl.source)
+            && saved.manifest.name == decl.name
+            && self.file(&decl.name, ".wasm").is_file()
+            && self.file(&decl.name, ".cwasm").is_file())
+        .then_some(saved.manifest)
+    }
+
     fn saved(&self, name: &str) -> Option<Saved> {
         serde_json::from_slice(&std::fs::read(self.file(name, ".manifest.json")).ok()?).ok()
     }

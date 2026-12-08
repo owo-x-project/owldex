@@ -20,7 +20,7 @@ small-mechanism = 1
 note = "ツールが書くものを限る方針で、作業は書き出しと mv の要件で数える"
 
 ["claude-code.mcp-instructions"]
-note = "有効なプラグインに応じた指示文とリソースを組み立てる"
+note = "有効なプラグインに応じたフックの案内とリソースを組み立てる"
 small-mechanism = 1
 guide = 1
 

@@ -32,7 +32,7 @@ fn 起動時のフックが宣言されたプラグインを先に取得し_あ�
     );
 
     let out = owldex(&root, &["hook", "session-start"]);
-    assert_eq!(stdout(&out), "");
+    assert!(stdout(&out).contains("owldex://guide/plan/writing"));
     assert_eq!(out.status.code(), Some(0));
     assert_eq!(server.hits("/plan.wasm"), 1);
     assert!(root.join(".owldex/plugins/plan.cwasm").is_file());
@@ -381,11 +381,18 @@ fn 起動時のフックは実行ファイルを_mcp_サーバー用の置き場
     // 対象のリポジトリは入力の `cwd` から知り、プラグインの用意もそこで済ませる。
     assert!(project.join(".owldex/plugins/plan.cwasm").is_file());
 
-    // 置いてあれば `last-used` を新しくするだけで、何も示さない。
+    // 置いてあれば再接続の案内を出さず、AI 向けの案内を返す。
     age(&data.join(version).join("last-used"), 10);
     let out = session_start(&project, &data);
     assert_eq!(out.status.code(), Some(0));
-    assert_eq!(stdout(&out), "");
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(json.get("systemMessage").is_none());
+    assert!(
+        json["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap()
+            .contains("owldex://guide/plan/writing")
+    );
     let modified = std::fs::metadata(data.join(version).join("last-used"))
         .unwrap()
         .modified()
@@ -407,4 +414,42 @@ fn 配布の版で_mcp_サーバー用の置き場を決める() {
             .join(format!("owldex{}", std::env::consts::EXE_SUFFIX))
             .is_file()
     );
+}
+
+// owldex-test: claude-code.mcp-instructions
+#[test]
+fn 圧縮後とサブエージェントに取得済みの案内を返す() {
+    let root = copy_fixture("plugin-plan", "hook-guidance");
+    std::fs::copy(common::plan_wasm(), root.join("plan.wasm")).unwrap();
+    let out = owldex(&root, &["hook", "session-start"]);
+    assert!(stdout(&out).contains("owldex://guide/plan/writing"));
+    let cache = root.join(".owldex/plugins/plan.cwasm");
+    let before = std::fs::metadata(&cache).unwrap().modified().unwrap();
+    for (command, event) in [
+        ("session-start", "SessionStart"),
+        ("subagent-start", "SubagentStart"),
+    ] {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_owldex"))
+            .args(["hook", command])
+            .current_dir(&root)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let input = serde_json::json!({"cwd": root, "source": "compact", "hook_event_name": event});
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.to_string().as_bytes())
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success());
+        let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(json["hookSpecificOutput"]["hookEventName"], event);
+        let context = json["hookSpecificOutput"]["additionalContext"].as_str().unwrap();
+        assert!(context.contains("owldex://guide/plan/writing"));
+        assert!(context.contains("owldex://guide/conventions"));
+        assert_eq!(std::fs::metadata(&cache).unwrap().modified().unwrap(), before);
+    }
 }

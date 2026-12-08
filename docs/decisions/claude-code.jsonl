@@ -6,10 +6,9 @@
 {"id": "session-by-hooks", "about": "claude-code/requirements.adoc#claude-code.mcp-session", "rejected": "起動時と終了時のフックでセッションを登録し、届かなかった分を期限で片付ける", "reason": "終わりのフックが届かないことがあり、期限切れの仕組みが別に要る"}
 {"id": "mcp-websocket", "about": "claude-code/design.adoc", "rejected": "MCP サーバーと常駐プロセスを WebSocket でつなぐ", "reason": "開いたままの SSE を閉じると、常駐プロセスは書き込みを待たずに 10 ms ほどで気付いた。WebSocket では MCP サーバーの側にクライアントの crate が要る"}
 {"id": "core-guide-as-skill", "about": "claude-code/requirements.adoc#claude-code.writing-rules", "rejected": "正本の規約を Claude Code プラグインの skill に書いて AI に教える", "reason": "skill を読み込むかは AI の判断で決まり、中身は Claude Code プラグインに固定で入る。MCP サーバーの指示文は毎回前提の指示に入り、規約の文書そのものをリソースで配れる"}
-{"id": "guide-by-session-start", "about": "claude-code/design.adoc", "rejected": "起動時のフックの additionalContext で、有効なプラグインの書き方をすべて AI に渡す", "reason": "書き方を使わないセッションでも毎回すべてが文脈に入る。MCP サーバーの指示文も前提の指示に入るので、目次だけを載せて中身をリソースで渡せば足りる"}
+{"id": "guide-by-session-start", "about": "claude-code/design.adoc", "rejected": "起動時のフックの additionalContext で、有効なプラグインの書き方をすべて AI に渡す", "reason": "書き方を使わないセッションでも毎回すべてが文脈に入る。目次だけをフックで渡し、中身をリソースで渡せば足りる"}
 {"id": "guide-on-touch-hook", "about": "claude-code/design.adoc", "rejected": "AI がプラグインの持ち場のファイルを読むか書いたときに、フックでそのプラグインの書き方を渡す", "reason": "フックは呼ばれるたびに終わるので、セッションごとに 1 回だけ渡すには、渡した記録をどこかに持ち、会話の要約のたびに消す仕組みが要る"}
 {"id": "guide-by-tool", "about": "claude-code/design.adoc", "rejected": "詳しい書き方を返すツールを MCP サーバーに足す", "reason": "Claude Code は MCP のリソースを読む道具を AI に用意するので、読むだけのものにツールを足さなくてよい"}
-{"id": "instructions-truncate-plugins", "about": "plugin-host/requirements.adoc#plugin-host.plugin-limit", "rejected": "指示文が 4,096 文字を超えたら、宣言の順で収まる分のプラグインだけを載せて知らせる", "reason": "載らなかったプラグインの案内が AI に届かないまま動くより、宣言の段階で止めるほうがよいとユーザーが選んだ"}
 {"id": "tools-list-changed", "about": "claude-code/requirements.adoc#claude-code.restart-on-plugin-change", "rejected": "docs/owldex.toml が変わったら、ツールの一覧を作り直して Claude Code に知らせる", "reason": "MCP にはつないだ後に指示文を差し替える知らせがなく、ツールだけ追従しても指示文とずれる"}
 {"id": "restart-after-first-place", "about": "claude-code/design.adoc", "rejected": "実行ファイルを MCP サーバー用の置き場に初めて置いたとき、Claude Code を起動し直すよう示す", "reason": "Claude Code は起動に失敗したプラグインの stdio の MCP サーバーを覚え、起動し直しても 15 分は接続を試さない"}
 {"id": "guide-summary-with-tool-usage", "about": "claude-code/design.adoc", "rejected": "本体の要約に、どのツールをいつ使うかや作業の手順まで書く", "reason": "ユーザーの方針で、要約は概要と守るルールだけにし、手順は必要なときにリソースを読ませる。性能の低い AI のための念押しはしない"}

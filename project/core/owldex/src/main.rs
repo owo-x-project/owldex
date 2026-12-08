@@ -88,6 +88,8 @@ enum Command {
 enum Hook {
     /// 起動時に、実行ファイルを MCP サーバー用の置き場に置き、宣言されたプラグインの取得とコンパイルを済ませる
     SessionStart,
+    /// サブエージェントに AI 向けの案内を渡す
+    SubagentStart,
     /// AI がツールで `docs/` の配下を書いたか読んだ直後に、そのファイルにかかる問題を返す
     PostTool,
 }
@@ -230,6 +232,7 @@ fn run() -> Result<ExitCode> {
             // フックはセッションを止めない。
             let result = match hook {
                 Hook::SessionStart => session_start(),
+                Hook::SubagentStart => guidance_hook("SubagentStart"),
                 Hook::PostTool => post_tool(),
             };
             if let Err(e) = result {
@@ -545,6 +548,9 @@ const SESSION_START_CONTEXT: &str = "owldex の MCP サーバーを今用意し�
 fn session_start() -> Result<()> {
     let input = hook_input().unwrap_or_default();
     let mut messages = vec![];
+    if matches!(input["source"].as_str(), Some("compact" | "clear")) {
+        return cached_guidance(&input, "SessionStart");
+    }
     let mut context = None;
     if let Some(data) = std::env::var_os("CLAUDE_PLUGIN_DATA").filter(|d| !d.is_empty()) {
         match place::for_mcp(Path::new(&data)) {
@@ -553,7 +559,7 @@ fn session_start() -> Result<()> {
                     "owldex: MCP サーバーの実行ファイルを用意した。owldex の MCP サーバーにつながっていなければ、/mcp で owldex を選んで Reconnect する。Claude Code は失敗した MCP サーバーに 15 分は接続し直さないので、起動し直すだけではつながらない。"
                         .to_string(),
                 );
-                context = Some(SESSION_START_CONTEXT);
+                context = Some(SESSION_START_CONTEXT.to_string());
             }
             Ok(false) => {}
             Err(e) => messages.push(format!(
@@ -562,8 +568,18 @@ fn session_start() -> Result<()> {
         }
     }
     let dir = hook_dir(&input)?;
-    let root = find_root(&dir).unwrap_or(dir);
-    let errors = PluginHost::prepare(&root);
+    let root = find_root(&dir).ok();
+    let (manifests, errors) = root.as_ref().map_or_else(
+        || (vec![], vec![]),
+        |root| PluginHost::prepare_with_manifests(root),
+    );
+    if root.is_some() {
+        let guidance = guide::hook_instructions(&manifests);
+        context = Some(match context {
+            Some(reconnect) => format!("{reconnect}\n\n{guidance}"),
+            None => guidance,
+        });
+    }
     if !errors.is_empty() {
         let mut message = "owldex: プラグインを用意できない。".to_string();
         for e in &errors {
@@ -584,6 +600,30 @@ fn session_start() -> Result<()> {
             "additionalContext": context,
         });
     }
+    let mut out = std::io::stdout().lock();
+    serde_json::to_writer(&mut out, &output)?;
+    writeln!(out)?;
+    Ok(())
+}
+
+/// 圧縮後やサブエージェント起動時は取得やコンパイルをせずに案内を渡す。
+fn guidance_hook(event: &str) -> Result<()> {
+    let input = hook_input().unwrap_or_default();
+    cached_guidance(&input, event)
+}
+
+fn cached_guidance(input: &serde_json::Value, event: &str) -> Result<()> {
+    let dir = hook_dir(input)?;
+    let Ok(root) = find_root(&dir) else {
+        return Ok(());
+    };
+    let manifests = PluginHost::cached_manifests(&root).unwrap_or_default();
+    let output = serde_json::json!({
+        "hookSpecificOutput": {
+            "hookEventName": event,
+            "additionalContext": guide::hook_instructions(&manifests),
+        }
+    });
     let mut out = std::io::stdout().lock();
     serde_json::to_writer(&mut out, &output)?;
     writeln!(out)?;

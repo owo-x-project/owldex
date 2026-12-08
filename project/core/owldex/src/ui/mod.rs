@@ -948,10 +948,9 @@ impl Ctx<'_> {
         else {
             return not_found();
         };
-        html_response(
-            self.render_plugin(host, &plugin, &target)
-                .unwrap_or_else(|| html! { p .plugin-error { "図表を表示する内容が返されませんでした" } }),
-        )
+        html_response(self.render_plugin(host, &plugin, &target).unwrap_or_else(
+            || html! { p .plugin-error { "図表を表示する内容が返されませんでした" } },
+        ))
     }
 
     fn search(&self) -> Response {

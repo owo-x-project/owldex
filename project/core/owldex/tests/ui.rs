@@ -806,12 +806,12 @@ fn 図のプラグインは_image_の位置に図を描き_描けない図には
     let (status, head, body) = ui.get_with("/specs/architecture.adoc", "X-Owldex-Deferred: 1\r\n");
     assert_eq!(status, 200, "{head}");
     let deferred = String::from_utf8(body).unwrap();
-    let part = attribute(&deferred, "data-part-url");
+    let diagram_part = attribute(&deferred, "data-part-url");
     assert!(
         !deferred.contains("<div class=\"std-diagram\""),
         "{deferred}"
     );
-    assert!(ui.page(part).contains("開発者"));
+    assert!(ui.page(diagram_part).contains("開発者"));
 
     // 検査と同じ説明を、図の位置に出す。
     let page = ui.page("/specs/a/index.adoc");
@@ -824,14 +824,14 @@ fn 図のプラグインは_image_の位置に図を描き_描けない図には
     let (status, _, body) = ui.get_with("/specs/a/index.adoc", "X-Owldex-Deferred: 1\r\n");
     assert_eq!(status, 200);
     let deferred = String::from_utf8(body).unwrap();
-    let part = deferred
+    let error_part = deferred
         .rsplit_once("data-part-url=\"")
         .unwrap()
         .1
         .split_once('"')
         .unwrap()
         .0;
-    let error = ui.page(part);
+    let error = ui.page(error_part);
     assert!(
         error.contains("class=\"plugin-error\"")
             && error.contains("docs/specs/a/bad.flow.d2:2:21: expected &quot;opacity&quot;"),
@@ -849,7 +849,9 @@ fn 図のプラグインは_image_の位置に図を描き_描けない図には
     let page = ui.page("/specs/architecture.adoc");
     assert!(page.contains("設計者"), "{page}");
     assert!(!page.contains("開発者"), "{page}");
-    assert!(ui.page(part).contains("設計者"));
+    let updated = ui.page(diagram_part);
+    assert!(updated.contains("設計者"), "{updated}");
+    assert!(!updated.contains("開発者"), "{updated}");
 }
 
 // owldex-test: ui.export

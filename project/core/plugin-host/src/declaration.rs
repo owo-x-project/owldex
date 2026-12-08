@@ -110,17 +110,8 @@ fn parse_for_release(text: &str, release: &str) -> Result<Vec<Declaration>, Stri
             });
         }
     }
-    if out.len() > PLUGIN_LIMIT {
-        return Err(format!(
-            "プラグインが {} 個宣言されている。有効にできるのは {PLUGIN_LIMIT} 個まで",
-            out.len()
-        ));
-    }
     Ok(out)
 }
-
-/// 有効にできるプラグインの数の上限。MCP サーバーの指示文の長さに収めるため。
-pub const PLUGIN_LIMIT: usize = 10;
 
 /// 小文字の英字と数字を、ハイフンでつないだ名前か。
 pub(crate) fn is_name(s: &str) -> bool {

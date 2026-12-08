@@ -75,9 +75,6 @@ pub struct Instructions {
     pub reads: Vec<Read>,
 }
 
-/// プラグイン 1 つの見出し、要約、インデクスの長さの上限（文字の数）。
-pub const INSTRUCTIONS_LIMIT: usize = 300;
-
 /// 書き方のリソースの URI。本体の書き方は `plugin` を `None` にする。
 pub fn guide_uri(plugin: Option<&str>, name: &str) -> String {
     match plugin {
@@ -231,7 +228,7 @@ impl Manifest {
         guides.chain(reads).collect()
     }
 
-    /// サーバーの指示文に載せる、見出し、要約、インデクス。案内がなければ `None`。
+    /// AI に渡す見出し、要約、インデクス。案内がなければ `None`。
     pub fn instructions_text(&self) -> Option<String> {
         let i = self.instructions.as_ref()?;
         let mut lines = vec![format!("[{}] {}", self.name, i.summary.trim())];
@@ -256,12 +253,7 @@ impl Manifest {
                 return Some(format!("書き方の名前 `{}` が重なる", g.name));
             }
         }
-        let len = self.instructions_text().map_or(0, |t| t.chars().count());
-        (len > INSTRUCTIONS_LIMIT).then(|| {
-            format!(
-                "AI 向けの案内（見出し、要約、インデクス）が {len} 文字ある。{INSTRUCTIONS_LIMIT} 文字までにする"
-            )
-        })
+        None
     }
 
     pub fn implements(&self, interface: &str) -> bool {
@@ -303,16 +295,11 @@ mod tests {
     }
 
     #[test]
-    fn 見出しと要約とインデクスが_300_文字を超えたら誤りにする() {
-        // 見出しの `[p] ` の 4 文字と合わせて 300 文字ちょうどなら受け付ける。
-        assert_eq!(with(&"あ".repeat(296), &[]).instructions_error(), None);
-        let e = with(&"あ".repeat(297), &[]).instructions_error().unwrap();
-        assert!(e.contains("301 文字"), "{e}");
-        // インデクスも数える。
-        let e = with(&"あ".repeat(260), &[("書くとき", "writing")])
-            .instructions_error()
-            .unwrap();
-        assert!(e.contains("300 文字までにする"), "{e}");
+    fn 案内が_300_文字を超えても受け付ける() {
+        assert_eq!(
+            with(&"あ".repeat(10000), &[("書くとき", "writing")]).instructions_error(),
+            None
+        );
     }
 
     #[test]

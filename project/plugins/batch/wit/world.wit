@@ -1,0 +1,9 @@
+package owldex:batch;
+
+world batch {
+    include owldex:plugin/base@0.1.0;
+    export owldex:plugin/check@0.1.0;
+    export owldex:plugin/exporter@0.1.0;
+    export owldex:plugin/command@0.1.0;
+    export owldex:plugin/render@0.1.0;
+}

@@ -149,9 +149,9 @@ pub fn list(state: &State) -> Vec<Value> {
     tools
 }
 
-/// サーバーの指示文。本体と、有効なプラグインの要約とインデクス。
-pub fn instructions(state: &State) -> String {
-    crate::guide::instructions(state.host.iter().flat_map(|h| h.manifests()))
+/// サーバーの固定の指示文。
+pub fn instructions(_state: &State) -> String {
+    crate::guide::MCP_INSTRUCTIONS.to_string()
 }
 
 /// リソースの一覧と中身。

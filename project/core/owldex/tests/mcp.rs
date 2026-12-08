@@ -97,10 +97,11 @@ fn tool_names(mcp: &mut Mcp) -> Vec<String> {
 }
 
 /// 本体のリソース。
-const CORE_RESOURCES: [&str; 3] = [
+const CORE_RESOURCES: [&str; 4] = [
     "owldex://guide/conventions",
     "owldex://guide/code",
     "owldex://guide/conversation",
+    "owldex://guide/index",
 ];
 
 // owldex-test: claude-code.mcp-instructions
@@ -111,13 +112,9 @@ fn 指示文に本体の要約とインデクスを載せ_正本の規約をリ�
     let main = git_repo("daemon", "guide");
     let (mut mcp, init) = Mcp::start(&main);
     assert!(init["capabilities"].get("resources").is_some(), "{init}");
-    let instructions = init["instructions"].as_str().unwrap();
-    // 本体の分は 1,000 文字に収める。
-    assert!(
-        instructions.chars().count() <= 1000,
-        "{} 文字",
-        instructions.chars().count()
-    );
+    let fixed = init["instructions"].as_str().unwrap();
+    assert!(fixed.contains("owldex://guide/index"));
+    let instructions = read_resource(&mut mcp, "owldex://guide/index");
     assert!(
         instructions.contains("Edit と Write で書く"),
         "{instructions}"
@@ -210,18 +207,19 @@ fn 有効なプラグインの指示文とコマンドとリソースは_つな�
             "probe_open"
         ]
     );
-    assert_eq!(
-        init["instructions"].as_str().unwrap(),
-        format!(
-            "{core_instructions}\n\n[probe] probe の要約\n- probe を試すときは、owldex://guide/probe/usage を読んでから進める\n- probe の記録を見るときは、docs/probe/ の記録を読んでから進める"
-        )
-    );
+    assert_eq!(init["instructions"].as_str().unwrap(), core_instructions);
+    let index = read_resource(&mut other, "owldex://guide/index");
+    assert!(index.contains("[probe] probe の要約"));
+    assert!(index.contains("owldex://guide/probe/usage"));
+    assert!(index.contains("docs/probe/ の記録"));
+    assert!(!read_resource(&mut mcp, "owldex://guide/index").contains("[probe]"));
     assert_eq!(
         resource_uris(&mut other),
         [
             "owldex://guide/conventions",
             "owldex://guide/code",
             "owldex://guide/conversation",
+            "owldex://guide/index",
             "owldex://guide/probe/usage"
         ]
     );

@@ -12,3 +12,9 @@ path = "project/plugins/diagram/target/diagram.wasm"
 
 [plugins.pdf]
 path = "project/plugins/pdf/target/wasm32-wasip2/release/owldex_plugin_pdf.wasm"
+
+[plugins.events]
+path = "project/plugins/events/target/wasm32-wasip2/release/owldex_plugin_events.wasm"
+
+[plugins.batch]
+path = "project/plugins/batch/target/wasm32-wasip2/release/owldex_plugin_batch.wasm"

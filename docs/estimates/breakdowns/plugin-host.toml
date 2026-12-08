@@ -47,7 +47,7 @@ note = "要約と書き方を渡す口"
 api = 1
 
 ["plugin-host.plugin-limit"]
-note = "11 個以上の宣言を誤りにする"
+note = "案内の長さや数で宣言を拒まない"
 rule = 1
 
 ["plugin-host.export-destination"]

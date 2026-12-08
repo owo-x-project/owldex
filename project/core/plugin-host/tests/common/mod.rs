@@ -106,3 +106,11 @@ pub fn load_with(
     }
     PluginHost::load_declared(root, &decls)
 }
+
+pub fn events_wasm() -> PathBuf {
+    if let Some(path) = std::env::var_os("OWLDEX_TEST_EVENTS_WASM") {
+        return PathBuf::from(path);
+    }
+    let dir = core_dir().join("../plugins/events");
+    build(&dir, &dir.join("target"), "owldex_plugin_events.wasm")
+}

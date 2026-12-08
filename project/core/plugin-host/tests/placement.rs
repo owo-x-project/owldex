@@ -386,21 +386,16 @@ fn 先に用意するときは失敗したプラグインのほかも取得し�
 
 // owldex-test: plugin-host.plugin-limit
 #[test]
-fn 十一個以上のプラグインを宣言したら設定の誤りにする() {
+fn 十一個以上のプラグインを宣言できる() {
     let root = common::temp_repo("probe");
-    let toml = |n: usize| -> String {
-        (0..n)
-            .map(|i| format!("[plugins.p{i}]\npath = \"p{i}.wasm\"\n"))
-            .collect()
-    };
-    std::fs::write(root.join("docs/owldex.toml"), toml(11)).unwrap();
-    let e = PluginHost::load(&root).err().unwrap().to_string();
-    assert!(e.contains("11 個宣言されている"), "{e}");
-    assert!(e.contains("10 個まで"), "{e}");
-    // 10 個までは宣言として読める（先の wasm がないことで誤りになる）。
-    std::fs::write(root.join("docs/owldex.toml"), toml(10)).unwrap();
-    let e = PluginHost::load(&root).err().unwrap().to_string();
-    assert!(!e.contains("個まで"), "{e}");
+    let toml: String = (0..32)
+        .map(|i| format!("[plugins.p{i}]\npath = \"p{i}.wasm\"\n"))
+        .collect();
+    std::fs::write(root.join("docs/owldex.toml"), toml).unwrap();
+    assert_eq!(
+        owldex_plugin_host::read_declarations(&root).unwrap().len(),
+        32
+    );
 }
 
 // owldex-test: plugin-host.ai-instructions

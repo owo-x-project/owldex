@@ -806,18 +806,36 @@ fn 図のプラグインは_image_の位置に図を描き_描けない図には
     let (status, head, body) = ui.get_with("/specs/architecture.adoc", "X-Owldex-Deferred: 1\r\n");
     assert_eq!(status, 200, "{head}");
     let deferred = String::from_utf8(body).unwrap();
-    let part = attribute(&deferred, "data-part-url");
+    let diagram_part = attribute(&deferred, "data-part-url");
     assert!(
         !deferred.contains("<div class=\"std-diagram\""),
         "{deferred}"
     );
-    assert!(ui.page(part).contains("開発者"));
+    assert!(ui.page(diagram_part).contains("開発者"));
 
     // 検査と同じ説明を、図の位置に出す。
     let page = ui.page("/specs/a/index.adoc");
     assert!(
         page.contains("<p class=\"plugin-error\">プラグイン `diagram`: 表示できない: docs/specs/a/bad.flow.d2:2:21: expected &quot;opacity&quot; to be a number between 0.0 and 1.0</p>"),
         "{page}"
+    );
+
+    // ブラウザーの遅延取得でも、同じエラーを空欄や取得失敗に置き換えない。
+    let (status, _, body) = ui.get_with("/specs/a/index.adoc", "X-Owldex-Deferred: 1\r\n");
+    assert_eq!(status, 200);
+    let deferred = String::from_utf8(body).unwrap();
+    let error_part = deferred
+        .rsplit_once("data-part-url=\"")
+        .unwrap()
+        .1
+        .split_once('"')
+        .unwrap()
+        .0;
+    let error = ui.page(error_part);
+    assert!(
+        error.contains("class=\"plugin-error\"")
+            && error.contains("docs/specs/a/bad.flow.d2:2:21: expected &quot;opacity&quot;"),
+        "{error}"
     );
 
     // docs/specs/ の外の取り込んだファイルを書き換えると、描き直す。
@@ -831,7 +849,9 @@ fn 図のプラグインは_image_の位置に図を描き_描けない図には
     let page = ui.page("/specs/architecture.adoc");
     assert!(page.contains("設計者"), "{page}");
     assert!(!page.contains("開発者"), "{page}");
-    assert!(ui.page(part).contains("設計者"));
+    let updated = ui.page(diagram_part);
+    assert!(updated.contains("設計者"), "{updated}");
+    assert!(!updated.contains("開発者"), "{updated}");
 }
 
 // owldex-test: ui.export
@@ -961,4 +981,61 @@ fn 同じ目次と変更のない応答は再利用できる() {
     assert_eq!(status, 200, "{head}");
     let page = String::from_utf8(body).unwrap();
     assert!(page.contains("data-tree-partial"), "{page}");
+}
+
+// owldex-test: plugins.batch.scope
+// owldex-test: plugins.batch.views
+// owldex-test: plugins.batch.export
+#[test]
+fn batch_page_scope_and_export() {
+    let root = git_repo("plugin-batch", "batch-page");
+    std::fs::copy(common::batch_wasm(), root.join("batch.wasm")).unwrap();
+    std::fs::create_dir_all(root.join("docs/specs/platform/deep")).unwrap();
+    std::fs::create_dir_all(root.join("docs/specs/platform-tools")).unwrap();
+    std::fs::create_dir_all(root.join("docs/specs/empty")).unwrap();
+    std::fs::write(
+        root.join("docs/owldex.toml"),
+        "[plugins.batch]\npath = \"batch.wasm\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("docs/specs/index.adoc"),
+        "= Root\n\nbatch-index::[]\n\n== ノード\n\n* xref:empty/index.adoc[Empty]\n* xref:platform/index.adoc[Platform]\n* xref:platform-tools/index.adoc[Tools]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("docs/specs/platform/index.adoc"),
+        "= Platform\n\n== ノード\n\n* xref:deep/index.adoc[Deep]\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("docs/specs/empty/index.adoc"), "= Empty\n").unwrap();
+    for (node, id) in [("platform/deep", "daily"), ("platform-tools", "tools")] {
+        let dir = root.join("docs/specs").join(node);
+        std::fs::write(
+            dir.join("index.adoc"),
+            format!("= {id}\n\nimage::jobs.batch.yaml[Jobs]\n"),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("jobs.batch.yaml"),
+            format!("version: 1\njobs:\n- id: {id}\n  name: {id}-job\n  description: purpose\n  trigger: {{type: manual}}\n"),
+        )
+        .unwrap();
+    }
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "batch"]);
+    let ui = Ui::start(&root);
+    let page = ui.page("/pages/batch/index?scope=platform");
+    let table = between(&page, "<div class=\"std-table\">", "</table></div>");
+    assert!(table.contains("daily-job"), "{table}");
+    assert!(!table.contains("tools-job"), "{table}");
+    let (status, _, data) = ui.get_raw("/export/batch-csv?target=docs/specs/platform");
+    assert_eq!(status, 200);
+    let csv = String::from_utf8_lossy(&data);
+    assert!(csv.contains("daily-job"), "{csv}");
+    assert!(!csv.contains("tools-job"), "{csv}");
+    let (status, _, _) = ui.get_raw("/export/batch-csv?target=docs/specs/missing");
+    assert_eq!(status, 422);
+    let empty = ui.page("/pages/batch/index?scope=empty");
+    assert!(empty.contains("0 件"), "{empty}");
 }

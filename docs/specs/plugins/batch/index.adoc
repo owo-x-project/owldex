@@ -1,0 +1,39 @@
+= バッチ・非同期ジョブ
+:description: 定期処理と非同期処理の契約の管理
+:toc: left
+
+公式プラグイン batch は定期処理、非同期ジョブ、手動運用処理を管理する。
+実際のジョブの起動やワークフロー実行は行わない。
+
+== 要件
+
+[[plugins.batch.contract]]YAML でジョブを定義する::
+付随ファイルは *.batch.yaml とする。version は 1、jobs は配列とする。
+各ジョブには id、name、description、trigger を必須とし、id はファイル内で一意とする。
+trigger.type は cron、manual、queue、event、after のいずれかとする。
+cron は expression に5フィールドの式と timezone に IANA 名を指定し、queue、event、after は source を指定する。
+inputs、outputs、targets、effects、completion、concurrency は任意の文字列、timeout は正の整数と ms、s、m、h、d、w の単位、idempotent は真偽値とする。
+retry は maxAttempts（初回を含む正の整数）、interval（単位付き時間）を指定する。failure は notification、recovery、dataState の任意の文字列を持つ。
+未知の項目や版を検査で示す。
+
+[[plugins.batch.dependencies]]依存の欠落と循環を検査する::
+dependsOn はジョブ参照の配列とする。after の source もジョブ参照とする。
+同じファイル内は id、異なる定義は worktree ルート相対のファイルパスに #id を添えて参照する。
+
+[[plugins.batch.scope]]ノード単位で対象を選べる::
+付随ファイルは所有するノードに置き image:: で参照する。
+外部定義は batch-index マクロで文書相対に指定して登録する。
+batch-index::[] は現在のノード配下、明示的なノードは scope=node で指定する。
+絞り込みはノード自身と子孫を対象にし、存在しないノードはエラーにする。
+
+[[plugins.batch.views]]同じ定義から一覧と詳細を表示する::
+一覧と詳細は同じ解析結果から標準の表で表示する。
+専用ページは実際のノードツリーから範囲を選び、直下の子ノードごとにまとめ、対象範囲を書き出しに引き継ぐ。
+MCP は batch_list と batch_show を提供する。target でノード、against で比較相手、id でジョブを指定する。
+
+[[plugins.batch.export]]ジョブの契約を書き出す::
+batch-yaml、batch-csv、batch-markdown は target で対象ノードを指定できる。
+比較相手を指定した場合は一覧の追加・変更・削除を区別する。元の YAML は両側の対象定義を別々に書き出す。
+
+[[plugins.batch.guide]]AI に書き方を案内する::
+定義の例と書き分け方は writing リソースで提供する。

@@ -135,3 +135,30 @@ test('履歴を戻るときも実際に表示中のページを基準にする',
   assert.deepEqual(x.animations, ['main', 'main']);
   assert.deepEqual(x.historyUrls, [url('a')]);
 });
+
+test('図表の取得に失敗したとき HTTP 状態と原因を文字として表示する', async () => {
+  const el = {
+    dataset: { partUrl: '/specs/a/index.adoc?part=9' },
+    isConnected: true,
+    setAttribute(name, value) { this[name] = value; },
+    removeAttribute(name) { if (name === 'data-part-url') delete this.dataset.partUrl; },
+  };
+  const code = source.slice(source.indexOf('  let partObserver;'),
+    source.indexOf('  enhance(document.body);', source.indexOf('  let partObserver;')));
+  const env = {
+    document: { querySelectorAll: () => [el] },
+    window: {},
+    fetch: async () => ({
+      ok: false, status: 500, statusText: 'Internal Server Error',
+      text: async () => 'renderer failed: <img src=x onerror=alert(1)>',
+    }),
+  };
+  new Function('env', 'const { document, window, fetch } = env;\n'
+    + code + '\nobserveParts();')(env);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(el.className, 'plugin-error');
+  assert.equal(el.role, 'alert');
+  assert.match(el.textContent, /HTTP 500 Internal Server Error/);
+  assert.match(el.textContent, /renderer failed: <img src=x onerror=alert\(1\)>/);
+  assert.equal(el.dataset.partUrl, undefined);
+});

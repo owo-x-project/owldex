@@ -530,7 +530,9 @@ fn arg<'a>(value: &'a Value, key: &str) -> Result<Option<&'a str>, String> {
 impl command::Guest for Plugin {
     fn run(name: String, input: String) -> Result<String, String> {
         let args: Value = serde_json::from_str(&input).map_err(|e| e.to_string())?;
-        let target = arg(&args, "target")?.filter(|s| !s.is_empty()).unwrap_or(ROOT);
+        let target = arg(&args, "target")?
+            .filter(|s| !s.is_empty())
+            .unwrap_or(ROOT);
         let s = selection(target, arg(&args, "against")?)?;
         match name.as_str() {
             "list" => Ok(host::table_markdown(&table(&s.entries, target))),

@@ -199,14 +199,16 @@ fn index_calls(source: &str) -> Vec<(u32, &str, bool)> {
 impl Catalog {
     fn load(tree: &Tree) -> Result<Self, String> {
         let files = tree.files()?;
-        let mut catalog = Self::default();
-        catalog.nodes = match tree {
-            Tree::Current => host::nodes().into_iter().map(|n| n.path).collect(),
-            Tree::Other(_) => files
-                .iter()
-                .filter(|p| p.ends_with("/index.adoc"))
-                .map(|p| parent(p).to_string())
-                .collect(),
+        let mut catalog = Self {
+            nodes: match tree {
+                Tree::Current => host::nodes().into_iter().map(|n| n.path).collect(),
+                Tree::Other(_) => files
+                    .iter()
+                    .filter(|p| p.ends_with("/index.adoc"))
+                    .map(|p| parent(p).to_string())
+                    .collect(),
+            },
+            ..Self::default()
         };
         catalog.nodes.insert(ROOT.into());
         let mut registrations = BTreeSet::new();

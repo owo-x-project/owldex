@@ -331,15 +331,21 @@ impl PluginHost {
         result.unwrap_or_else(|e| (vec![], vec![e]))
     }
 
-    /// 宣言と取得元が合う manifest だけを読む。取得もコンパイルもしない。
-    pub fn cached_manifests(root: &Path) -> Result<Vec<Manifest>, Error> {
+    /// 宣言と取得元が合う manifest と、記録を利用できなかったプラグインの名前を返す。
+    /// 取得もコンパイルもしない。
+    pub fn cached_manifests(root: &Path) -> Result<(Vec<Manifest>, Vec<String>), Error> {
         let main = main_worktree(root);
         let declarations = read_declarations(&main)?;
         let store = cache::Store::new(&main);
-        Ok(declarations
-            .iter()
-            .filter_map(|decl| store.cached_manifest(decl))
-            .collect())
+        let mut manifests = vec![];
+        let mut missing = vec![];
+        for decl in &declarations {
+            match store.cached_manifest(decl) {
+                Some(manifest) => manifests.push(manifest),
+                None => missing.push(decl.name.clone()),
+            }
+        }
+        Ok((manifests, missing))
     }
 
     fn empty() -> Result<Self, Error> {

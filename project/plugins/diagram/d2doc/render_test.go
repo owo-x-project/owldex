@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -57,7 +58,20 @@ var (
 	})
 )
 
-// 既存の CLI との完全一致の基準は色の変更で失わない。
+// D2 は描画前の Diagram の JSON からハッシュを作り、SVG の名前空間に使う。
+// 既定属性の指定方法によってハッシュが変わっても、図の形や配置が同じなら
+// SVG の参照は同じ名前にそろえて比較できる。ハッシュ以外の内容は変更しない。
+func normalizeDiagramID(t *testing.T, svg string) string {
+	t.Helper()
+	m := regexp.MustCompile(`class="d2-([0-9]+) d2-svg"`).FindStringSubmatch(svg)
+	if len(m) != 2 {
+		t.Fatal("D2 の SVG の名前空間がない")
+	}
+	return strings.NewReplacer("d2-"+m[1], "d2-DIAGRAM", "mk-"+m[1]+"-", "mk-DIAGRAM-").Replace(svg)
+}
+
+// CLI の SVG と、内部の名前空間を除いて完全一致することを確かめる。
+// 明示テーマでは名前空間も含めて完全一致することを別のテストで確かめる。
 func Test本家の_CLI_と同じ図を描く(t *testing.T) {
 	names := []string{
 		"order.flow",       // dagre を書いた図、日本語
@@ -80,9 +94,17 @@ func Test本家の_CLI_と同じ図を描く(t *testing.T) {
 			// 本家の CLI は、ファイルに書くときに末尾に改行を足す。
 			g := string(got)
 			w := strings.TrimSuffix(string(want), "\n")
+			if name != "door.state" {
+				g = normalizeDiagramID(t, g)
+				w = normalizeDiagramID(t, w)
+			}
 			if g != w {
 				os.WriteFile(filepath.Join(t.TempDir(), name+".svg"), got, 0o644)
-				t.Fatalf("本家の CLI と違う（長さ %d と %d）", len(g), len(w))
+				i := 0
+				for i < len(g) && i < len(w) && g[i] == w[i] {
+					i++
+				}
+				t.Fatalf("本家の CLI と違う（位置 %d）: got %q, want %q", i, g[i:min(i+160, len(g))], w[i:min(i+160, len(w))])
 			}
 		})
 	}

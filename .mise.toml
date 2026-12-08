@@ -17,6 +17,7 @@ run = [
     "cd project/plugins/api && cargo build --release --target wasm32-wasip2",
     "cd project/plugins/events && cargo build --release --target wasm32-wasip2",
     "cd project/plugins/batch && cargo build --release --target wasm32-wasip2",
+    "cd project/plugins/database && cargo build --release --target wasm32-wasip2",
     "cd project/plugins/pdf && cargo build --release --target wasm32-wasip2",
     "cd project/plugins/diagram && go tool componentize-go -d wit -w diagram bindings",
     "cd project/plugins/diagram && go tool componentize-go -d wit -w diagram build -o target/diagram.wasm",
@@ -33,6 +34,7 @@ run = [
     "cd project/plugins/api && cargo test",
     "cd project/plugins/events && cargo test",
     "cd project/plugins/batch && cargo test",
+    "cd project/plugins/database && cargo test",
     "cd project/plugins/pdf && cargo test --release",
     "cd project/plugins/diagram && go test ./d2doc",
 ]
@@ -52,14 +54,17 @@ run = [
     "cd project/plugins/api && cargo fmt --check",
     "cd project/plugins/events && cargo fmt --check",
     "cd project/plugins/batch && cargo fmt --check",
+    "cd project/plugins/database && cargo fmt --check",
     "cd project/plugins/estimate && cargo clippy --all-targets -- -D warnings",
     "cd project/plugins/api && cargo clippy --all-targets -- -D warnings",
     "cd project/plugins/events && cargo clippy --all-targets -- -D warnings",
     "cd project/plugins/batch && cargo clippy --all-targets -- -D warnings",
+    "cd project/plugins/database && cargo clippy --all-targets -- -D warnings",
     "cd project/plugins/estimate && cargo clippy --target wasm32-wasip2 -- -D warnings",
     "cd project/plugins/api && cargo clippy --target wasm32-wasip2 -- -D warnings",
     "cd project/plugins/events && cargo clippy --target wasm32-wasip2 -- -D warnings",
     "cd project/plugins/batch && cargo clippy --target wasm32-wasip2 -- -D warnings",
+    "cd project/plugins/database && cargo clippy --target wasm32-wasip2 -- -D warnings",
     "cd project/plugins/pdf && cargo fmt --check",
     "cd project/plugins/pdf && cargo clippy --release --all-targets -- -D warnings",
     "cd project/plugins/pdf && cargo clippy --release --target wasm32-wasip2 -- -D warnings",
@@ -79,6 +84,7 @@ run = [
     "cd project/plugins/api && cargo fmt",
     "cd project/plugins/events && cargo fmt",
     "cd project/plugins/batch && cargo fmt",
+    "cd project/plugins/database && cargo fmt",
     "cd project/plugins/pdf && cargo fmt",
     "cd project/core/plugin-host/tests/probe && cargo fmt",
     "cd project/plugins/diagram && gofmt -w d2doc worktree export_owldex_plugin_*",
@@ -151,7 +157,7 @@ case "$part" in
     about project/core
     append project/core/owldex/ui/vendor/*/LICENSE
     ;;
-  plan | decisions | estimate | api | events | batch)
+  plan | decisions | estimate | api | events | batch | database)
     about "project/plugins/$part"
     ;;
   pdf)

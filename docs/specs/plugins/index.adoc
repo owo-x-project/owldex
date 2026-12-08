@@ -38,8 +38,8 @@
 |メッセージ通信と内部イベントの管理。xref:events/index.adoc[イベント] を参照
 
 |`database`
-|付随ファイル
-|DB 設計の管理、一覧の表示、書き出し
+|付随ファイル `*.schema.dbml`
+|DB 設計の管理、一覧の表示、書き出し。xref:database/index.adoc[データベース] を参照
 
 |`batch`
 |付随ファイル `*.batch.yaml`
@@ -50,6 +50,7 @@
 
 * xref:api/index.adoc[API]
 * xref:batch/index.adoc[バッチ・非同期ジョブ]
+* xref:database/index.adoc[データベース]
 * xref:decisions/index.adoc[取捨選択の記録]
 * xref:diagram/index.adoc[図]
 * xref:estimate/index.adoc[見積もり]

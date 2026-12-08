@@ -1,0 +1,2 @@
+[plugins.database]
+path = "database.wasm"

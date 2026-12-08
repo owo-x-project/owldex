@@ -60,10 +60,13 @@ claude plugin update owldex@owldex
 | `diagram` | D2 で描いた図を正本の中に表示する |
 | `pdf` | 正本を PDF に書き出す |
 | `batch` | 定期処理と非同期ジョブの契約を YAML で管理する |
+| `database` | DBML によるテーブル一覧、詳細、ER 図とノード別書き出し |
 
 見積もりのプラグインは、使わないなら宣言しないでください。宣言すると、すべての要件に内訳の提案が出ます。
 
 `[plugins.api]` を宣言すると、`*.openapi.yaml` / `*.openapi.json` を正本から参照できます。`api-index::[]` でノード配下の一覧を表示します。専用ページからノードを選び、`owldex export api-csv --target docs/specs/platform` のように書き出せます。
+
+`[plugins.database]` を宣言し、`*.schema.dbml` を正本から参照できます。`database-index::[]` で一覧を表示します。`owldex export database-csv --target docs/specs/platform` で範囲を指定できます。
 
 ## UI の開き方
 

@@ -65,5 +65,8 @@ fn events_without_other_plugins() {
         )
         .unwrap();
     assert_eq!(out.len(), 2);
-    assert!(out.iter().all(|(p, _)| p.starts_with("docs/specs/platform/")));
+    assert!(
+        out.iter()
+            .all(|(p, _)| p.starts_with("docs/specs/platform/"))
+    );
 }

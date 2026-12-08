@@ -14,7 +14,10 @@ fn estimate_show_は見積もり表を返し_against_で比べる_worktree_を�
     let (_main, wt, _) = estimate_repo("estimate-mcp");
     let (mut mcp, init) = Mcp::start(&wt);
     let instructions = init["instructions"].as_str().unwrap();
-    assert!(instructions.contains("owldex://guide/index"), "{instructions}");
+    assert!(
+        instructions.contains("owldex://guide/index"),
+        "{instructions}"
+    );
     assert!(!instructions.contains("[estimate]"), "{instructions}");
 
     let out = mcp.text("estimate_show", json!({}));

@@ -169,10 +169,11 @@ fn load(tree: &Tree) -> Result<Catalog, String> {
     let mut findings = Vec::new();
     let mut used = BTreeSet::new();
     for r in tree.refs() {
-        if matches!(r.kind, host::ReferenceKind::Image) && r.target.ends_with(SUFFIX) {
-            if let Some(p) = r.resolved_path {
-                used.insert(p);
-            }
+        if matches!(r.kind, host::ReferenceKind::Image)
+            && r.target.ends_with(SUFFIX)
+            && let Some(p) = r.resolved_path
+        {
+            used.insert(p);
         }
     }
     let mut calls = Vec::new();
@@ -417,7 +418,7 @@ impl command::Guest for Plugin {
                 entries.retain(|e| {
                     e.job.id == id
                         || e.job.key() == id
-                        || format!("{}:{}", &e.job.node, e.job.key()) == id
+                        || format!("{}:{}", e.job.node, e.job.key()) == id
                 });
                 if entries.len() != 1 {
                     return Err(format!(
@@ -483,7 +484,10 @@ impl render::Guest for Plugin {
                 let mut table = table(&entries, scope);
                 for row in table.groups.iter_mut().flat_map(|g| &mut g.rows) {
                     if let types::Cell::Text(node) = &row.cells[5] {
-                        let path = node.strip_prefix(ROOT).unwrap_or_default().trim_start_matches('/');
+                        let path = node
+                            .strip_prefix(ROOT)
+                            .unwrap_or_default()
+                            .trim_start_matches('/');
                         row.cells[5] = types::Cell::Link(types::LinkCell {
                             text: node.clone(),
                             href: format!("../../specs/{path}"),

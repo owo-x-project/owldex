@@ -968,7 +968,7 @@ fn 同じ目次と変更のない応答は再利用できる() {
 // owldex-test: plugins.batch.export
 #[test]
 fn batch_page_scope_and_export() {
-    let root = git_repo("batch-page");
+    let root = git_repo("plugin-batch", "batch-page");
     std::fs::copy(common::batch_wasm(), root.join("batch.wasm")).unwrap();
     std::fs::create_dir_all(root.join("docs/specs/platform/deep")).unwrap();
     std::fs::create_dir_all(root.join("docs/specs/platform-tools")).unwrap();

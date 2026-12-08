@@ -1061,7 +1061,9 @@ impl Ctx<'_> {
                 && let Some(other) = Snap::take(self.daemon, n)
             {
                 for n in &other.ws.nodes {
-                    nodes.entry(n.path.clone()).or_insert_with(|| n.path.clone());
+                    nodes
+                        .entry(n.path.clone())
+                        .or_insert_with(|| n.path.clone());
                 }
             }
             if !nodes.contains_key(node) {

@@ -38,12 +38,13 @@
 |AsyncAPI によるイベント定義の管理、一覧の表示、書き出し
 
 |`database`
-|付随ファイル
-|DB 設計の管理、一覧の表示、書き出し
+|付随ファイル `*.schema.dbml`
+|DB 設計の管理、一覧の表示、書き出し。xref:database/index.adoc[データベース] を参照
 |===
 
 == ノード
 
+* xref:database/index.adoc[データベース]
 * xref:decisions/index.adoc[取捨選択の記録]
 * xref:diagram/index.adoc[図]
 * xref:estimate/index.adoc[見積もり]

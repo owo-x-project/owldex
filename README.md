@@ -57,8 +57,11 @@ claude plugin update owldex@owldex
 | `estimate` | 要件ごとの工数を見積もり、見積もり表を書き出す |
 | `diagram` | D2 で描いた図を正本の中に表示する |
 | `pdf` | 正本を PDF に書き出す |
+| `database` | DBML によるテーブル一覧、詳細、ER 図とノード別書き出し |
 
 見積もりのプラグインは、使わないなら宣言しないでください。宣言すると、すべての要件に内訳の提案が出ます。
+
+`[plugins.database]` を宣言し、`*.schema.dbml` を正本から参照できます。`database-index::[]` で一覧を表示します。`owldex export database-csv --target docs/specs/platform` で範囲を指定できます。
 
 ## UI の開き方
 

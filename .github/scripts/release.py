@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tomllib
 
-PLUGINS = ("plan", "decisions", "estimate", "diagram", "pdf")
+PLUGINS = ("plan", "decisions", "estimate", "diagram", "pdf", "database")
 TARGETS = (
     "x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl",
     "x86_64-apple-darwin", "aarch64-apple-darwin", "x86_64-pc-windows-msvc.exe",
@@ -100,6 +100,11 @@ def plan(tag):
         digests = asset_digests(previous)
         reuse = decide(paths, digests)
         for part, value in versions.items():
+            if part != "core" and subprocess.run(
+                ["git", "cat-file", "-e", f"{old}:project/plugins/{part}"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            ).returncode != 0:
+                continue
             before = component_version(part, old)
             if version(value) < version(before):
                 raise ValueError(f"{part} の版を下げられない: {before} -> {value}")

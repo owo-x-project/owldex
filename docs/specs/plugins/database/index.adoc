@@ -1,0 +1,22 @@
+= データベース
+:description: DBML でデータベースの構造を管理する公式プラグイン
+:toc: left
+
+`database` は DBML からテーブル一覧と ER 図を生成する。SQL や ORM の直接解析、DB への接続は行わない。
+
+== 要件
+
+[[plugins.database.contract]]DBML からテーブルと参照関係を表示する::
+責務を持つノードに `*.schema.dbml` を置き、正本から image:: で参照する。同じ worktree の既存 DBML は database-index マクロで参照する。
+構文と参照は dbml-rs で検査する。解析できない構文は診断する。
+一覧に DB、スキーマ、テーブル、用途、カラム数、所属ノード、定義元を示し、カラム、制約、参照、インデックス、説明を展開する。
+DBML の参照関係から ER 図を生成する。範囲外の参照先は外部参照として示す。
+
+[[plugins.database.scope]]ノードを指定して閲覧と書き出しを行う::
+選択ノード自身と子孫を対象にする。付随ファイルは所有ノード、既存定義は参照元ノードに所属する。
+database-index::[] は現在のノード以下を表示する。scope=node 属性で任意のノードを指定できる。
+database_list、database_show および database-csv、database-markdown、database-dbml、database-er-svg の書き出しに target を指定できる。
+worktree の比較では追加、変更、削除を示す。
+
+[[plugins.database.guide]]AI に DBML の書き方を案内する::
+既存定義の再利用、DBML の記法と分け方は owldex://guide/database/writing で示す。

@@ -50,7 +50,7 @@ def component_version(part, ref):
 
 
 def changed(part, paths):
-    roots = COMMON + LICENSE_INPUTS + (("project/core",) if part == "core" else (f"project/plugins/{part}",))
+    roots = COMMON + LICENSE_INPUTS + (("project/core", ".github/workflows/core-build.yml") if part == "core" else (f"project/plugins/{part}",))
     return any(path == root or path.startswith(root + "/") for path in paths for root in roots)
 
 

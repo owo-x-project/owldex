@@ -11,6 +11,7 @@ class ReleaseTest(unittest.TestCase):
 
     def test_only_changed_components(self):
         self.assertEqual(self.rebuild(["project/core/owldex/src/guide.rs"]), {"core"})
+        self.assertEqual(self.rebuild([".github/workflows/core-build.yml"]), {"core"})
         self.assertEqual(self.rebuild(["project/plugins/diagram/d2doc/look.go"]), {"diagram"})
         self.assertEqual(self.rebuild(["docs/specs/index.adoc", "project/claude-code/.mcp.json"]), set())
 

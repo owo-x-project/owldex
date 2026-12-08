@@ -1,0 +1,95 @@
+name: 本体の配布用ビルド
+
+on:
+  workflow_call:
+    inputs:
+      commit:
+        required: true
+        type: string
+      release_tag:
+        required: false
+        type: string
+        default: ""
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-24.04, compiler: zig }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04, compiler: zig }
+          - { target: x86_64-apple-darwin, os: macos-15, compiler: cargo }
+          - { target: aarch64-apple-darwin, os: macos-15, compiler: cargo }
+          - { target: x86_64-pc-windows-msvc, os: ubuntu-24.04, compiler: xwin, exe: .exe }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+      EXE: ${{ matrix.exe }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.commit }}
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: rust
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: project/core
+          key: core-dist-v1-${{ matrix.target }}
+      - name: Rust のターゲットを用意する
+        run: rustup target add "$TARGET"
+      - name: Linux 向けクロスコンパイラを用意する
+        if: matrix.compiler == 'zig'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/cross-tools"
+          "$RUNNER_TEMP/cross-tools/bin/pip" install --only-binary=:all: cargo-zigbuild==0.24.1 ziglang==0.15.2
+          echo "$RUNNER_TEMP/cross-tools/bin" >> "$GITHUB_PATH"
+          echo "CARGO_ZIGBUILD_PYTHON_PATH=$RUNNER_TEMP/cross-tools/bin/python" >> "$GITHUB_ENV"
+      - name: Windows 向けクロスコンパイラを用意する
+        if: matrix.compiler == 'xwin'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld llvm nasm
+          python3 -m venv "$RUNNER_TEMP/cross-tools"
+          "$RUNNER_TEMP/cross-tools/bin/pip" install --only-binary=:all: cargo-xwin==0.24.2
+          echo "$RUNNER_TEMP/cross-tools/bin" >> "$GITHUB_PATH"
+      - name: Linux 向けにビルドする
+        if: matrix.compiler == 'zig'
+        working-directory: project/core
+        run: cargo zigbuild --release --locked -p owldex --target "$TARGET"
+      - name: Windows 向けにビルドする
+        if: matrix.compiler == 'xwin'
+        working-directory: project/core
+        env:
+          XWIN_ARCH: x86_64
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C target-feature=+crt-static"
+        run: cargo xwin build --release --locked -p owldex --target "$TARGET"
+      - name: macOS 向けにビルドする
+        if: matrix.compiler == 'cargo'
+        working-directory: project/core
+        run: cargo build --release --locked -p owldex --target "$TARGET"
+      - name: 配布用の実行ファイルを取り出す
+        working-directory: project/core
+        run: |
+          cp "target/$TARGET/release/owldex$EXE" "$GITHUB_WORKSPACE/owldex-$TARGET$EXE"
+      - name: Linux の実行ファイルが動的ライブラリを必要としないことを確かめる
+        if: matrix.compiler == 'zig'
+        run: |
+          readelf -h "owldex-$TARGET"
+          if readelf -l "owldex-$TARGET" | grep -F 'INTERP'; then exit 1; fi
+          if readelf -d "owldex-$TARGET" | grep -F '(NEEDED)'; then exit 1; fi
+      - name: Windows の実行ファイルが別途 VC++ ランタイムを必要としないことを確かめる
+        if: matrix.compiler == 'xwin'
+        run: |
+          llvm-objdump -p "owldex-$TARGET$EXE" > "$RUNNER_TEMP/imports.txt"
+          if grep -Ei 'DLL Name:.*(vcruntime|msvcp|concrt)[0-9]+.*\.dll' "$RUNNER_TEMP/imports.txt"; then exit 1; fi
+      - name: リリースに載せる
+        if: inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: gh release upload "$RELEASE_TAG" "owldex-$TARGET$EXE" --clobber

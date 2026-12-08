@@ -2,6 +2,8 @@
 
 mod guide;
 pub mod model;
+#[path = "../../shared/node_scope.rs"]
+mod scope;
 
 #[allow(unsafe_code)]
 mod bindings {
@@ -18,7 +20,7 @@ use model::Event;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
-const ROOT: &str = "docs/specs";
+use scope::{ROOT, parent, resolve as resolve_path};
 const SCHEMA: &str = r#"{"type":"object","properties":{"target":{"type":"string","description":"worktree ルートからのノードのパス"},"against":{"type":"string","description":"比べる worktree の名前"},"id":{"type":"string","description":"一覧で得たイベント識別子"}},"additionalProperties":false}"#;
 
 struct Plugin;
@@ -42,8 +44,7 @@ impl manifest::Guest for Plugin {
             .collect(),
             attributes: vec![],
             check_scope: manifest::CheckScope::ATTACHED_FILES
-                | manifest::CheckScope::SPEC_DOCUMENTS
-                | manifest::CheckScope::TEST_CODE,
+                | manifest::CheckScope::SPEC_DOCUMENTS,
             rules: vec![manifest::Rule {
                 name: "contract".into(),
                 description: "イベント定義と参照の検査".into(),
@@ -78,7 +79,7 @@ impl manifest::Guest for Plugin {
             ui: manifest::Ui {
                 beside_document: false,
                 pages: vec![manifest::Page {
-                    name: "node-index".into(),
+                    name: "index".into(),
                     title: "イベント一覧".into(),
                 }],
                 attached_file_view: true,
@@ -120,34 +121,10 @@ impl Tree {
     }
 }
 
-fn parent(path: &str) -> &str {
-    path.rsplit_once('/').map_or("", |(p, _)| p)
-}
-
 fn attached(path: &str) -> bool {
     [".asyncapi.yaml", ".asyncapi.json", ".events.yaml"]
         .iter()
-        .any(|suffix| path.ends_with(suffix))
-}
-
-fn resolve_path(document: &str, target: &str) -> Result<String, String> {
-    if target.is_empty()
-        || target.starts_with('/')
-        || target.contains(['\\', ':', '?', '#'])
-    {
-        return Err(format!("worktree 相対のファイルを指定する: {target}"));
-    }
-    let mut segments: Vec<&str> = parent(document).split('/').collect();
-    for part in target.split('/') {
-        match part {
-            "" | "." => {}
-            ".." => {
-                segments.pop().ok_or("worktree 外を参照している")?;
-            }
-            p => segments.push(p),
-        }
-    }
-    Ok(segments.join("/"))
+        .any(|suffix| path.ends_with(*suffix))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -258,13 +235,12 @@ impl Catalog {
                 }
                 match resolve_path(path, target) {
                     Ok(resolved) => {
-                        let registered_owner = if attached(&resolved)
-                            && catalog.nodes.contains(parent(&resolved))
-                        {
-                            parent(&resolved).to_string()
-                        } else {
-                            owner.to_string()
-                        };
+                        let registered_owner =
+                            if attached(&resolved) && catalog.nodes.contains(parent(&resolved)) {
+                                parent(&resolved).to_string()
+                            } else {
+                                owner.to_string()
+                            };
                         registrations.insert((registered_owner, resolved));
                     }
                     Err(e) => catalog.errors.push((path.clone(), line, e)),
@@ -277,13 +253,17 @@ impl Catalog {
                 Ok((source, events))
             }) {
                 Ok((source, events)) => {
-                    catalog.sources.insert((owner.clone(), path.clone()), source);
-                    catalog.entries.extend(events.into_iter().map(|event| Entry {
-                        owner: owner.clone(),
-                        path: path.clone(),
-                        event,
-                        change: String::new(),
-                    }));
+                    catalog
+                        .sources
+                        .insert((owner.clone(), path.clone()), source);
+                    catalog
+                        .entries
+                        .extend(events.into_iter().map(|event| Entry {
+                            owner: owner.clone(),
+                            path: path.clone(),
+                            event,
+                            change: String::new(),
+                        }));
                 }
                 Err(e) => catalog.errors.push((path, 1, e)),
             }
@@ -296,7 +276,7 @@ impl Catalog {
         let mut seen = BTreeSet::new();
         self.entries
             .iter()
-            .filter(|e| model::in_scope(&e.owner, target))
+            .filter(|e| scope::contains(target, &e.owner))
             .filter(|e| seen.insert((e.path.clone(), e.event.id.clone())))
             .cloned()
             .collect()
@@ -311,14 +291,17 @@ impl Catalog {
 }
 
 fn parse_file(path: &str, source: &str) -> Result<Vec<Event>, String> {
-    let events = model::parse(source)?;
-    if (path.ends_with(".events.yaml") && events.iter().any(|e| e.category != "internal"))
-        || ((path.ends_with(".asyncapi.yaml") || path.ends_with(".asyncapi.json"))
-            && events.iter().any(|e| e.category == "internal"))
-    {
-        return Err("ファイルの種類と定義が一致しない".into());
+    if path.ends_with(".json") {
+        serde_json::from_str::<Value>(source).map_err(|e| e.to_string())?;
     }
-    Ok(events)
+    let expected = if path.ends_with(".events.yaml") {
+        Some(false)
+    } else if path.ends_with(".asyncapi.yaml") || path.ends_with(".asyncapi.json") {
+        Some(true)
+    } else {
+        None
+    };
+    model::parse_as(source, expected)
 }
 
 fn single(path: &str, owner: &str) -> Result<Vec<Entry>, String> {
@@ -345,7 +328,8 @@ fn selection(target: &str, against: Option<&str>) -> Result<Selection, String> {
     current.ensure_valid()?;
     let previous = against
         .map(|name| {
-            let tree = host::open_worktree(name).ok_or_else(|| format!("worktree がない: {name}"))?;
+            let tree =
+                host::open_worktree(name).ok_or_else(|| format!("worktree がない: {name}"))?;
             Catalog::load(&Tree::Other(tree))
         })
         .transpose()?;
@@ -387,8 +371,16 @@ fn selection(target: &str, against: Option<&str>) -> Result<Selection, String> {
 }
 
 const HEADINGS: [&str; 10] = [
-    "イベント名", "発火条件", "発火元", "受信先", "概要", "分類", "所属ノード", "定義元",
-    "差分", "識別子",
+    "イベント名",
+    "発火条件",
+    "発火元",
+    "受信先",
+    "概要",
+    "分類",
+    "所属ノード",
+    "定義元",
+    "差分",
+    "識別子",
 ];
 
 fn column(heading: &str) -> types::Column {
@@ -415,7 +407,10 @@ fn table(entries: &[Entry], target: &str) -> types::Table {
                 .collect(),
         });
         groups
-            .entry(model::group(&e.owner, target))
+            .entry(match scope::section(target, &e.owner) {
+                "" => "選択ノード自身".to_string(),
+                section => section.to_string(),
+            })
             .or_default()
             .push(types::Row {
                 cells: text_cells(e.fields()),
@@ -444,7 +439,13 @@ fn csv(entries: &[Entry]) -> String {
     let mut output = HEADINGS.join(",");
     output.push('\n');
     for e in entries {
-        output.push_str(&e.fields().iter().map(|s| quote(s)).collect::<Vec<_>>().join(","));
+        output.push_str(
+            &e.fields()
+                .iter()
+                .map(|s| quote(s))
+                .collect::<Vec<_>>()
+                .join(","),
+        );
         output.push('\n');
     }
     output
@@ -475,7 +476,10 @@ impl check::Guest for Plugin {
 fn arg<'a>(value: &'a Value, key: &str) -> Result<Option<&'a str>, String> {
     match value.get(key) {
         None => Ok(None),
-        Some(v) => v.as_str().map(Some).ok_or_else(|| format!("{key} は文字列にする")),
+        Some(v) => v
+            .as_str()
+            .map(Some)
+            .ok_or_else(|| format!("{key} は文字列にする")),
     }
 }
 
@@ -505,7 +509,11 @@ impl command::Guest for Plugin {
                     [] => Err(format!("イベントがない: {id}")),
                     _ => Err(format!(
                         "イベントが曖昧: {}",
-                        matches.iter().map(|e| e.key()).collect::<Vec<_>>().join(", ")
+                        matches
+                            .iter()
+                            .map(|e| e.key())
+                            .collect::<Vec<_>>()
+                            .join(", ")
                     )),
                 }
             }
@@ -537,7 +545,7 @@ impl exporter::Guest for Plugin {
                 let mut files = BTreeMap::new();
                 let mut add = |catalog: &Catalog, prefix: &str| {
                     for ((owner, path), text) in &catalog.sources {
-                        if !model::in_scope(owner, target) {
+                        if !scope::contains(target, owner) {
                             continue;
                         }
                         let Ok(value) = serde_yaml::from_str::<serde_yaml::Value>(text) else {
@@ -555,7 +563,10 @@ impl exporter::Guest for Plugin {
                 } else {
                     add(&s.current, "");
                 }
-                Ok(files.into_iter().map(|(path, data)| output(path, data)).collect())
+                Ok(files
+                    .into_iter()
+                    .map(|(path, data)| output(path, data))
+                    .collect())
             }
             _ => Err(format!("形式がない: {format}")),
         }
@@ -566,9 +577,9 @@ impl render::Guest for Plugin {
     fn render(target: render::Target) -> Result<Option<render::Fragment>, String> {
         let (entries, scope) = match target {
             render::Target::Page(call) => {
-                let scope = if call.name == "node-index" {
+                let scope = if call.name == "index" {
                     ROOT.to_string()
-                } else if let Some(path) = call.name.strip_prefix("node-index/") {
+                } else if let Some(path) = call.name.strip_prefix("index/") {
                     path.to_string()
                 } else {
                     return Ok(None);
@@ -587,7 +598,11 @@ impl render::Guest for Plugin {
                 let scope = parent(&call.document).to_string();
                 if call.target.is_empty() {
                     (selection(&scope, None)?.entries, scope)
-                } else if call.attributes.iter().any(|a| a.name == "scope" && a.value == "node") {
+                } else if call
+                    .attributes
+                    .iter()
+                    .any(|a| a.name == "scope" && a.value == "node")
+                {
                     let scope = call.target;
                     (selection(&scope, None)?.entries, scope)
                 } else {
@@ -620,7 +635,9 @@ mod tests {
         );
         assert!(resolve_path("docs/specs/index.adoc", "../../../bad.yaml").is_err());
         assert!(resolve_path("docs/specs/index.adoc", "https://example.com/a.yaml").is_err());
-        let calls = index_calls("----\nevents-index::fake[]\n----\nevents-index::[]\nevents-index::docs/specs/a[scope=node]\n");
+        let calls = index_calls(
+            "----\nevents-index::fake[]\n----\nevents-index::[]\nevents-index::docs/specs/a[scope=node]\n",
+        );
         assert_eq!(calls, vec![(4, "", false), (5, "docs/specs/a", true)]);
     }
 

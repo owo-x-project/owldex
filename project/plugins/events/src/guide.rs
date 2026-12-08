@@ -1,8 +1,10 @@
 use crate::bindings::exports::owldex::plugin::manifest;
 
 // tag::instructions[]
-pub const SUMMARY: &str = "AsyncAPI とイベント定義で、メッセージ通信やコンポーネント間のイベントを管理する";
+pub const SUMMARY: &str =
+    "AsyncAPI とイベント定義で、メッセージ通信やコンポーネント間のイベントを管理する";
 
+// owldex-impl: plugins.events.guide
 pub fn instructions() -> manifest::Instructions {
     manifest::Instructions {
         summary: SUMMARY.into(),

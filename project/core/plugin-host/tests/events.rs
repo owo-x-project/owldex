@@ -2,7 +2,10 @@
 
 mod common;
 
-use owldex_model::{Workspace, code_refs::{CodeRefs, tracked_files}};
+use owldex_model::{
+    Workspace,
+    code_refs::{CodeRefs, tracked_files},
+};
 use owldex_plugin_host::Others;
 use std::sync::Arc;
 

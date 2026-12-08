@@ -71,10 +71,18 @@ fn check_refs(root: &Value, v: &Value) -> Result<(), String> {
 }
 
 pub fn parse(text: &str) -> Result<Vec<Event>, String> {
+    parse_as(text, None)
+}
+
+pub fn parse_as(text: &str, expected_asyncapi: Option<bool>) -> Result<Vec<Event>, String> {
     let yaml: serde_yaml::Value = serde_yaml::from_str(text).map_err(|e| e.to_string())?;
     let root = serde_json::to_value(yaml).map_err(|e| e.to_string())?;
+    let is_asyncapi = root.get("asyncapi").is_some();
+    if expected_asyncapi.is_some_and(|expected| expected != is_asyncapi) {
+        return Err("ファイルの種類と定義が一致しない".into());
+    }
     check_refs(&root, &root)?;
-    if root.get("asyncapi").is_some() {
+    if is_asyncapi {
         messaging(&root)
     } else {
         internal(&root)
@@ -98,14 +106,21 @@ fn internal(root: &Value) -> Result<Vec<Event>, String> {
         let summary = required(v, "summary")?;
         let trigger = required(v, "trigger")?;
         let delivery = required(v, "delivery")?;
-        if !matches!(delivery.as_str(), "synchronous" | "asynchronous" | "unknown") {
+        if !matches!(
+            delivery.as_str(),
+            "synchronous" | "asynchronous" | "unknown"
+        ) {
             return Err(format!("不明な delivery: {delivery}"));
         }
         let listeners = v["listeners"]
             .as_array()
             .ok_or("listeners は配列にする")?
             .iter()
-            .map(|s| s.as_str().filter(|s| !s.trim().is_empty()).ok_or("listeners の要素は文字列にする"))
+            .map(|s| {
+                s.as_str()
+                    .filter(|s| !s.trim().is_empty())
+                    .ok_or("listeners の要素は文字列にする")
+            })
             .collect::<Result<Vec<_>, _>>()?;
         if listeners.is_empty() && string(v, "description").trim().is_empty() {
             return Err("受信者が不特定の場合は description に契約を書く".into());
@@ -127,8 +142,17 @@ fn internal(root: &Value) -> Result<Vec<Event>, String> {
             m.keys().any(|k| {
                 !matches!(
                     k.as_str(),
-                    "name" | "summary" | "emitter" | "listeners" | "trigger" | "payload"
-                        | "delivery" | "cancelable" | "bubbles" | "ordering" | "description"
+                    "name"
+                        | "summary"
+                        | "emitter"
+                        | "listeners"
+                        | "trigger"
+                        | "payload"
+                        | "delivery"
+                        | "cancelable"
+                        | "bubbles"
+                        | "ordering"
+                        | "description"
                 )
             })
         }) {
@@ -159,7 +183,9 @@ fn messaging(root: &Value) -> Result<Vec<Event>, String> {
     let Some(operations) = root.get("operations") else {
         return Ok(out);
     };
-    let operations = operations.as_object().ok_or("operations はオブジェクトにする")?;
+    let operations = operations
+        .as_object()
+        .ok_or("operations はオブジェクトにする")?;
     for (op_id, value) in operations {
         let op = resolve(root, value)?;
         let action = required(op, "action")?;
@@ -167,9 +193,15 @@ fn messaging(root: &Value) -> Result<Vec<Event>, String> {
             return Err(format!("{op_id}: action は send または receive にする"));
         }
         let channel = resolve(root, &op["channel"])?;
-        let channel_messages = channel["messages"].as_object().ok_or("channel.messages がない")?;
+        let channel_messages = channel["messages"]
+            .as_object()
+            .ok_or("channel.messages がない")?;
         let messages: Vec<&Value> = match op.get("messages") {
-            Some(v) => v.as_array().ok_or("messages は配列にする")?.iter().collect(),
+            Some(v) => v
+                .as_array()
+                .ok_or("messages は配列にする")?
+                .iter()
+                .collect(),
             None => channel_messages.values().collect(),
         };
         let mut seen = BTreeSet::new();
@@ -184,7 +216,10 @@ fn messaging(root: &Value) -> Result<Vec<Event>, String> {
                 .or_else(|| msg["$ref"].as_str().and_then(|s| s.rsplit('/').next()))
                 .unwrap_or(op_id)
                 .to_string();
-            let key = msg["$ref"].as_str().map(str::to_string).unwrap_or_else(|| i.to_string());
+            let key = msg["$ref"]
+                .as_str()
+                .map(str::to_string)
+                .unwrap_or_else(|| i.to_string());
             if !seen.insert(key.clone()) {
                 return Err(format!("{op_id}: メッセージが重複している"));
             }
@@ -219,18 +254,6 @@ fn messaging(root: &Value) -> Result<Vec<Event>, String> {
     Ok(out)
 }
 
-pub fn in_scope(owner: &str, target: &str) -> bool {
-    owner == target || owner.strip_prefix(target).is_some_and(|s| s.starts_with('/'))
-}
-
-pub fn group(owner: &str, target: &str) -> String {
-    if owner == target {
-        return target.to_string();
-    }
-    let relative = owner.strip_prefix(target).unwrap_or(owner).trim_start_matches('/');
-    format!("{target}/{}", relative.split('/').next().unwrap_or_default())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -242,19 +265,12 @@ mod tests {
     fn guide_examples_parse() {
         for guide in [crate::guide::MESSAGING, crate::guide::INTERNAL] {
             let example = guide.split("~~~yaml\n").nth(1);
-            let example = example.or_else(|| guide.split("\x60\x60\x60yaml\n").nth(1)).unwrap();
+            let example = example
+                .or_else(|| guide.split("\x60\x60\x60yaml\n").nth(1))
+                .unwrap();
             let text = example.split("\x60\x60\x60").next().unwrap();
             assert_eq!(parse(text).unwrap().len(), 1);
         }
-    }
-
-    // owldex-test: plugins.events.scope
-    #[test]
-    fn node_boundaries() {
-        assert!(in_scope("docs/specs/a/b/c", "docs/specs/a"));
-        assert!(!in_scope("docs/specs/ab", "docs/specs/a"));
-        assert!(!in_scope("docs/specs/b/a", "docs/specs/a"));
-        assert_eq!(group("docs/specs/a/b/c", "docs/specs/a"), "docs/specs/a/b");
     }
 
     #[test]

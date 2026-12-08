@@ -1037,18 +1037,18 @@ impl Ctx<'_> {
         let Some(p) = m.ui.pages.iter().find(|p| p.name == name) else {
             return not_found();
         };
-        // node-index は対象ノードを選べるページの共通規約。
-        let scoped = name == "node-index";
-        let selected = if scoped {
-            self.param("node").unwrap_or("")
+        // index ページで対象を使うプラグインは正本のノードを選べる。
+        let scoped = name == "index" && m.export_formats.iter().any(|f| f.uses_target);
+        let node = if scoped {
+            self.param("scope").unwrap_or_default()
         } else {
             ""
         };
-        if scoped && self.snap.ws.node(selected).is_none() {
+        if scoped && self.snap.ws.node(node).is_none() {
             return not_found();
         }
-        let page_name = if scoped && !selected.is_empty() {
-            format!("{name}/docs/specs/{selected}")
+        let page_name = if scoped && !node.is_empty() {
+            format!("{name}/docs/specs/{node}")
         } else {
             name.to_string()
         };
@@ -1072,12 +1072,14 @@ impl Ctx<'_> {
             article .doc .plugin-page {
                 h1 { (p.title) }
                 @if scoped {
-                    label {
-                        "対象ノード "
-                        select data-nav aria-label="対象ノード" {
+                    nav aria-label="対象ノード" {
+                        p { "対象: " (self.node_title(node)) }
+                        ul {
                             @for n in &self.snap.ws.nodes {
-                                option value=(self.url_with(&[("node", Some(&n.path))])) selected[n.path == selected] {
-                                    (self.node_title(&n.path)) " — docs/specs/" (n.path)
+                                li {
+                                    a href=(self.url_with(&[("scope", Some(&n.path))])) aria-current=[(n.path == node).then_some("true")] {
+                                        (self.node_title(&n.path)) " (" (if n.path.is_empty() { "docs/specs" } else { &n.path }) ")"
+                                    }
                                 }
                             }
                         }
@@ -1089,7 +1091,7 @@ impl Ctx<'_> {
         let links = self.page_links();
         html_response(self.frame_with_diff(
             p.title.clone(),
-            selected,
+            node,
             None,
             vec![],
             links,

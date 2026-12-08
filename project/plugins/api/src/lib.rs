@@ -684,16 +684,18 @@ mod tests {
     // owldex-test: plugins.api.scope
     #[test]
     fn nested_scope_and_empty_node() {
-        let mut catalog = Catalog::default();
-        catalog.nodes = [
-            "docs/specs",
-            "docs/specs/a",
-            "docs/specs/a/empty",
-            "docs/specs/ab",
-        ]
-        .into_iter()
-        .map(str::to_string)
-        .collect();
+        let mut catalog = Catalog {
+            nodes: [
+                "docs/specs",
+                "docs/specs/a",
+                "docs/specs/a/empty",
+                "docs/specs/ab",
+            ]
+            .into_iter()
+            .map(str::to_string)
+            .collect(),
+            ..Catalog::default()
+        };
         for owner in ["docs/specs/a", "docs/specs/a/deep", "docs/specs/ab"] {
             catalog.contracts.push(Contract {
                 owner: owner.into(),

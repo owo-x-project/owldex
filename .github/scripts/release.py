@@ -18,7 +18,7 @@ ASSETS = {
     **{p: [p + ".wasm", p + "-licenses.txt"] for p in PLUGINS},
 }
 COMMON = (".mise.toml", ".gitattributes", ".github/workflows/release.yml",
-          ".github/scripts/release.py", "project/plugins/wit", "LICENSE-MIT", "LICENSE-APACHE")
+          ".github/scripts/release.py", "project/plugins/wit", "project/plugins/shared", "LICENSE-MIT", "LICENSE-APACHE")
 LICENSE_INPUTS = ("project/core/about.toml", "project/core/about.hbs")
 VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
@@ -100,13 +100,11 @@ def plan(tag):
         digests = asset_digests(previous)
         reuse = decide(paths, digests)
         for part, value in versions.items():
-            # 初めて配布するプラグインには前の版がない。
-            if part in PLUGINS and not all(name in digests for name in ASSETS[part]):
-                old_path = (f"project/plugins/{part}/Cargo.toml" if part != "diagram" else
-                            "project/plugins/diagram/export_owldex_plugin_manifest/manifest.go")
-                if subprocess.run(["git", "cat-file", "-e", f"{old}:{old_path}"],
-                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
-                    continue
+            if part != "core" and subprocess.run(
+                ["git", "cat-file", "-e", f"{old}:project/plugins/{part}"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            ).returncode != 0:
+                continue  # 新しい公式プラグインには前の版がない。
             before = component_version(part, old)
             if version(value) < version(before):
                 raise ValueError(f"{part} の版を下げられない: {before} -> {value}")

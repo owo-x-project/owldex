@@ -79,6 +79,6 @@ Claude Code の外からは、リポジトリの中で `owldex webui` を打つ�
 ### イベント契約
 
 `docs/owldex.toml` に `[plugins.events]` を追加すると、ほかのプラグインなしで有効にできます。
-AsyncAPI 3.0 と内部イベント v1 を責務のノードに置き、`image::payment.asyncapi.yaml[決済イベント]` または `events-index::[]` で表示します。
+AsyncAPI 3.0・3.1 と内部イベント v1 を責務のノードに置き、`image::payment.asyncapi.yaml[決済イベント]` または `events-index::[]` で表示します。
 専用ページで対象ノードを選び、CSV、Markdown、元の定義を出力できます。MCP では `events_list`、`events_show` を使用します。
-AsyncAPI 2 系・外部スキーマ参照は現在未対応です。
+AsyncAPI 2 系、外部スキーマ参照、traits、reply、チャネルだけの定義は現在未対応です。

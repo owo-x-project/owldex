@@ -43,8 +43,7 @@ impl manifest::Guest for Plugin {
             })
             .collect(),
             attributes: vec![],
-            check_scope: manifest::CheckScope::ATTACHED_FILES
-                | manifest::CheckScope::SPEC_DOCUMENTS,
+            check_scope: manifest::CheckScope::ATTACHED_FILES | manifest::CheckScope::SPEC_DOCUMENTS,
             rules: vec![manifest::Rule {
                 name: "contract".into(),
                 description: "イベント定義と参照の検査".into(),
@@ -161,7 +160,7 @@ struct Catalog {
     nodes: BTreeSet<String>,
     sources: BTreeMap<(String, String), String>,
     entries: Vec<Entry>,
-    errors: Vec<(String, u32, String)>,
+    errors: Vec<(String, String, u32, String)>,
 }
 
 fn index_calls(source: &str) -> Vec<(u32, &str, bool)> {
@@ -226,6 +225,7 @@ impl Catalog {
                 if node {
                     if !catalog.nodes.contains(target) {
                         catalog.errors.push((
+                            owner.to_string(),
                             path.clone(),
                             line,
                             format!("ノードがない: {target}"),
@@ -243,7 +243,9 @@ impl Catalog {
                             };
                         registrations.insert((registered_owner, resolved));
                     }
-                    Err(e) => catalog.errors.push((path.clone(), line, e)),
+                    Err(e) => catalog
+                        .errors
+                        .push((owner.to_string(), path.clone(), line, e)),
                 }
             }
         }
@@ -265,7 +267,7 @@ impl Catalog {
                             change: String::new(),
                         }));
                 }
-                Err(e) => catalog.errors.push((path, 1, e)),
+                Err(e) => catalog.errors.push((owner, path, diagnostic_line(&e), e)),
             }
         }
         catalog.entries.sort_by_key(Entry::key);
@@ -282,12 +284,24 @@ impl Catalog {
             .collect()
     }
 
-    fn ensure_valid(&self) -> Result<(), String> {
-        if let Some((path, line, error)) = self.errors.first() {
+    fn ensure_valid(&self, target: &str) -> Result<(), String> {
+        if let Some((_, path, line, error)) = self
+            .errors
+            .iter()
+            .find(|(owner, _, _, _)| scope::contains(target, owner))
+        {
             return Err(format!("{path}:{line}: {error}"));
         }
         Ok(())
     }
+}
+
+fn diagnostic_line(error: &str) -> u32 {
+    error
+        .rsplit_once("line ")
+        .and_then(|(_, tail)| tail.split_whitespace().next())
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(1)
 }
 
 fn parse_file(path: &str, source: &str) -> Result<Vec<Event>, String> {
@@ -325,7 +339,7 @@ struct Selection {
 
 fn selection(target: &str, against: Option<&str>) -> Result<Selection, String> {
     let current = Catalog::load(&Tree::Current)?;
-    current.ensure_valid()?;
+    current.ensure_valid(target)?;
     let previous = against
         .map(|name| {
             let tree =
@@ -334,7 +348,7 @@ fn selection(target: &str, against: Option<&str>) -> Result<Selection, String> {
         })
         .transpose()?;
     if let Some(base) = &previous {
-        base.ensure_valid()?;
+        base.ensure_valid(target)?;
     }
     if !current.nodes.contains(target)
         && !previous.as_ref().is_some_and(|c| c.nodes.contains(target))
@@ -432,6 +446,33 @@ fn table(entries: &[Entry], target: &str) -> types::Table {
     }
 }
 
+/// ページ内のリンクは現在の worktree の URL を基準にする。
+fn page_table(entries: &[Entry], target: &str) -> types::Table {
+    let mut table = table(entries, target);
+    for group in &mut table.groups {
+        for row in &mut group.rows {
+            if let types::Cell::Text(owner) = &row.cells[6]
+                && let Some(relative) = owner.strip_prefix(ROOT)
+            {
+                let relative = relative.trim_start_matches('/');
+                row.cells[6] = types::Cell::Link(types::LinkCell {
+                    text: owner.clone(),
+                    href: format!("../../specs/{relative}/"),
+                });
+            }
+            if let types::Cell::Text(path) = &row.cells[7]
+                && let Some(relative) = path.strip_prefix("docs/specs/")
+            {
+                row.cells[7] = types::Cell::Link(types::LinkCell {
+                    text: path.clone(),
+                    href: format!("../../files/{relative}"),
+                });
+            }
+        }
+    }
+    table
+}
+
 fn csv(entries: &[Entry]) -> String {
     fn quote(s: &str) -> String {
         format!("\"{}\"", s.replace('"', "\"\""))
@@ -456,7 +497,7 @@ impl check::Guest for Plugin {
         Ok(Catalog::load(&Tree::Current)?
             .errors
             .into_iter()
-            .map(|(path, line, message)| {
+            .map(|(_, path, line, message)| {
                 let pos = types::Position { line, column: 1 };
                 check::Finding {
                     path,
@@ -584,7 +625,8 @@ impl render::Guest for Plugin {
                 } else {
                     return Ok(None);
                 };
-                (selection(&scope, call.against.as_deref())?.entries, scope)
+                let s = selection(&scope, call.against.as_deref())?;
+                return Ok(Some(render::Fragment::Table(page_table(&s.entries, &scope))));
             }
             render::Target::AttachedFileView(path) => {
                 let scope = parent(&path).to_string();

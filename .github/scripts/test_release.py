@@ -17,7 +17,7 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(self.rebuild(["docs/specs/index.adoc", "project/claude-code/.mcp.json"]), set())
 
     def test_shared_inputs(self):
-        for path in ("project/plugins/wit/plugin.wit", ".mise.toml", "project/core/about.hbs",
+        for path in ("project/plugins/wit/plugin.wit", "project/plugins/shared/node_scope.rs", ".mise.toml", "project/core/about.hbs",
                      ".github/workflows/release.yml", ".github/scripts/release.py"):
             self.assertEqual(self.rebuild([path]), set(ASSETS))
 

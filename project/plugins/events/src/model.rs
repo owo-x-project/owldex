@@ -1,7 +1,7 @@
 //! イベント契約を同じデータ型に読み込む
 
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Event {
@@ -91,6 +91,11 @@ pub fn parse_as(text: &str, expected_asyncapi: Option<bool>) -> Result<Vec<Event
 
 // owldex-impl: plugins.events.internal
 fn internal(root: &Value) -> Result<Vec<Event>, String> {
+    if root.as_object().is_none_or(|m| {
+        m.keys().any(|k| !matches!(k.as_str(), "version" | "events"))
+    }) {
+        return Err("内部イベントのルートには version と events を書く".into());
+    }
     if root["version"].as_u64() != Some(1) {
         return Err("内部イベントの version は 1 にする".into());
     }
@@ -122,6 +127,9 @@ fn internal(root: &Value) -> Result<Vec<Event>, String> {
                     .ok_or("listeners の要素は文字列にする")
             })
             .collect::<Result<Vec<_>, _>>()?;
+        if listeners.iter().collect::<BTreeSet<_>>().len() != listeners.len() {
+            return Err("listeners の受信先が重複している".into());
+        }
         if listeners.is_empty() && string(v, "description").trim().is_empty() {
             return Err("受信者が不特定の場合は description に契約を書く".into());
         }
@@ -172,57 +180,113 @@ fn internal(root: &Value) -> Result<Vec<Event>, String> {
     Ok(out)
 }
 
+/// 表示するイベントに関係する参照だけを集める。
+fn dependencies(root: &Value, v: &Value, out: &mut BTreeMap<String, Value>) {
+    if let Some(reference) = v["$ref"].as_str()
+        && let Some(path) = reference.strip_prefix('#')
+        && let Some(target) = root.pointer(path)
+        && !out.contains_key(reference)
+    {
+        out.insert(reference.to_string(), target.clone());
+        dependencies(root, target, out);
+    }
+    match v {
+        Value::Object(map) => {
+            for child in map.values() {
+                dependencies(root, child, out);
+            }
+        }
+        Value::Array(list) => {
+            for child in list {
+                dependencies(root, child, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn pointer_token(s: &str) -> String {
+    s.replace('~', "~0").replace('/', "~1")
+}
+
+fn without(value: &Value, keys: &[&str]) -> Value {
+    let mut copy = value.clone();
+    if let Some(map) = copy.as_object_mut() {
+        for key in keys {
+            map.remove(*key);
+        }
+    }
+    copy
+}
+
 // owldex-impl: plugins.events.messaging
 fn messaging(root: &Value) -> Result<Vec<Event>, String> {
-    if root["asyncapi"].as_str() != Some("3.0.0") {
-        return Err("対応する AsyncAPI は 3.0.0 のみ".into());
+    if !matches!(root["asyncapi"].as_str(), Some("3.0.0" | "3.1.0")) {
+        return Err("対応する AsyncAPI は 3.0.0 と 3.1.0".into());
     }
     let application = required(&root["info"], "title")?;
     required(&root["info"], "version")?;
     let mut out = Vec::new();
     let Some(operations) = root.get("operations") else {
+        if root["channels"].as_object().is_some_and(|c| !c.is_empty()) {
+            return Err("チャネルだけの定義は未対応。送受信操作を確認する".into());
+        }
         return Ok(out);
     };
     let operations = operations
         .as_object()
         .ok_or("operations はオブジェクトにする")?;
+    let channels = root["channels"]
+        .as_object()
+        .ok_or("channels はオブジェクトにする")?;
     for (op_id, value) in operations {
         let op = resolve(root, value)?;
+        if op.get("traits").is_some() || op.get("reply").is_some() {
+            return Err(format!("{op_id}: 操作の traits と reply は未対応"));
+        }
         let action = required(op, "action")?;
         if !matches!(action.as_str(), "send" | "receive") {
             return Err(format!("{op_id}: action は send または receive にする"));
         }
-        let channel = resolve(root, &op["channel"])?;
+        let channel_ref = required(&op["channel"], "$ref")?;
+        let (_, channel_value) = channels
+            .iter()
+            .find(|(id, _)| channel_ref == format!("#/channels/{}", pointer_token(id)))
+            .ok_or_else(|| format!("{op_id}: channel はルートの channels を参照する"))?;
+        let channel = resolve(root, channel_value)?;
         let channel_messages = channel["messages"]
             .as_object()
             .ok_or("channel.messages がない")?;
-        let messages: Vec<&Value> = match op.get("messages") {
-            Some(v) => v
-                .as_array()
-                .ok_or("messages は配列にする")?
-                .iter()
-                .collect(),
-            None => channel_messages.values().collect(),
-        };
-        let mut seen = BTreeSet::new();
-        for (i, msg) in messages.into_iter().enumerate() {
+        let mut messages = BTreeMap::new();
+        if let Some(selected) = op.get("messages") {
+            for reference in selected.as_array().ok_or("messages は配列にする")? {
+                let reference = required(reference, "$ref")?;
+                let (key, msg) = channel_messages
+                    .iter()
+                    .find(|(key, _)| {
+                        reference == format!("{channel_ref}/messages/{}", pointer_token(key))
+                    })
+                    .ok_or_else(|| format!("{op_id}: チャネルのメッセージを参照する"))?;
+                if messages.insert(key, msg).is_some() {
+                    return Err(format!("{op_id}: メッセージが重複している"));
+                }
+            }
+        } else {
+            messages.extend(channel_messages.iter());
+        }
+        for (key, msg) in messages {
             let message = resolve(root, msg)?;
             if !message.is_object() {
                 return Err(format!("{op_id}: メッセージがオブジェクトでない"));
             }
+            if message.get("traits").is_some() {
+                return Err(format!("{op_id}/{key}: メッセージの traits は未対応"));
+            }
             let name = message["name"]
                 .as_str()
                 .or_else(|| message["title"].as_str())
-                .or_else(|| msg["$ref"].as_str().and_then(|s| s.rsplit('/').next()))
-                .unwrap_or(op_id)
+                .unwrap_or(key)
                 .to_string();
-            let key = msg["$ref"]
-                .as_str()
-                .map(str::to_string)
-                .unwrap_or_else(|| i.to_string());
-            if !seen.insert(key.clone()) {
-                return Err(format!("{op_id}: メッセージが重複している"));
-            }
             let (emitter, listeners) = if action == "send" {
                 (application.clone(), String::new())
             } else {
@@ -233,6 +297,12 @@ fn messaging(root: &Value) -> Result<Vec<Event>, String> {
                 .or_else(|| op["summary"].as_str())
                 .unwrap_or_default()
                 .to_string();
+            let operation = without(op, &["messages", "channel"]);
+            let channel = without(channel, &["messages"]);
+            let mut refs = BTreeMap::new();
+            for v in [&operation, &channel, message] {
+                dependencies(root, v, &mut refs);
+            }
             out.push(Event {
                 id: serde_json::json!([op_id, key]).to_string(),
                 name,
@@ -242,11 +312,10 @@ fn messaging(root: &Value) -> Result<Vec<Event>, String> {
                 trigger: string(op, "description"),
                 category: format!("AsyncAPI {action}"),
                 detail: serde_json::json!({
-                    "operation": op,
+                    "operation": operation,
                     "channel": channel,
                     "message": message,
-                    "servers": root["servers"],
-                    "components": root["components"],
+                    "references": refs,
                 }),
             });
         }
@@ -264,10 +333,7 @@ mod tests {
     #[test]
     fn guide_examples_parse() {
         for guide in [crate::guide::MESSAGING, crate::guide::INTERNAL] {
-            let example = guide.split("~~~yaml\n").nth(1);
-            let example = example
-                .or_else(|| guide.split("\x60\x60\x60yaml\n").nth(1))
-                .unwrap();
+            let example = guide.split("\x60\x60\x60yaml\n").nth(1).unwrap();
             let text = example.split("\x60\x60\x60").next().unwrap();
             assert_eq!(parse(text).unwrap().len(), 1);
         }
@@ -276,6 +342,7 @@ mod tests {
     #[test]
     fn rejects_invalid_contracts() {
         assert!(parse("asyncapi: 2.6.0").is_err());
+        assert!(parse_as("version: 1\nevents: []", Some(true)).is_err());
         assert!(parse("version: 1\nevents: [{}]").is_err());
         assert!(parse("version: 1\nversion: 1\nevents: []").is_err());
         assert!(parse("version: 1\nevents: []\nref: {$ref: '#/missing'}").is_err());

@@ -73,16 +73,26 @@ func compileWithPalette(ctx context.Context, files Files, inputPath string, ligh
 	// owldex-impl: plugins.diagram.look
 	look := config == nil || config.ThemeID == nil && config.ThemeOverrides == nil
 	warnings := &collected{files: files, inputPath: inputPath, src: string(src)}
+	prefix := ""
 	if look {
+		prefix = lookD2
 		warnings.offset = lookLines
 	}
 	ctx = d2compiler.WithWarningHandler(ctx, warnings.add)
-	svg, err := compile(ctx, files, inputPath, src, layout, look, light, dark)
+	svg, err := compile(ctx, files, inputPath, src, layout, prefix, look, light, dark)
+	// 既定の装飾用 glob と画像の寸法・辺の組み合わせで、D2 の展開上限に
+	// 達することがある。上限は緩めず、利用者のソースだけで再試行する。
+	// 配色・配置・明示された指定は保ち、再試行も失敗したらその診断を返す。
+	if look && err != nil && strings.Contains(err.Error(), "glob expansion exceeds limit of") && ctx.Err() == nil {
+		warnings.offset = 0
+		warnings.problems = nil
+		svg, err = compile(ctx, files, inputPath, src, layout, "", look, light, dark)
+	}
 	return svg, warnings.problems, err
 }
 
-// layout が空でなければ、その配置の処理を使う。look なら owldex の既定の見た目で描く。
-func compile(ctx context.Context, files Files, inputPath string, src []byte, layout string, look bool, light, dark *d2target.ThemeOverrides) ([]byte, error) {
+// layout が空でなければ、その配置の処理を使う。prefix は既定の装飾、look は既定の配色を適用するかを示す。
+func compile(ctx context.Context, files Files, inputPath string, src []byte, layout, prefix string, look bool, light, dark *d2target.ThemeOverrides) ([]byte, error) {
 	ruler, err := textmeasure.NewRuler()
 	if err != nil {
 		return nil, err
@@ -102,9 +112,8 @@ func compile(ctx context.Context, files Files, inputPath string, src []byte, lay
 		compileOpts.Layout = &layout
 	}
 	renderOpts := &d2svg.RenderOpts{}
-	input, offset := string(src), 0
+	input, offset := prefix+string(src), strings.Count(prefix, "\n")
 	if look {
-		input, offset = lookD2+input, lookLines
 		renderOpts.ThemeOverrides = light
 	}
 	diagram, _, err := d2lib.Compile(ctx, input, compileOpts, renderOpts)

@@ -274,7 +274,7 @@ fn call_render(
         .map_err(|e| Error::plugin(name, e))?;
     let fragment = guest
         .call_render(&mut store, &wit_target(target))
-        .map_err(|e| Error::plugin(name, format!("表示が止まった: {e}")))?
+        .map_err(|e| Error::plugin(name, format!("表示が止まった: {e:#}")))?
         .map_err(|m| Error::plugin(name, format!("表示できない: {m}")))?;
     Ok(fragment)
 }

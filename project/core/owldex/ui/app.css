@@ -682,7 +682,11 @@ pre:has(> .layer) > code { position: relative; z-index: 1; }
 /* ---- プラグインの表示 ---- */
 
 .plugin-view { margin: 0 0 1.5em; }
-.plugin-error { color: var(--del); font-size: 14px; white-space: pre-line; }
+.plugin-error {
+  color: var(--del); background: var(--del-bg); border: 1px solid var(--del);
+  border-radius: 6px; padding: 10px 14px; font-size: 14px; white-space: pre-wrap;
+  overflow-wrap: anywhere; user-select: text;
+}
 .decisions h2 { margin: 0 0 20px; font: 500 18px/1.6 var(--serif); }
 .decisions article { margin: 0 0 24px; font-size: 14px; line-height: 1.8; }
 .decisions h3 { margin: 0 0 4px; font-size: 15px; font-weight: 500; }

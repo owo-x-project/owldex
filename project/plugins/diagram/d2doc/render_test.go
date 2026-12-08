@@ -249,3 +249,39 @@ func (i ignoringFiles) ReadFile(p string) ([]byte, error) {
 	}
 	return i.Files.ReadFile(p)
 }
+
+// owldex-test: plugins.diagram.look
+func Test画像の寸法と辺がある図を描ける(t *testing.T) {
+	const p = "docs/specs/a/image.flow.d2"
+	for _, dimensions := range []string{"width: 96", "height: 64", "width: 96; height: 64"} {
+		t.Run(dimensions, func(t *testing.T) {
+			files := memFiles{
+				p: "photo: {shape: image; icon: ../../shared/owl.svg; " + dimensions + "}\nphoto -> next\n",
+				"docs/shared/owl.svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1 1\"><rect width=\"1\" height=\"1\"/></svg>",
+			}
+			got, err := Render(context.Background(), files, p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{"<image", "data:image/svg+xml;base64,", "next", "#172033", "#f1f5f9"} {
+				if !strings.Contains(string(got), want) {
+					t.Fatalf("SVG に %q がない", want)
+				}
+			}
+			for _, f := range Check(context.Background(), files, []string{p}, nil, nil) {
+				if !f.Suggestion {
+					t.Fatalf("検査の誤り: %+v", f)
+				}
+			}
+		})
+	}
+}
+
+func Test利用者の再帰的なglobの上限は緩めない(t *testing.T) {
+	const p = "docs/specs/a/glob.flow.d2"
+	files := memFiles{p: "**.a\n**.b\nx\n"}
+	_, err := Render(context.Background(), files, p)
+	if err == nil || !strings.Contains(err.Error(), "glob expansion exceeds limit of 65536 work units") {
+		t.Fatalf("展開上限の誤りがない: %v", err)
+	}
+}

@@ -950,7 +950,7 @@ impl Ctx<'_> {
         };
         html_response(
             self.render_plugin(host, &plugin, &target)
-                .unwrap_or_else(|| html! {}),
+                .unwrap_or_else(|| html! { p .plugin-error { "図表を表示する内容が返されませんでした" } }),
         )
     }
 

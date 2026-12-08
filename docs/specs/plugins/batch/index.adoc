@@ -33,7 +33,7 @@ MCP は batch_list と batch_show を提供する。target でノード、agains
 
 [[plugins.batch.export]]ジョブの契約を書き出す::
 batch-yaml、batch-csv、batch-markdown は target で対象ノードを指定できる。
-比較相手を指定した場合は追加・変更・削除したジョブを区別する。
+比較相手を指定した場合は一覧の追加・変更・削除を区別する。元の YAML は両側の対象定義を別々に書き出す。
 
 [[plugins.batch.guide]]AI に書き方を案内する::
 定義の例と書き分け方は writing リソースで提供する。

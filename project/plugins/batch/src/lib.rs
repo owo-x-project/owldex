@@ -46,7 +46,7 @@ impl manifest::Guest for Plugin {
             }).collect(),
             ui: manifest::Ui {
                 beside_document: false,
-                pages: vec![manifest::Page { name: "nodes".into(), title: "バッチ・非同期ジョブ".into() }],
+                pages: vec![manifest::Page { name: "index".into(), title: "バッチ・非同期ジョブ".into() }],
                 attached_file_view: true,
                 custom_elements: vec![],
             },
@@ -259,24 +259,23 @@ fn selected(
 ) -> Result<(Vec<Entry>, BTreeMap<String, String>), String> {
     let current = checked(&Tree::Current)?;
     let mut nodes = current.nodes;
-    let mut definitions = current.definitions;
+    let definitions = current.definitions;
     let now = current.jobs;
     let Some(a) = against else {
+        let jobs = model::scope(now, &nodes, target)?;
+        let files = jobs
+            .iter()
+            .map(|j| (j.path.clone(), definitions[&j.path].clone()))
+            .collect();
         return Ok((
-            model::scope(now, &nodes, target)?
-                .into_iter()
-                .map(|job| Entry { job, change: "" })
-                .collect(),
-            definitions,
+            jobs.into_iter().map(|job| Entry { job, change: "" }).collect(),
+            files,
         ));
     };
     let old = checked(&Tree::Other(
         host::open_worktree(a).ok_or_else(|| format!("worktree がない: {a}"))?,
     ))?;
     nodes.extend(old.nodes);
-    for (p, s) in old.definitions {
-        definitions.entry(p).or_insert(s);
-    }
     let before: BTreeMap<_, _> = model::scope(old.jobs, &nodes, target)?
         .into_iter()
         .map(|j| ((j.node.clone(), j.key()), j))
@@ -284,6 +283,15 @@ fn selected(
     let after: BTreeMap<_, _> = model::scope(now, &nodes, target)?
         .into_iter()
         .map(|j| ((j.node.clone(), j.key()), j))
+        .collect();
+    let files = after
+        .values()
+        .map(|j| (format!("current/{}", j.path), definitions[&j.path].clone()))
+        .chain(
+            before
+                .values()
+                .map(|j| (format!("against/{}", j.path), old.definitions[&j.path].clone())),
+        )
         .collect();
     let mut entries = Vec::new();
     for (key, j) in &after {
@@ -305,7 +313,7 @@ fn selected(
             });
         }
     }
-    Ok((entries, definitions))
+    Ok((entries, files))
 }
 
 fn text(s: impl Into<String>) -> types::Cell {
@@ -478,8 +486,8 @@ fn file_entries(path: &str) -> Result<Vec<Entry>, String> {
 impl render::Guest for Plugin {
     fn render(target: render::Target) -> Result<Option<render::Fragment>, String> {
         let (entries, scope) = match target {
-            render::Target::Page(c) if c.name == "nodes" || c.name.starts_with("nodes:") => {
-                let scope = c.name.strip_prefix("nodes:").unwrap_or(ROOT);
+            render::Target::Page(c) if c.name == "index" || c.name.starts_with("index/") => {
+                let scope = c.name.strip_prefix("index/").unwrap_or(ROOT);
                 let (entries, _) = selected(Some(scope), c.against.as_deref())?;
                 let mut table = table(&entries, scope);
                 for row in table.groups.iter_mut().flat_map(|g| &mut g.rows) {
@@ -490,7 +498,7 @@ impl render::Guest for Plugin {
                             .trim_start_matches('/');
                         row.cells[5] = types::Cell::Link(types::LinkCell {
                             text: node.clone(),
-                            href: format!("../../specs/{path}"),
+                            href: format!("../../specs/{path}/"),
                         });
                     }
                     if let types::Cell::Text(path) = &row.cells[6]
@@ -579,30 +587,10 @@ impl exporter::Guest for Plugin {
                     format!("\u{feff}{}\r\n", rows.join("\r\n")),
                 )])
             }
-            "batch-yaml" => {
-                let paths: BTreeSet<_> = entries.iter().map(|e| e.job.path.clone()).collect();
-                if against.is_none() {
-                    return Ok(paths
-                        .into_iter()
-                        .filter_map(|p| definitions.get(&p).map(|s| file(p.clone(), s.clone())))
-                        .collect());
-                }
-                let mut grouped: BTreeMap<(String, &str), Vec<Value>> = BTreeMap::new();
-                for e in entries {
-                    grouped
-                        .entry((e.job.path, e.change))
-                        .or_default()
-                        .push(e.job.data);
-                }
-                grouped
-                    .into_iter()
-                    .map(|((p, change), jobs)| {
-                        let data = serde_yaml_ng::to_string(&json!({"version":1,"jobs":jobs}))
-                            .map_err(|e| e.to_string())?;
-                        Ok(file(format!("{change}/{p}"), data))
-                    })
-                    .collect()
-            }
+            "batch-yaml" => Ok(definitions
+                .into_iter()
+                .map(|(path, source)| file(path, source))
+                .collect()),
             _ => Err(format!("未対応の形式: {format}")),
         }
     }

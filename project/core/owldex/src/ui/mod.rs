@@ -1043,11 +1043,11 @@ impl Ctx<'_> {
             Some(Target::Worktree(n, _)) => Some(label_of(n).to_string()),
             _ => None,
         };
-        // 「nodes」のページは、既存の標準表と export target を使うノード選択ページ。
-        // WIT の型は変えず、選択範囲を page.name の接尾辞で渡す。
-        let scoped = name == "nodes";
+        // 対象を持つ一覧・ER 図では同じノード選択を使う。
+        let scoped =
+            (name == "index" || name == "er") && m.export_formats.iter().any(|f| f.uses_target);
         let node = if scoped {
-            self.param("node").unwrap_or_default()
+            self.param("scope").unwrap_or_default()
         } else {
             ""
         };
@@ -1070,13 +1070,8 @@ impl Ctx<'_> {
                 return not_found();
             }
         }
-        let render_name = if scoped {
-            let scope = if node.is_empty() {
-                "docs/specs".to_string()
-            } else {
-                format!("docs/specs/{node}")
-            };
-            format!("{name}:{scope}")
+        let render_name = if scoped && !node.is_empty() {
+            format!("{name}/docs/specs/{node}")
         } else {
             name.to_string()
         };
@@ -1098,7 +1093,7 @@ impl Ctx<'_> {
                         "対象ノード "
                         select data-nav aria-label="対象ノード" {
                             @for (path, title) in &nodes {
-                                option value=(self.url_with(&[("node", Some(path))])) selected[path == node] {
+                                option value=(self.url_with(&[("scope", Some(path))])) selected[path == node] {
                                     @if path.is_empty() { "全体" }
                                     @else { (path) " — " (title) }
                                 }

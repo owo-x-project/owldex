@@ -73,7 +73,7 @@ pub enum RenderTarget {
     BesideDocument(String),
     /// プラグインのページ。
     Page {
-        /// `manifest` の `page` の名前。ノード選択ページは `nodes:<worktree 相対パス>`。
+        /// `manifest` の `page` の名前。
         name: String,
         /// UI で差分を表示している間の、比べる相手の worktree の名前（メインの worktree は `main`）。
         against: Option<String>,

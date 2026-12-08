@@ -1005,7 +1005,7 @@ fn batch_page_scope_and_export() {
     git(&root, &["add", "-A"]);
     git(&root, &["commit", "-q", "-m", "batch"]);
     let ui = Ui::start(&root);
-    let page = ui.page("/pages/batch/nodes?node=platform");
+    let page = ui.page("/pages/batch/index?scope=platform");
     let table = between(&page, "<div class=\"std-table\">", "</table></div>");
     assert!(table.contains("daily-job"), "{table}");
     assert!(!table.contains("tools-job"), "{table}");
@@ -1016,6 +1016,6 @@ fn batch_page_scope_and_export() {
     assert!(!csv.contains("tools-job"), "{csv}");
     let (status, _, _) = ui.get_raw("/export/batch-csv?target=docs/specs/missing");
     assert_eq!(status, 422);
-    let empty = ui.page("/pages/batch/nodes?node=empty");
+    let empty = ui.page("/pages/batch/index?scope=empty");
     assert!(empty.contains("0 件"), "{empty}");
 }

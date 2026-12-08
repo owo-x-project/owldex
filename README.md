@@ -55,9 +55,10 @@ claude plugin update owldex@owldex
 | `plan` | AI に書かせる作業計画を `docs/plans/` で管理する |
 | `decisions` | 検討して採らなかった案を `docs/decisions/` に積み重ねる |
 | `estimate` | 要件ごとの工数を見積もり、見積もり表を書き出す |
+| `api` | OpenAPI 3.0 / 3.1 の API 一覧・詳細をノード別に表示し、書き出す |
+| `events` | AsyncAPI と内部イベント定義の検査、ノード別一覧、詳細、書き出し |
 | `diagram` | D2 で描いた図を正本の中に表示する |
 | `pdf` | 正本を PDF に書き出す |
-| `api` | OpenAPI 3.0 / 3.1 の API 一覧・詳細をノード別に表示し、書き出す |
 
 見積もりのプラグインは、使わないなら宣言しないでください。宣言すると、すべての要件に内訳の提案が出ます。
 
@@ -77,3 +78,10 @@ Claude Code の外からは、リポジトリの中で `owldex webui` を打つ�
 
 `MIT OR Apache-2.0`（[MIT](LICENSE-MIT) と [Apache-2.0](LICENSE-APACHE) のどちらかを選べます）。
 実行ファイルと公式のプラグインに入れた依存のライセンスの一覧は、それぞれのリリースに添えています。
+
+### イベント契約
+
+`docs/owldex.toml` に `[plugins.events]` を追加すると、ほかのプラグインなしで有効にできます。
+AsyncAPI 3.0・3.1 と内部イベント v1 を責務のノードに置き、`image::payment.asyncapi.yaml[決済イベント]` または `events-index::[]` で表示します。
+専用ページで対象ノードを選び、CSV、Markdown、元の定義を出力できます。MCP では `events_list`、`events_show` を使用します。
+AsyncAPI 2 系、外部スキーマ参照、traits、reply、チャネルだけの定義は現在未対応です。

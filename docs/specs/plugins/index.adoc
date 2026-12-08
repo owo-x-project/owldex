@@ -34,8 +34,8 @@
 |OpenAPI による API 定義の管理、一覧の表示、書き出し。xref:api/index.adoc[API] を参照
 
 |`events`
-|付随ファイル `*.asyncapi.yaml`
-|AsyncAPI によるイベント定義の管理、一覧の表示、書き出し
+|付随ファイル `*.asyncapi.yaml`、`*.asyncapi.json`、`*.events.yaml`
+|メッセージ通信と内部イベントの管理。xref:events/index.adoc[イベント] を参照
 
 |`database`
 |付随ファイル
@@ -48,5 +48,6 @@
 * xref:decisions/index.adoc[取捨選択の記録]
 * xref:diagram/index.adoc[図]
 * xref:estimate/index.adoc[見積もり]
+* xref:events/index.adoc[イベント]
 * xref:pdf/index.adoc[PDF]
 * xref:plan/index.adoc[作業計画]

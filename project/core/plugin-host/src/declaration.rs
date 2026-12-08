@@ -7,7 +7,9 @@ use serde::{Deserialize, Serialize};
 use crate::Error;
 
 /// 公式のプラグインの名前。公式のプラグインは同じ配布のリリースに載せる。
-pub const OFFICIAL_PLUGINS: [&str; 6] = ["api", "decisions", "diagram", "estimate", "pdf", "plan"];
+pub const OFFICIAL_PLUGINS: [&str; 7] = [
+    "api", "decisions", "diagram", "estimate", "events", "pdf", "plan",
+];
 
 /// プラグインの取得元。置き場の記録には `{"url": ...}` のように宣言と同じ欄の名前で書き、
 /// 公式のプラグインは配布の版を `{"version": ...}` で書く。
@@ -110,17 +112,8 @@ fn parse_for_release(text: &str, release: &str) -> Result<Vec<Declaration>, Stri
             });
         }
     }
-    if out.len() > PLUGIN_LIMIT {
-        return Err(format!(
-            "プラグインが {} 個宣言されている。有効にできるのは {PLUGIN_LIMIT} 個まで",
-            out.len()
-        ));
-    }
     Ok(out)
 }
-
-/// 有効にできるプラグインの数の上限。MCP サーバーの指示文の長さに収めるため。
-pub const PLUGIN_LIMIT: usize = 10;
 
 /// 小文字の英字と数字を、ハイフンでつないだ名前か。
 pub(crate) fn is_name(s: &str) -> bool {

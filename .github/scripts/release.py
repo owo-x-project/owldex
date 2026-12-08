@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tomllib
 
-PLUGINS = ("plan", "decisions", "estimate", "diagram", "pdf", "api")
+PLUGINS = ("plan", "decisions", "estimate", "diagram", "pdf", "api", "events")
 TARGETS = (
     "x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl",
     "x86_64-apple-darwin", "aarch64-apple-darwin", "x86_64-pc-windows-msvc.exe",

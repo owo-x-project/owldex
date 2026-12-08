@@ -102,12 +102,12 @@ include::../../../project/core/owldex/src/daemon/tools.rs[tag=tools]
 
 == 指示文とリソース
 
-サーバーの指示文には、本体と有効なプラグインの要約とインデクスを載せる。
+起動時などのフックの `additionalContext` に、本体と有効なプラグインの要約とインデクスを載せる。MCP サーバーの指示文は固定とし、フックで案内を受け取っていないときは `owldex://guide/index` を読むよう示す。
 インデクスは、何をするときに何を読むかの組の並びとする。読むものは、リソースか、リポジトリの中のファイルとする。
-書き方の中身は、MCP のリソースとして出す。
+案内の全体は `owldex://guide/index`、書き方の中身は個別の MCP リソースとして出す。
 これで xref:requirements.adoc#claude-code.mcp-instructions[有効なプラグインに応じた案内を渡すこと] と xref:requirements.adoc#claude-code.writing-rules[正本の書き方を AI に教えること] を満たす。
 
-指示文は次の形とする。
+フックで渡す案内と `owldex://guide/index` は次の形とする。
 
 [source,text]
 ----
@@ -118,25 +118,8 @@ include::../../../project/core/owldex/src/daemon/tools.rs[tag=tools]
 - <何をするとき>は、<読むもの> を読んでから進める
 ----
 
-Claude Code はサーバーの指示文を 4,096 文字で打ち切るので、次のように割り振る。
-
-[cols="2,1"]
-|===
-|中身 |長さ
-
-|本体の要約とインデクス
-|1,000 文字まで
-
-|プラグイン 1 つの見出し、要約、インデクス
-|300 文字まで
-
-|つなぎの改行
-|残り
-|===
-
-有効にできるプラグインは 10 個までなので（xref:../plugin-host/requirements.adoc#plugin-host.plugin-limit[有効にできるプラグインは 10 個までとする] を参照）、合わせて 4,096 文字に収まる。
-本体の分が 1,000 文字に収まることはテストで確かめる。
-プラグインの分が 300 文字を超えたら、そのプラグインの読み込みで誤りにする。
+Claude Code のフックの `additionalContext` に収めるため、UTF-16 の単位で 9,000 を超える案内は本体の案内と `owldex://guide/index` を読む指示に替える。本体の案内も収まらなければ固定の MCP 指示文を返す。
+案内を省く場合も、リソースから全体を読める。宣言するプラグインの数や、個別の案内の長さは制限しない。
 
 本体の要約は、owldex の概要と、どの作業でも守るルールだけとし、ルールには読むリソースを添える。
 手順と細かいルールはリソースに置き、インデクスから読ませる。
@@ -191,12 +174,18 @@ include::../../../project/core/owldex/src/guide.rs[tag=code]
 
 |`SessionStart`
 |`session-start`
-|実行ファイルの取得は起動スクリプトが済ませる。実行ファイルを MCP サーバー用の置き場に置き、新しく置いたときは、`systemMessage` でユーザーに、`additionalContext` で AI に、`/mcp` でつなぎ直すよう示す。宣言されたプラグインの取得とコンパイルを済ませ（xref:../plugin-host/design.adoc[プラグインホストの設計] の「取得」）、失敗したら `systemMessage` でユーザーに示す
+|実行ファイルの取得は起動スクリプトが済ませる。実行ファイルを MCP サーバー用の置き場に置き、新しく置いたときは、`systemMessage` でユーザーに、`additionalContext` で AI に、`/mcp` でつなぎ直すよう示す。宣言されたプラグインの取得とコンパイルを済ませ（xref:../plugin-host/design.adoc[プラグインホストの設計] の「取得」）、失敗したら `systemMessage` でユーザーに示す。用意できた manifest から案内を渡す。`source` が `compact` または `clear` のときは取得・コンパイルをせず、宣言と取得元が合う manifest の記録から案内を渡す
+
+|`SubagentStart`
+|`subagent-start`
+|取得済みの manifest から案内を組み立て、サブエージェントに渡す
 
 |`PostToolUse`（`Edit\|Write\|Read\|Bash`）
 |`post-tool`
 |ツールが書いたか読んだファイルが `docs/` の配下にあれば検査し、見つけた問題を `additionalContext` で AI に返す。直さない
 |===
+
+圧縮後などに宣言が変わっていたら、MCP のリソースの一覧とは一致しないことがある。有効なプラグインを変えたら Claude Code を起動し直す。MCP のリソースは接続時の一覧を維持する。
 
 `session-start` が MCP サーバーの実行ファイルを新しく置いたときに AI に返す文面は、次のとおりとする。
 

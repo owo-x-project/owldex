@@ -63,8 +63,15 @@ func compileWithPalette(ctx context.Context, files Files, inputPath string, ligh
 	if err != nil {
 		return nil, nil, &Error{Problems: []Problem{{Path: inputPath, Line: 1, Column: 1, Message: err.Error()}}}
 	}
-	// 警告は本番の処理でだけ集めるので、D2 のファイルの設定を先に調べる。
-	config := readConfig(ctx, inputPath, src, worktreeFS{files})
+	// 利用者のソースをそのままコンパイルし、設定と装飾対象を確定する。
+	warnings := &collected{files: files, inputPath: inputPath, src: string(src)}
+	graph, config, err := d2compiler.Compile(inputPath, bytes.NewReader(src), &d2compiler.CompileOptions{
+		Context: d2compiler.WithWarningHandler(ctx, warnings.add),
+		FS:      worktreeFS{files},
+	})
+	if err != nil {
+		return nil, warnings.problems, compileError(files, inputPath, string(src), 0, err)
+	}
 	// owldex-impl: plugins.diagram.layout
 	layout := DefaultLayout
 	if config != nil && config.LayoutEngine != nil {
@@ -72,17 +79,16 @@ func compileWithPalette(ctx context.Context, files Files, inputPath string, ligh
 	}
 	// owldex-impl: plugins.diagram.look
 	look := config == nil || config.ThemeID == nil && config.ThemeOverrides == nil
-	warnings := &collected{files: files, inputPath: inputPath, src: string(src)}
+	input := string(src)
 	if look {
-		warnings.offset = lookLines
+		input += lookDefaults(graph)
 	}
-	ctx = d2compiler.WithWarningHandler(ctx, warnings.add)
-	svg, err := compile(ctx, files, inputPath, src, layout, look, light, dark)
+	svg, err := compile(ctx, files, inputPath, src, input, layout, look, light, dark)
 	return svg, warnings.problems, err
 }
 
-// layout が空でなければ、その配置の処理を使う。look なら owldex の既定の見た目で描く。
-func compile(ctx context.Context, files Files, inputPath string, src []byte, layout string, look bool, light, dark *d2target.ThemeOverrides) ([]byte, error) {
+// input は元のソースに必要な装飾だけを加えたもの。layout が空でなければその配置を使う。
+func compile(ctx context.Context, files Files, inputPath string, src []byte, input, layout string, look bool, light, dark *d2target.ThemeOverrides) ([]byte, error) {
 	ruler, err := textmeasure.NewRuler()
 	if err != nil {
 		return nil, err
@@ -102,14 +108,12 @@ func compile(ctx context.Context, files Files, inputPath string, src []byte, lay
 		compileOpts.Layout = &layout
 	}
 	renderOpts := &d2svg.RenderOpts{}
-	input, offset := string(src), 0
 	if look {
-		input, offset = lookD2+input, lookLines
 		renderOpts.ThemeOverrides = light
 	}
 	diagram, _, err := d2lib.Compile(ctx, input, compileOpts, renderOpts)
 	if err != nil {
-		return nil, compileError(files, inputPath, string(src), offset, err)
+		return nil, compileError(files, inputPath, string(src), 0, err)
 	}
 	if look {
 		// 図の中身から作る名前（CSS のクラス）を、既定の見た目に合わせる。
@@ -136,16 +140,6 @@ func compile(ctx context.Context, files Files, inputPath string, src []byte, lay
 		return nil, err
 	}
 	return images.embed(ctx, svg, string(src))
-}
-
-// readConfig は、D2 のファイルが vars の d2-config に書いた設定を返す。
-// 読めないファイルは何も書いていないとみなし、誤りは続く本番の処理で返す。
-func readConfig(ctx context.Context, inputPath string, src []byte, fsys fs.FS) *d2target.Config {
-	_, config, err := d2compiler.Compile(inputPath, bytes.NewReader(src), &d2compiler.CompileOptions{Context: ctx, FS: fsys})
-	if err != nil {
-		return nil
-	}
-	return config
 }
 
 func layoutResolver(engine string) (d2graph.LayoutGraph, error) {
@@ -207,11 +201,9 @@ type collected struct {
 	files     Files
 	inputPath string
 	src       string
-	// D2 のファイルの頭に足した行の数
-	offset   int
-	problems []Problem
+	problems  []Problem
 }
 
 func (c *collected) add(w d2ast.Error) {
-	c.problems = append(c.problems, problems(c.files, c.inputPath, c.src, c.offset, []d2ast.Error{w})...)
+	c.problems = append(c.problems, problems(c.files, c.inputPath, c.src, 0, []d2ast.Error{w})...)
 }

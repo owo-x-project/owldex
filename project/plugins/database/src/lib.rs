@@ -621,11 +621,11 @@ fn xml(text: &str) -> String {
 
 fn diagram(rows: &[Entry]) -> String {
     use std::fmt::Write as _;
-    let width = 900;
+    let width = 1200;
     let mut positions = BTreeMap::new();
     let mut y = 20;
     for row in rows {
-        let height = 44 + 20 * row.table_def.columns.len();
+        let height = 54 + 20 * (row.table_def.columns.len() + row.table_def.relations.len());
         positions.insert(
             (
                 row.owner.clone(),
@@ -648,7 +648,7 @@ fn diagram(rows: &[Entry]) -> String {
         )];
         let _ = write!(
             out,
-            "<rect x=\"20\" y=\"{y}\" width=\"370\" height=\"{height}\" rx=\"5\" fill=\"#f0f4fa\" stroke=\"#52647a\"/><text x=\"30\" y=\"{}\" font-size=\"15\" font-weight=\"bold\" fill=\"#18283c\">{}</text>",
+            "<rect x=\"20\" y=\"{y}\" width=\"580\" height=\"{height}\" rx=\"5\" fill=\"#f0f4fa\" stroke=\"#52647a\"/><text x=\"30\" y=\"{}\" font-size=\"15\" font-weight=\"bold\" fill=\"#18283c\">{}</text>",
             y + 22,
             xml(&format!("{} / {}", row.service, row.table_def.id))
         );
@@ -661,23 +661,25 @@ fn diagram(rows: &[Entry]) -> String {
             );
         }
         for (i, (target, label)) in row.table_def.relations.iter().enumerate() {
-            let start = y + 18;
-            let lane = 420 + (i % 12) * 20;
+            let start = y + 44 + 20 * (row.table_def.columns.len() + i);
+            let lane = 640 + (i % 12) * 20;
+            let _ = write!(
+                out,
+                "<text x=\"30\" y=\"{start}\" font-size=\"12\" fill=\"#52647a\">{}</text>",
+                xml(&format!("{label} → {target}"))
+            );
             if let Some((end, _)) =
                 positions.get(&(row.owner.clone(), row.source.clone(), target.clone()))
             {
                 let end = end + 18;
                 let _ = write!(
                     out,
-                    "<path d=\"M390 {start} H{lane} V{end} H390\" fill=\"none\" stroke=\"#52647a\"/><text x=\"{}\" y=\"{}\" font-size=\"12\" fill=\"#52647a\">{}</text>",
-                    lane + 5,
-                    start - 3,
-                    xml(label)
+                    "<path d=\"M600 {start} H{lane} V{end} H600\" fill=\"none\" stroke=\"#52647a\"/>"
                 );
             } else {
                 let _ = write!(
                     out,
-                    "<path d=\"M390 {start} H{lane}\" stroke=\"#52647a\" stroke-dasharray=\"4 3\"/><text x=\"{}\" y=\"{}\" font-size=\"12\">{} (外部参照)</text>",
+                    "<path d=\"M600 {start} H{lane}\" stroke=\"#52647a\" stroke-dasharray=\"4 3\"/><text x=\"{}\" y=\"{}\" font-size=\"12\">{} (外部参照)</text>",
                     lane + 5,
                     start,
                     xml(target)

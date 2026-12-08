@@ -1,0 +1,20 @@
+Project sample {
+  database_type: 'PostgreSQL'
+}
+
+Table users {
+  id bigint [pk, increment]
+  email varchar(255) [not null, unique, note: 'メールアドレス']
+
+  Note: '利用者'
+}
+
+Table orders {
+  id bigint [pk, increment]
+  user_id bigint [not null]
+  status varchar(32) [not null]
+
+  Note: '注文'
+}
+
+Ref: orders.user_id > users.id

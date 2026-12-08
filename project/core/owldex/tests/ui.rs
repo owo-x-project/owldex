@@ -921,13 +921,19 @@ fn ほかの_worktree_との差分を表示している間は_その_worktree_�
         menu.contains("<div class=\"row export-against\" data-against=\"main\"><span class=\"against\">main と比べる</span></div>"),
         "{menu}"
     );
-    let (status, head, body) = ui.get_raw(&format!("/w/{name}/export/estimate-csv?against=main"));
+    let (status, head, body) = ui.get_raw(&format!("/w/{name}/export/estimate-xlsx?against=main"));
     assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
     assert!(
-        head.contains("filename=\"estimate-against-main.csv\""),
+        head.contains("filename=\"estimate-against-main.xlsx\""),
         "{head}"
     );
-    assert!(head.contains("content-type: text/csv"), "{head}");
+    assert!(
+        head.contains(
+            "content-type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        ),
+        "{head}"
+    );
+    assert!(common::xlsx_part(&body, "xl/workbook.xml").contains("見積もり概要"));
 }
 
 // owldex-test: ui.export
@@ -1016,9 +1022,14 @@ fn batch_page_scope_and_export() {
             format!("= {id}\n\nimage::jobs.batch.yaml[Jobs]\n"),
         )
         .unwrap();
+        let trigger = if id == "daily" {
+            "{type: cron, expression: '15 */2 * * *', timezone: UTC}"
+        } else {
+            "{type: manual}"
+        };
         std::fs::write(
             dir.join("jobs.batch.yaml"),
-            format!("version: 1\njobs:\n- id: {id}\n  name: {id}-job\n  description: purpose\n  trigger: {{type: manual}}\n"),
+            format!("version: 1\njobs:\n- id: {id}\n  name: {id}-job\n  description: purpose\n  trigger: {trigger}\n"),
         )
         .unwrap();
     }
@@ -1026,16 +1037,123 @@ fn batch_page_scope_and_export() {
     git(&root, &["commit", "-q", "-m", "batch"]);
     let ui = Ui::start(&root);
     let page = ui.page("/pages/batch/index?scope=platform");
-    let table = between(&page, "<div class=\"std-table\">", "</table></div>");
-    assert!(table.contains("daily-job"), "{table}");
-    assert!(!table.contains("tools-job"), "{table}");
-    let (status, _, data) = ui.get_raw("/export/batch-csv?target=docs/specs/platform");
+    let main = between(&page, "<main id=\"main\">", "</main>");
+    assert!(main.contains("reference-catalog"), "{main}");
+    assert!(main.contains("<h2><a href=\"../../specs/platform/deep/\">platform/deep"));
+    assert!(!main.contains("reference-meta"));
+    assert!(main.contains("daily-job"), "{main}");
+    assert!(!main.contains("tools-job"), "{main}");
+    let schedule = [
+        "協定世界時（UTC）で毎日00:15から22:15まで、2時間ごと",
+        "日本時間では毎日01:15から23:15まで、2時間ごと",
+    ];
+    let attached = ui.page("/specs/platform/deep/");
+    let embedded_index = ui.page("/specs/");
+    for line in schedule {
+        assert!(main.contains(line), "{main}");
+        assert!(attached.contains(line), "{attached}");
+        assert!(embedded_index.contains(line), "{embedded_index}");
+    }
+    assert!(!main.contains("15 */2 * * *"), "{main}");
+    let (status, _, data) = ui.get_raw("/export/batch-xlsx?target=docs/specs/platform");
     assert_eq!(status, 200);
-    let csv = String::from_utf8_lossy(&data);
-    assert!(csv.contains("daily-job"), "{csv}");
-    assert!(!csv.contains("tools-job"), "{csv}");
-    let (status, _, _) = ui.get_raw("/export/batch-csv?target=docs/specs/missing");
+    let strings = common::xlsx_part(&data, "xl/sharedStrings.xml");
+    assert!(strings.contains("daily-job"), "{strings}");
+    assert!(!strings.contains("tools-job"), "{strings}");
+    for line in schedule {
+        assert!(strings.contains(line), "{strings}");
+    }
+    assert!(!strings.contains("15 */2 * * *"), "{strings}");
+    for internal in [
+        "<t>ID</t>",
+        "所属ノード",
+        "定義元",
+        "docs/specs/platform",
+        "#daily",
+    ] {
+        assert!(!strings.contains(internal), "{strings}");
+    }
+    assert!(common::xlsx_part(&data, "xl/workbook.xml").contains("ジョブ仕様"));
+    let (status, _, _) = ui.get_raw("/export/batch-xlsx?target=docs/specs/missing");
     assert_eq!(status, 422);
     let empty = ui.page("/pages/batch/index?scope=empty");
     assert!(empty.contains("0 件"), "{empty}");
+}
+
+// owldex-test: plugins.api.contract
+// owldex-test: plugins.database.contract
+#[test]
+fn reference_pages_render_http_contracts_and_share_the_database_route() {
+    let root = git_repo("api", "reference-pages");
+    std::fs::copy(common::api_wasm(), root.join("api.wasm")).unwrap();
+    std::fs::copy(common::database_wasm(), root.join("database.wasm")).unwrap();
+    std::fs::write(root.join(".gitignore"), "/*.wasm\n/.owldex/\n").unwrap();
+    std::fs::write(
+        root.join("docs/owldex.toml"),
+        "[plugins.api]\npath = \"api.wasm\"\n[plugins.database]\npath = \"database.wasm\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("docs/specs/platform/index.adoc"),
+        "= Platform\n\nimage::service.openapi.yaml[API]\n\nimage::sample.schema.dbml[DB]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("docs/specs/platform/service.openapi.yaml"),
+        include_str!("../../../../docs/specs/example/api/sample.openapi.yaml"),
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("docs/specs/platform/sample.schema.dbml"),
+        include_str!("../../../../docs/specs/example/database/sample.schema.dbml"),
+    )
+    .unwrap();
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "reference fixtures"]);
+    let ui = Ui::start(&root);
+
+    let page = ui.page("/pages/api/index?scope=platform");
+    let body = between(&page, "<main id=\"main\">", "</main>");
+    assert!(body.contains("<h2><a href=\"../../specs/platform/\">platform"));
+    assert!(!body.contains("href=\"../../files/"));
+    let spec = between(body, "class=\"reference-description\"", "<aside");
+    for label in [
+        "クエリパラメータ",
+        "リクエストヘッダー",
+        "Cookie の読み取り",
+        "レスポンスヘッダー",
+        "Cookie の設定",
+    ] {
+        assert!(spec.contains(label), "{label}: {spec}");
+    }
+    let examples = between(body, "<aside class=\"reference-examples\"", "</aside>");
+    for snippet in [
+        "GET /orders/{id}?include={include} HTTP/1.1",
+        "X-Request-Id: {X-Request-Id}",
+        "Cookie: locale={locale}",
+        "HTTP/1.1 200 OK",
+        "Set-Cookie: locale=ja; Path=/; SameSite=Lax",
+        "ord-123",
+        "HTTP/1.1 404 Not Found",
+        "order_not_found",
+    ] {
+        assert!(examples.contains(snippet), "{snippet}: {examples}");
+    }
+
+    let page = ui.page("/pages/database/index?scope=platform");
+    let sidebar = between(&page, "<div id=\"side-links\">", "</nav>");
+    assert!(sidebar.contains("href=\"/pages/database/index\">テーブル一覧</a>"));
+    assert!(!sidebar.contains("href=\"/pages/database/er"));
+    assert!(page.contains("class=\"reference-catalog\""));
+    assert!(page.contains("<h3><code>orders</code></h3>"));
+    assert!(!page.contains("<code>public.orders</code>"));
+    assert!(page.contains("db-view=er&amp;scope=platform"));
+
+    let er = ui.page("/pages/database/index?db-view=er&scope=platform");
+    let body = between(&er, "<main id=\"main\">", "</main>");
+    assert!(body.contains("class=\"std-diagram\""), "{body}");
+    assert!(body.contains("/pages/database/index?scope=platform"));
+    let (status, headers, _) = ui.get_raw("/pages/database/er?scope=platform");
+    assert_eq!(status, 307);
+    assert!(headers.contains("location: /pages/database/index?db-view=er&scope=platform"));
 }

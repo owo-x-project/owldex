@@ -1,4 +1,4 @@
-//! 見積もりを、標準の部品の表と CSV にする。
+//! 見積もりを、標準の部品の表にする。
 
 use std::collections::BTreeMap;
 
@@ -187,61 +187,6 @@ fn 差分の見積もりでは区分を示し_新規分と改修分を分けて�
     assert_eq!(t.totals[2].last(), Some(&n(15.8)));
 }
 
-// owldex-test: plugins.estimate.export
-#[test]
-fn csv_は一行を要件の中の一つの作業の種類とし_差分では区分の列を足す() {
-    let r = rates::parse(RATES).unwrap();
-    let s = side(
-        vec![
-            req(
-                "commerce.checkout.card-payment",
-                "docs/specs/commerce/requirements.adoc",
-                "",
-            ),
-            req("commerce.memo", "docs/specs/commerce/requirements.adoc", ""),
-        ],
-        &["commerce.checkout.card-payment"],
-        &[("commerce.checkout.card-payment", 2)],
-    );
-    let mut e = calc::estimate(&s, &r);
-    e.rows[0].heading = "カードで支払える, \"すぐに\"".to_string();
-    let csv = table::csv(&e);
-    assert!(csv.starts_with('\u{feff}'));
-    let lines: Vec<&str> = csv.trim_start_matches('\u{feff}').split("\r\n").collect();
-    assert_eq!(
-        lines,
-        [
-            "大項目,中項目,小項目,要件ID,個数,段階,係数,設計,実装,単体テスト,合計",
-            "commerce,\"カードで支払える, \"\"すぐに\"\"\",画面,commerce.checkout.card-payment,2,設計あり,1.2,1.2,4.8,2.4,8.4",
-            "commerce,commerce.memo の見出し,,commerce.memo,0,要件だけ,1.5,0.0,0.0,0.0,0.0",
-            "",
-        ]
-    );
-
-    let path = "docs/specs/commerce/requirements.adoc";
-    let base = side(
-        vec![req("commerce.old", path, "")],
-        &[],
-        &[("commerce.old", 1)],
-    );
-    let csv = table::csv(&calc::diff(
-        &side(vec![], &[], &[]),
-        &r,
-        &base,
-        None,
-        "main",
-    ));
-    let lines: Vec<&str> = csv.trim_start_matches('\u{feff}').split("\r\n").collect();
-    assert_eq!(
-        lines[0],
-        "大項目,中項目,小項目,要件ID,区分,個数,段階,係数,設計,実装,単体テスト,合計"
-    );
-    assert_eq!(
-        lines[1],
-        "commerce,commerce.old の見出し,画面,commerce.old,削除,1,要件だけ,1.5,0.4,1.5,0.8,2.7"
-    );
-}
-
 /// 画面に AI の換算の比があり、帳票にはない工数の表。
 const AI_RATES: &str = r#"
 unit = "人日"
@@ -359,24 +304,4 @@ fn ai_の試算を出すときは合計の後に_ai_の時間とトークンと�
     let plain = table::table(&calc::estimate(&ai_side(), &rates::parse(RATES).unwrap()));
     assert_eq!(plain.columns.len(), 7);
     assert_eq!(plain.totals[0].len(), 7);
-}
-
-// owldex-test: plugins.estimate.export
-// owldex-test: plugins.estimate.ai
-#[test]
-fn csv_は_ai_の試算の列を足し_比のある行は人に残る工数を_0_に_比のない行は_ai_の列を空にする() {
-    let r = rates::parse(AI_RATES).unwrap();
-    let csv = table::csv(&calc::estimate(&ai_side(), &r));
-    let lines: Vec<&str> = csv.trim_start_matches('\u{feff}').split("\r\n").collect();
-    assert_eq!(
-        lines,
-        [
-            "大項目,中項目,小項目,要件ID,個数,段階,係数,設計,実装,単体テスト,合計,AI の時間,AI のトークン,人に残る工数",
-            "shop,shop.done の見出し,画面,shop.done,1,実装あり,1,0.5,2.0,1.0,3.5,1.8,1400000,0.0",
-            "shop,shop.todo の見出し,帳票,shop.todo,1,要件だけ,1.5,1.5,1.5,1.5,4.5,,,4.5",
-            "shop,shop.todo の見出し,画面,shop.todo,1,要件だけ,1.5,0.8,3.0,1.5,5.3,2.7,2100000,0.0",
-            "shop,shop.memo の見出し,,shop.memo,0,要件だけ,1.5,0.0,0.0,0.0,0.0,,,0.0",
-            "",
-        ]
-    );
 }

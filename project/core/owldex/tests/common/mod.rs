@@ -25,6 +25,18 @@ pub fn stdout(out: &Output) -> String {
     String::from_utf8(out.stdout.clone()).unwrap()
 }
 
+pub fn xlsx_part(bytes: &[u8], part: &str) -> String {
+    use std::io::{Cursor, Read};
+
+    let mut book = zip::ZipArchive::new(Cursor::new(bytes)).expect("XLSX の ZIP");
+    let mut text = String::new();
+    book.by_name(part)
+        .unwrap_or_else(|error| panic!("{part}: {error}"))
+        .read_to_string(&mut text)
+        .unwrap();
+    text
+}
+
 fn copy_dir(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
     for entry in std::fs::read_dir(from).unwrap() {
@@ -114,6 +126,22 @@ pub fn batch_wasm() -> PathBuf {
     }
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/batch");
     build_plugin(&dir, &dir.join("target"), "owldex_plugin_batch.wasm")
+}
+
+pub fn api_wasm() -> PathBuf {
+    if let Some(path) = std::env::var_os("OWLDEX_TEST_API_WASM") {
+        return path.into();
+    }
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/api");
+    build_plugin(&dir, &dir.join("target"), "owldex_plugin_api.wasm")
+}
+
+pub fn database_wasm() -> PathBuf {
+    if let Some(path) = std::env::var_os("OWLDEX_TEST_DATABASE_WASM") {
+        return path.into();
+    }
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/database");
+    build_plugin(&dir, &dir.join("target"), "owldex_plugin_database.wasm")
 }
 
 /// 公式プラグイン `pdf` の wasm。

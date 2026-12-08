@@ -18,3 +18,9 @@ path = "project/plugins/events/target/wasm32-wasip2/release/owldex_plugin_events
 
 [plugins.batch]
 path = "project/plugins/batch/target/wasm32-wasip2/release/owldex_plugin_batch.wasm"
+
+[plugins.api]
+path = "project/plugins/api/target/wasm32-wasip2/release/owldex_plugin_api.wasm"
+
+[plugins.database]
+path = "project/plugins/database/target/wasm32-wasip2/release/owldex_plugin_database.wasm"

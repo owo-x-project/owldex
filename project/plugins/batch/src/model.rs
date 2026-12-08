@@ -106,61 +106,6 @@ fn duration(v: &Value) -> bool {
         && matches!(&s[n..], "ms" | "s" | "m" | "h" | "d" | "w")
 }
 
-fn cron_field(s: &str, min: u32, max: u32, names: &[&str]) -> bool {
-    let num = |s: &str| {
-        s.parse::<u32>()
-            .ok()
-            .or_else(|| {
-                names
-                    .iter()
-                    .position(|n| n.eq_ignore_ascii_case(s))
-                    .map(|n| n as u32 + min)
-            })
-            .filter(|n| (min..=max).contains(n))
-    };
-    s.split(',').all(|part| {
-        let base = if let Some((b, step)) = part.split_once('/') {
-            if !step
-                .parse::<u32>()
-                .is_ok_and(|n| n > 0 && n <= max - min + 1)
-            {
-                return false;
-            }
-            b
-        } else {
-            part
-        };
-        base == "*"
-            || if let Some((a, b)) = base.split_once('-') {
-                num(a).zip(num(b)).is_some_and(|(a, b)| a <= b)
-            } else {
-                num(base).is_some()
-            }
-    })
-}
-
-fn cron(s: &str) -> bool {
-    let parts: Vec<_> = s.split_whitespace().collect();
-    parts.len() == 5
-        && cron_field(parts[0], 0, 59, &[])
-        && cron_field(parts[1], 0, 23, &[])
-        && cron_field(parts[2], 1, 31, &[])
-        && cron_field(
-            parts[3],
-            1,
-            12,
-            &[
-                "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC",
-            ],
-        )
-        && cron_field(
-            parts[4],
-            0,
-            7,
-            &["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"],
-        )
-}
-
 fn validate(v: &Value) -> Result<(), String> {
     fields(
         v,
@@ -199,7 +144,11 @@ fn validate(v: &Value) -> Result<(), String> {
     match t["type"].as_str() {
         Some("cron") => {
             fields(t, &["type", "expression", "timezone"], &[])?;
-            if !t["expression"].as_str().is_some_and(cron) {
+            if t["expression"]
+                .as_str()
+                .and_then(crate::schedule::Cron::parse)
+                .is_none()
+            {
                 return Err("cron は有効な5フィールド式".into());
             }
             if !t["timezone"]

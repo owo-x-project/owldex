@@ -1,6 +1,6 @@
 //! DBML の AST を一覧・詳細・ER 図に変換する
 
-use dbml_rs::ast::{RefIdent, TableBlock};
+use dbml_rs::ast::{IndexesColumnType, Nullable, RefIdent, Relation, TableBlock};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
@@ -11,9 +11,54 @@ pub struct TableDef {
     pub name: String,
     pub summary: String,
     pub count: usize,
-    pub columns: Vec<String>,
-    pub relations: Vec<(String, String)>,
+    pub columns: Vec<Column>,
+    pub indexes: Vec<String>,
+    pub relations: Vec<Reference>,
     pub detail: Value,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Column {
+    pub name: String,
+    pub data_type: String,
+    pub display_type: String,
+    pub primary: bool,
+    pub nullable: Option<bool>,
+    pub default: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Endpoint {
+    pub table: String,
+    pub name: String,
+    pub columns: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Reference {
+    pub left: Endpoint,
+    pub right: Endpoint,
+    pub left_many: bool,
+    pub right_many: bool,
+    // Inline one-to-one references declare the foreign key on the inline column.
+    pub foreign_on_left: Option<bool>,
+}
+
+impl Reference {
+    fn new(left: Endpoint, right: Endpoint, relation: &Relation, inline: bool) -> Self {
+        Self {
+            left,
+            right,
+            left_many: matches!(relation, Relation::Many2One | Relation::Many2Many),
+            right_many: matches!(relation, Relation::One2Many | Relation::Many2Many),
+            foreign_on_left: match relation {
+                Relation::Many2One => Some(true),
+                Relation::One2Many => Some(false),
+                Relation::One2One => Some(inline),
+                _ => None,
+            },
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -33,13 +78,32 @@ fn table_id(t: &TableBlock) -> String {
     qualified(t.ident.schema.as_ref(), &t.ident.name.to_string)
 }
 
-fn ref_id(r: &RefIdent, aliases: &BTreeMap<String, String>) -> String {
-    if r.schema.is_none()
-        && let Some(id) = aliases.get(&r.table.to_string)
-    {
-        return id.clone();
+fn endpoint(r: &RefIdent, aliases: &BTreeMap<String, &TableBlock>) -> Endpoint {
+    let alias = r
+        .schema
+        .is_none()
+        .then(|| aliases.get(&r.table.to_string))
+        .flatten();
+    Endpoint {
+        table: alias.map_or_else(
+            || qualified(r.schema.as_ref(), &r.table.to_string),
+            |t| table_id(t),
+        ),
+        name: alias.map_or_else(
+            || r.table.to_string.clone(),
+            |t| t.ident.name.to_string.clone(),
+        ),
+        columns: r.compositions.iter().map(|c| c.to_string.clone()).collect(),
     }
-    qualified(r.schema.as_ref(), &r.table.to_string)
+}
+
+fn unqualified_type(column: &dbml_rs::ast::ColumnType) -> String {
+    let name_end = column.raw.find(['(', '[']).unwrap_or(column.raw.len());
+    let (name, suffix) = column.raw.split_at(name_end);
+    name.rsplit_once('.').map_or_else(
+        || column.raw.clone(),
+        |(_, name)| format!("{}{suffix}", name.trim().trim_matches('"')),
+    )
 }
 
 pub fn error_line(message: &str) -> u32 {
@@ -69,13 +133,9 @@ pub fn parse(source: &str) -> Result<Definition, String> {
     let tables = ast.tables();
     let aliases: BTreeMap<_, _> = tables
         .iter()
-        .filter_map(|t| {
-            t.ident
-                .alias
-                .as_ref()
-                .map(|a| (a.to_string.clone(), table_id(t)))
-        })
+        .filter_map(|t| t.ident.alias.as_ref().map(|a| (a.to_string.clone(), *t)))
         .collect();
+    let refs = ast.refs();
     let mut out = Vec::new();
     for t in tables {
         let id = table_id(t);
@@ -92,20 +152,69 @@ pub fn parse(source: &str) -> Result<Definition, String> {
             .to_owned();
         let mut relations = Vec::new();
         let mut relation_details = Vec::new();
-        for r in ast.refs() {
-            let lhs = ref_id(&r.lhs, &aliases);
-            let rhs = ref_id(&r.rhs, &aliases);
-            if lhs == id || rhs == id {
+        for r in &refs {
+            let lhs = endpoint(&r.lhs, &aliases);
+            let rhs = endpoint(&r.rhs, &aliases);
+            if lhs.table == id || rhs.table == id {
                 relation_details.push(source[r.span_range.clone()].to_owned());
             }
-            if lhs == id {
-                relations.push((rhs, source[r.span_range.clone()].trim().to_owned()));
+            if lhs.table == id {
+                relations.push(Reference::new(lhs, rhs, &r.rel, false));
             }
         }
+        let indexed_pk: Vec<_> = t
+            .indexes
+            .iter()
+            .flat_map(|i| &i.defs)
+            .filter(|i| i.settings.as_ref().is_some_and(|s| s.is_pk))
+            .flat_map(|i| &i.cols)
+            .filter_map(|c| match c {
+                IndexesColumnType::String(name) => Some(&name.to_string),
+                IndexesColumnType::Expr(_) => None,
+            })
+            .collect();
+        let indexes = t
+            .indexes
+            .iter()
+            .flat_map(|block| &block.defs)
+            .map(|index| {
+                let columns = index
+                    .cols
+                    .iter()
+                    .map(|col| match col {
+                        IndexesColumnType::String(name) => name.to_string.as_str(),
+                        IndexesColumnType::Expr(_) => "式",
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let kind = match &index.settings {
+                    Some(s) if s.is_pk => "主キー",
+                    Some(s) if s.is_unique => "一意",
+                    _ => "インデックス",
+                };
+                format!("{columns}（{kind}）")
+            })
+            .collect();
         let mut columns = Vec::new();
         let mut column_details = Vec::new();
         for c in &t.cols {
-            columns.push(format!("{} {}", c.name.to_string, c.r#type.raw));
+            let settings = c.settings.as_ref();
+            columns.push(Column {
+                name: c.name.to_string.clone(),
+                data_type: c.r#type.raw.clone(),
+                display_type: unqualified_type(&c.r#type),
+                primary: indexed_pk.contains(&&c.name.to_string)
+                    || settings.is_some_and(|s| s.is_pk),
+                nullable: settings
+                    .and_then(|s| s.nullable.as_ref())
+                    .map(|nullable| matches!(nullable, Nullable::Null)),
+                default: settings
+                    .and_then(|s| s.default.as_ref())
+                    .map(|value| match value {
+                        dbml_rs::ast::Value::Expr(_) => "式で設定".into(),
+                        value => value.to_string(),
+                    }),
+            });
             let mut detail = json!({"物理名":c.name.to_string,"型":c.r#type.raw,"NULL":"指定なし","PK":false,"一意":false});
             if let Some(s) = &c.settings {
                 detail["PK"] = json!(s.is_pk);
@@ -115,9 +224,15 @@ pub fn parse(source: &str) -> Result<Definition, String> {
                 detail["説明"] = json!(s.note);
                 detail["設定"] = json!(source[s.span_range.clone()]);
                 for r in &s.refs {
-                    relations.push((
-                        ref_id(&r.rhs, &aliases),
-                        format!("{} {:?}", c.name.to_string, r.rel),
+                    relations.push(Reference::new(
+                        Endpoint {
+                            table: id.clone(),
+                            name: t.ident.name.to_string.clone(),
+                            columns: vec![c.name.to_string.clone()],
+                        },
+                        endpoint(&r.rhs, &aliases),
+                        &r.rel,
+                        true,
                     ));
                 }
             }
@@ -133,6 +248,7 @@ pub fn parse(source: &str) -> Result<Definition, String> {
             summary,
             count: columns.len(),
             columns,
+            indexes,
             relations,
             detail,
         });
@@ -158,7 +274,7 @@ mod tests {
         let schema = parse(example).unwrap();
         assert_eq!(schema.title, "commerce");
         assert_eq!(schema.tables.len(), 2);
-        assert_eq!(schema.tables[0].relations[0].0, "public.users");
+        assert_eq!(schema.tables[0].relations[0].right.table, "public.users");
         assert!(parse("Table broken {").is_err());
         assert!(parse("Table x { id int }\nRef: x.id > missing.id").is_err());
     }

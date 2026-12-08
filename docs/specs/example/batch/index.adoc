@@ -1,0 +1,12 @@
+= バッチ・非同期ジョブの例
+:description: バッチプラグインの表示を確かめるためのサンプル
+:toc: left
+
+== 要件
+
+[[example.batch.contract]]期限切れの注文を毎日取り消す::
+毎日 3 時（東京時間）に、支払い期限を過ぎた注文を取り消す。
+
+image::sample.batch.yaml[注文の片付け]
+
+batch-index::[]

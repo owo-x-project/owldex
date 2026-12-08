@@ -1,4 +1,10 @@
 //! 公式 batch プラグイン。
+
+mod schedule;
+mod workbook;
+#[path = "../../shared/xlsx.rs"]
+mod xlsx;
+
 pub mod model;
 use model::{Finding, Job, ROOT, SUFFIX};
 use serde_json::{Value, json};
@@ -32,9 +38,9 @@ impl manifest::Guest for Plugin {
             check_scope: manifest::CheckScope::ATTACHED_FILES | manifest::CheckScope::SPEC_DOCUMENTS,
             rules: vec![manifest::Rule { name: "invalid-job".into(), description: "ジョブの定義と依存を検査する".into() }],
             block_macros: vec!["batch-index".into()],
-            export_formats: ["yaml", "csv", "markdown"].into_iter().map(|f| manifest::ExportFormat {
+            export_formats: ["yaml", "xlsx", "markdown"].into_iter().map(|f| manifest::ExportFormat {
                 name: format!("batch-{f}"),
-                label: format!("バッチ（{f}）"),
+                label: format!("バッチ（{}）", if f == "xlsx" { "Excel" } else { f }),
                 description: "指定したノード配下のジョブを書き出す".into(),
                 uses_target: true,
                 uses_against: true,
@@ -253,30 +259,55 @@ struct Entry {
     job: Job,
     change: &'static str,
 }
-fn selected(
-    target: Option<&str>,
-    against: Option<&str>,
-) -> Result<(Vec<Entry>, BTreeMap<String, String>), String> {
+struct Selection {
+    entries: Vec<Entry>,
+    definitions: BTreeMap<String, String>,
+    current_names: BTreeMap<String, String>,
+    previous_names: BTreeMap<String, String>,
+}
+
+impl Selection {
+    fn names_for(&self, entry: &Entry) -> &BTreeMap<String, String> {
+        if entry.change == "削除" {
+            &self.previous_names
+        } else {
+            &self.current_names
+        }
+    }
+}
+
+fn names(jobs: &[Job]) -> BTreeMap<String, String> {
+    jobs.iter()
+        .map(|job| (job.key(), job.field("name")))
+        .collect()
+}
+
+fn selected(target: Option<&str>, against: Option<&str>) -> Result<Selection, String> {
     let current = checked(&Tree::Current)?;
     let mut nodes = current.nodes;
     let definitions = current.definitions;
     let now = current.jobs;
+    let current_names = names(&now);
     let Some(a) = against else {
         let jobs = model::scope(now, &nodes, target)?;
         let files = jobs
             .iter()
             .map(|j| (j.path.clone(), definitions[&j.path].clone()))
             .collect();
-        return Ok((
-            jobs.into_iter()
+        return Ok(Selection {
+            entries: jobs
+                .into_iter()
                 .map(|job| Entry { job, change: "" })
                 .collect(),
-            files,
-        ));
+            definitions: files,
+            current_names,
+            previous_names: BTreeMap::new(),
+        });
     };
     let old = checked(&Tree::Other(
         host::open_worktree(a).ok_or_else(|| format!("worktree がない: {a}"))?,
     ))?;
+    let previous_names = names(&old.jobs);
     nodes.extend(old.nodes);
     let before: BTreeMap<_, _> = model::scope(old.jobs, &nodes, target)?
         .into_iter()
@@ -316,7 +347,12 @@ fn selected(
             });
         }
     }
-    Ok((entries, files))
+    Ok(Selection {
+        entries,
+        definitions: files,
+        current_names,
+        previous_names,
+    })
 }
 
 fn text(s: impl Into<String>) -> types::Cell {
@@ -372,15 +408,20 @@ const DETAILS: &[(&str, &str)] = &[
 ];
 
 // owldex-impl: plugins.batch.views
-fn table(entries: &[Entry], target: &str) -> types::Table {
+fn table(selection: &Selection, target: &str, web: bool) -> types::Table {
     let mut groups: BTreeMap<String, Vec<types::Row>> = BTreeMap::new();
-    for e in entries {
+    for e in &selection.entries {
         let j = &e.job;
-        let cells = values(e).into_iter().map(text).collect();
+        let mut cells = values(e);
+        if web {
+            cells[3] = schedule::kind(j).into();
+            cells[4] = schedule::condition(j, selection.names_for(e));
+        }
         let detail = types::Detail {
             columns: columns(&["項目", "仕様"]),
             rows: DETAILS
                 .iter()
+                .filter(|(_, field)| !web || *field != "trigger")
                 .map(|(label, field)| vec![text(*label), text(j.field(field))])
                 .collect(),
         };
@@ -388,13 +429,18 @@ fn table(entries: &[Entry], target: &str) -> types::Table {
             .entry(model::section(&j.node, target))
             .or_default()
             .push(types::Row {
-                cells,
+                cells: cells.into_iter().map(text).collect(),
                 detail: Some(detail),
             });
     }
+    let mut headings = columns(HEADINGS);
+    if web {
+        headings[3].heading = "起動方式".into();
+        headings[4].heading = "起動条件".into();
+    }
     types::Table {
-        lead: vec![format!("{target} — {} 件", entries.len())],
-        columns: columns(HEADINGS),
+        lead: vec![format!("{target} — {} 件", selection.entries.len())],
+        columns: headings,
         groups: groups
             .into_iter()
             .map(|(name, rows)| types::Group {
@@ -418,13 +464,15 @@ impl command::Guest for Plugin {
         let args: Value = serde_json::from_str(&input).map_err(|e| e.to_string())?;
         let target = arg(&args, "target")?;
         let against = arg(&args, "against")?;
-        let (mut entries, _) = selected(target, against)?;
+        let selection = selected(target, against)?;
         match name.as_str() {
             "list" => Ok(host::table_markdown(&table(
-                &entries,
+                &selection,
                 target.unwrap_or(ROOT),
+                false,
             ))),
             "show" => {
+                let mut entries = selection.entries;
                 let id = arg(&args, "id")?.ok_or("id が必要")?;
                 entries.retain(|e| {
                     e.job.id == id
@@ -474,25 +522,32 @@ impl check::Guest for Plugin {
     }
 }
 
-fn file_entries(path: &str) -> Result<Vec<Entry>, String> {
+fn file_selection(path: &str) -> Result<Selection, String> {
     let c = checked(&Tree::Current)?;
     if !c.definitions.contains_key(path) {
         return Err(format!("定義が登録されていない: {path}"));
     }
-    Ok(c.jobs
-        .into_iter()
-        .filter(|j| j.path == path)
-        .map(|job| Entry { job, change: "" })
-        .collect())
+    let current_names = names(&c.jobs);
+    Ok(Selection {
+        entries: c
+            .jobs
+            .into_iter()
+            .filter(|j| j.path == path)
+            .map(|job| Entry { job, change: "" })
+            .collect(),
+        definitions: c.definitions,
+        current_names,
+        previous_names: BTreeMap::new(),
+    })
 }
 
 impl render::Guest for Plugin {
     fn render(target: render::Target) -> Result<Option<render::Fragment>, String> {
-        let (entries, scope) = match target {
+        let (selection, scope) = match target {
             render::Target::Page(c) if c.name == "index" || c.name.starts_with("index/") => {
                 let scope = c.name.strip_prefix("index/").unwrap_or(ROOT);
-                let (entries, _) = selected(Some(scope), c.against.as_deref())?;
-                let mut table = table(&entries, scope);
+                let selection = selected(Some(scope), c.against.as_deref())?;
+                let mut table = table(&selection, scope, true);
                 for row in table.groups.iter_mut().flat_map(|g| &mut g.rows) {
                     if let types::Cell::Text(node) = &row.cells[5] {
                         let path = node
@@ -515,8 +570,8 @@ impl render::Guest for Plugin {
                 }
                 return Ok(Some(render::Fragment::Table(table)));
             }
-            render::Target::AttachedImage(c) => (file_entries(&c.path)?, ROOT.into()),
-            render::Target::AttachedFileView(p) => (file_entries(&p)?, ROOT.into()),
+            render::Target::AttachedImage(c) => (file_selection(&c.path)?, ROOT.into()),
+            render::Target::AttachedFileView(p) => (file_selection(&p)?, ROOT.into()),
             render::Target::BlockMacro(c) if c.name == "batch-index" => {
                 if c.target.is_empty()
                     || c.attributes
@@ -528,26 +583,18 @@ impl render::Guest for Plugin {
                     } else {
                         c.target
                     };
-                    (selected(Some(&scope), None)?.0, scope)
+                    (selected(Some(&scope), None)?, scope)
                 } else {
                     let p = model::resolve(&c.document, &c.target)?;
-                    (file_entries(&p)?, ROOT.into())
+                    (file_selection(&p)?, ROOT.into())
                 }
             }
             _ => return Ok(None),
         };
-        Ok(Some(render::Fragment::Table(table(&entries, &scope))))
+        Ok(Some(render::Fragment::Table(table(
+            &selection, &scope, true,
+        ))))
     }
-}
-
-fn csv_cell(s: &str) -> String {
-    // 表計算ソフトで式として解釈されないようにする。
-    let prefix = if s.trim_start().starts_with(['=', '+', '-', '@', '\t', '\r']) {
-        "'"
-    } else {
-        ""
-    };
-    format!("\"{prefix}{}\"", s.replace('"', "\"\""))
 }
 
 // owldex-impl: plugins.batch.export
@@ -557,7 +604,7 @@ impl exporter::Guest for Plugin {
         target: Option<String>,
         against: Option<String>,
     ) -> Result<Vec<exporter::OutputFile>, String> {
-        let (entries, definitions) = selected(target.as_deref(), against.as_deref())?;
+        let selection = selected(target.as_deref(), against.as_deref())?;
         let file = |path: String, data: String| exporter::OutputFile {
             path,
             data: data.into_bytes(),
@@ -566,31 +613,17 @@ impl exporter::Guest for Plugin {
             "batch-markdown" => Ok(vec![file(
                 "batch.md".into(),
                 host::table_markdown(&table(
-                    &entries,
+                    &selection,
                     target.as_deref().filter(|s| !s.is_empty()).unwrap_or(ROOT),
+                    false,
                 )),
             )]),
-            "batch-csv" => {
-                let mut rows = vec![
-                    HEADINGS
-                        .iter()
-                        .copied()
-                        .chain(DETAILS.iter().map(|(s, _)| *s))
-                        .map(csv_cell)
-                        .collect::<Vec<_>>()
-                        .join(","),
-                ];
-                for e in &entries {
-                    let mut v = values(e);
-                    v.extend(DETAILS.iter().map(|(_, k)| e.job.field(k)));
-                    rows.push(v.iter().map(|s| csv_cell(s)).collect::<Vec<_>>().join(","));
-                }
-                Ok(vec![file(
-                    "batch.csv".into(),
-                    format!("\u{feff}{}\r\n", rows.join("\r\n")),
-                )])
-            }
-            "batch-yaml" => Ok(definitions
+            "batch-xlsx" => Ok(vec![exporter::OutputFile {
+                path: "batch.xlsx".into(),
+                data: workbook::build(&selection, against.as_deref())?,
+            }]),
+            "batch-yaml" => Ok(selection
+                .definitions
                 .into_iter()
                 .map(|(path, source)| file(path, source))
                 .collect()),

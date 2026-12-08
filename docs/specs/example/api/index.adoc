@@ -1,0 +1,12 @@
+= API の例
+:description: API プラグインの表示を確かめるためのサンプル
+:toc: left
+
+== 要件
+
+[[example.api.contract]]注文の取得 API を OpenAPI で示す::
+注文を 1 件取得する API の契約を、OpenAPI の定義から一覧と詳細に表示する。
+
+image::sample.openapi.yaml[注文API]
+
+api-index::[]

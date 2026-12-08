@@ -1,5 +1,10 @@
 //! 公式 database プラグイン
 
+mod workbook;
+#[path = "../../shared/xlsx.rs"]
+mod xlsx;
+
+mod er;
 mod parser;
 mod scope;
 
@@ -14,6 +19,7 @@ mod bindings {
 
 use bindings::exports::owldex::plugin::{check, command, exporter, manifest, render};
 use bindings::owldex::plugin::{host, types};
+use er::diagram;
 use parser::{Definition, TableDef};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -46,7 +52,11 @@ impl manifest::Guest for Plugin {
             block_macros: vec!["database-index".into()],
             export_formats: [
                 ("database-dbml", "DBML", "元の DBML 定義"),
-                ("database-csv", "DB 一覧（CSV）", "DB のテーブルごとの CSV"),
+                (
+                    "database-xlsx",
+                    "DB 一覧（Excel）",
+                    "概要・テーブル一覧・カラム定義・参照関係を含む Excel ブック",
+                ),
                 (
                     "database-markdown",
                     "テーブル一覧（Markdown）",
@@ -82,16 +92,10 @@ impl manifest::Guest for Plugin {
                 .collect(),
             ui: manifest::Ui {
                 beside_document: false,
-                pages: vec![
-                    manifest::Page {
-                        name: "index".into(),
-                        title: "テーブル一覧".into(),
-                    },
-                    manifest::Page {
-                        name: "er".into(),
-                        title: "ER 図".into(),
-                    },
-                ],
+                pages: vec![manifest::Page {
+                    name: "index".into(),
+                    title: "テーブル一覧".into(),
+                }],
                 attached_file_view: true,
                 custom_elements: vec![],
             },
@@ -515,23 +519,6 @@ fn page_table(rows: &[Entry], target: &str) -> types::Table {
     table
 }
 
-fn csv(rows: &[Entry]) -> String {
-    fn line(values: impl IntoIterator<Item = String>) -> String {
-        values
-            .into_iter()
-            .map(|s| format!("\"{}\"", s.replace('"', "\"\"")))
-            .collect::<Vec<_>>()
-            .join(",")
-            + "\r\n"
-    }
-    let mut out = "\u{feff}".to_string();
-    out.push_str(&line(HEADINGS.iter().map(|s| (*s).into())));
-    for row in rows {
-        out.push_str(&line(values(row)));
-    }
-    out
-}
-
 impl check::Guest for Plugin {
     fn check(_changed: Vec<String>) -> Result<Vec<check::Finding>, String> {
         Ok(Catalog::load(&Tree::Current)?
@@ -611,86 +598,6 @@ impl command::Guest for Plugin {
     }
 }
 
-fn xml(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&apos;")
-}
-
-fn diagram(rows: &[Entry]) -> String {
-    use std::fmt::Write as _;
-    let width = 1200;
-    let mut positions = BTreeMap::new();
-    let mut y = 20;
-    for row in rows {
-        let height = 54 + 20 * (row.table_def.columns.len() + row.table_def.relations.len());
-        positions.insert(
-            (
-                row.owner.clone(),
-                row.source.clone(),
-                row.table_def.id.clone(),
-            ),
-            (y, height),
-        );
-        y += height + 34;
-    }
-    let mut out = format!(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {width} {}\" role=\"img\" aria-label=\"ER 図\"><title>ER 図</title>",
-        y.max(70)
-    );
-    for row in rows {
-        let (y, height) = positions[&(
-            row.owner.clone(),
-            row.source.clone(),
-            row.table_def.id.clone(),
-        )];
-        let _ = write!(
-            out,
-            "<rect x=\"20\" y=\"{y}\" width=\"580\" height=\"{height}\" rx=\"5\" fill=\"#f0f4fa\" stroke=\"#52647a\"/><text x=\"30\" y=\"{}\" font-size=\"15\" font-weight=\"bold\" fill=\"#18283c\">{}</text>",
-            y + 22,
-            xml(&format!("{} / {}", row.service, row.table_def.id))
-        );
-        for (i, column) in row.table_def.columns.iter().enumerate() {
-            let _ = write!(
-                out,
-                "<text x=\"30\" y=\"{}\" font-size=\"13\" fill=\"#18283c\">{}</text>",
-                y + 44 + i * 20,
-                xml(column)
-            );
-        }
-        for (i, (target, label)) in row.table_def.relations.iter().enumerate() {
-            let start = y + 44 + 20 * (row.table_def.columns.len() + i);
-            let lane = 640 + (i % 12) * 20;
-            let _ = write!(
-                out,
-                "<text x=\"30\" y=\"{start}\" font-size=\"12\" fill=\"#52647a\">{}</text>",
-                xml(&format!("{label} → {target}"))
-            );
-            if let Some((end, _)) =
-                positions.get(&(row.owner.clone(), row.source.clone(), target.clone()))
-            {
-                let end = end + 18;
-                let _ = write!(
-                    out,
-                    "<path d=\"M600 {start} H{lane} V{end} H600\" fill=\"none\" stroke=\"#52647a\"/>"
-                );
-            } else {
-                let _ = write!(
-                    out,
-                    "<path d=\"M600 {start} H{lane}\" stroke=\"#52647a\" stroke-dasharray=\"4 3\"/><text x=\"{}\" y=\"{}\" font-size=\"12\">{} (外部参照)</text>",
-                    lane + 5,
-                    start,
-                    xml(target)
-                );
-            }
-        }
-    }
-    out.push_str("</svg>");
-    out
-}
-
 impl exporter::Guest for Plugin {
     fn build(
         format: String,
@@ -704,7 +611,10 @@ impl exporter::Guest for Plugin {
             data: data.into_bytes(),
         };
         match format.as_str() {
-            "database-csv" => Ok(vec![file("database.csv".into(), csv(&rows))]),
+            "database-xlsx" => Ok(vec![exporter::OutputFile {
+                path: "database.xlsx".into(),
+                data: workbook::build(&rows, against.as_deref())?,
+            }]),
             "database-markdown" => Ok(vec![file(
                 "database.md".into(),
                 host::table_markdown(&table(&rows, &selection.target)),

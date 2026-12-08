@@ -1,5 +1,9 @@
 //! 公式 events プラグイン
 
+mod workbook;
+#[path = "../../shared/xlsx.rs"]
+mod xlsx;
+
 mod guide;
 pub mod model;
 #[path = "../../shared/node_scope.rs"]
@@ -51,7 +55,7 @@ impl manifest::Guest for Plugin {
             }],
             block_macros: vec!["events-index".into()],
             export_formats: [
-                ("events-csv", "イベント一覧（CSV）"),
+                ("events-xlsx", "イベント一覧（Excel）"),
                 ("events-markdown", "イベント一覧（Markdown）"),
                 ("events-asyncapi", "AsyncAPI（元の定義）"),
                 ("events-yaml", "内部イベント（元の YAML）"),
@@ -476,25 +480,6 @@ fn page_table(entries: &[Entry], target: &str) -> types::Table {
     table
 }
 
-fn csv(entries: &[Entry]) -> String {
-    fn quote(s: &str) -> String {
-        format!("\"{}\"", s.replace('"', "\"\""))
-    }
-    let mut output = HEADINGS.join(",");
-    output.push('\n');
-    for e in entries {
-        output.push_str(
-            &e.fields()
-                .iter()
-                .map(|s| quote(s))
-                .collect::<Vec<_>>()
-                .join(","),
-        );
-        output.push('\n');
-    }
-    output
-}
-
 impl check::Guest for Plugin {
     fn check(_changed: Vec<String>) -> Result<Vec<check::Finding>, String> {
         Ok(Catalog::load(&Tree::Current)?
@@ -582,7 +567,10 @@ impl exporter::Guest for Plugin {
             data: data.into_bytes(),
         };
         match format.as_str() {
-            "events-csv" => Ok(vec![output("events.csv".into(), csv(&s.entries))]),
+            "events-xlsx" => Ok(vec![exporter::OutputFile {
+                path: "events.xlsx".into(),
+                data: workbook::build(&s.entries, against.as_deref())?,
+            }]),
             "events-markdown" => Ok(vec![output(
                 "events.md".into(),
                 host::table_markdown(&table(&s.entries, target)),
@@ -705,8 +693,4 @@ mod tests {
     }
 
     // owldex-test: plugins.events.output
-    #[test]
-    fn empty_csv() {
-        assert_eq!(csv(&[]), format!("{}\n", HEADINGS.join(",")));
-    }
 }

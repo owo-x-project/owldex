@@ -1,5 +1,9 @@
 //! 公式 api プラグイン
 
+mod workbook;
+#[path = "../../shared/xlsx.rs"]
+mod xlsx;
+
 mod parser;
 #[path = "../../shared/node_scope.rs"]
 mod scope;
@@ -47,7 +51,11 @@ impl manifest::Guest for Plugin {
             block_macros: vec!["api-index".into()],
             export_formats: [
                 ("api-openapi", "OpenAPI", "元の OpenAPI 定義"),
-                ("api-csv", "API 一覧（CSV）", "API の操作ごとの CSV"),
+                (
+                    "api-xlsx",
+                    "API 一覧（Excel）",
+                    "概要・操作一覧・操作仕様を含む Excel ブック",
+                ),
                 (
                     "api-markdown",
                     "API 一覧（Markdown）",
@@ -502,23 +510,6 @@ fn page_table(rows: &[Entry], target: &str) -> types::Table {
     table
 }
 
-fn csv(rows: &[Entry]) -> String {
-    fn line(values: impl IntoIterator<Item = String>) -> String {
-        values
-            .into_iter()
-            .map(|s| format!("\"{}\"", s.replace('"', "\"\"")))
-            .collect::<Vec<_>>()
-            .join(",")
-            + "\r\n"
-    }
-    let mut out = "\u{feff}".to_string();
-    out.push_str(&line(HEADINGS.iter().map(|s| (*s).into())));
-    for row in rows {
-        out.push_str(&line(values(row)));
-    }
-    out
-}
-
 impl check::Guest for Plugin {
     fn check(_changed: Vec<String>) -> Result<Vec<check::Finding>, String> {
         Ok(Catalog::load(&Tree::Current)?
@@ -609,7 +600,10 @@ impl exporter::Guest for Plugin {
             data: data.into_bytes(),
         };
         match format.as_str() {
-            "api-csv" => Ok(vec![file("api.csv".into(), csv(&rows))]),
+            "api-xlsx" => Ok(vec![exporter::OutputFile {
+                path: "api.xlsx".into(),
+                data: workbook::build(&rows, against.as_deref())?,
+            }]),
             "api-markdown" => Ok(vec![file(
                 "api.md".into(),
                 host::table_markdown(&table(&rows, &selection.target)),

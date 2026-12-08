@@ -105,7 +105,7 @@ note = "実装ありを外した段階でも計算し直し、3 つの合計を�
 small-mechanism = 1
 
 ["plugins.estimate.export"]
-note = "CSV と Markdown の書き出し"
+note = "Excel と Markdown の書き出し"
 command = 1
 format = 2
 

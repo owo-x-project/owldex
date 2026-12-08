@@ -2,26 +2,8 @@
 
 mod common;
 
-use common::{Mcp, git, git_repo, owldex, stdout};
+use common::{Mcp, api_wasm, git, git_repo, owldex, stdout};
 use serde_json::json;
-use std::path::{Path, PathBuf};
-
-fn wasm() -> PathBuf {
-    if let Some(path) = std::env::var_os("OWLDEX_TEST_API_WASM") {
-        return path.into();
-    }
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/api");
-    let status = std::process::Command::new(env!("CARGO"))
-        .args(["build", "--release", "--target", "wasm32-wasip2"])
-        .current_dir(&dir)
-        .env_remove("CARGO_TARGET_DIR")
-        .env_remove("RUSTFLAGS")
-        .env_remove("CARGO_ENCODED_RUSTFLAGS")
-        .status()
-        .unwrap();
-    assert!(status.success());
-    dir.join("target/wasm32-wasip2/release/owldex_plugin_api.wasm")
-}
 
 // owldex-test: plugins.api.contract
 // owldex-test: plugins.api.scope
@@ -29,7 +11,7 @@ fn wasm() -> PathBuf {
 #[test]
 fn api_wasm_list_and_export() {
     let root = git_repo("api", "api-wasm");
-    std::fs::copy(wasm(), root.join("api.wasm")).unwrap();
+    std::fs::copy(api_wasm(), root.join("api.wasm")).unwrap();
     std::fs::write(root.join(".gitignore"), "/api.wasm\n/.owldex/\n").unwrap();
     git(&root, &["add", "-A"]);
     git(&root, &["commit", "-q", "-m", "fixture"]);
@@ -41,16 +23,37 @@ fn api_wasm_list_and_export() {
     assert!(!list.contains("/tools"), "{list}");
     let detail = mcp.text("api_show", json!({"id":"getPayment"}));
     assert!(detail.contains("responses"), "{detail}");
+    let written = mcp.text(
+        "export",
+        json!({"format":"api-xlsx","target":"docs/specs/platform","out":".owldex/mcp-api"}),
+    );
+    assert!(written.contains("api.xlsx"), "{written}");
+    let over_mcp = std::fs::read(root.join(".owldex/mcp-api/api.xlsx")).unwrap();
+    assert!(common::xlsx_part(&over_mcp, "xl/workbook.xml").contains("操作一覧"));
     mcp.close();
 
     let result = owldex(
         &root,
-        &["export", "api-csv", "--target", "docs/specs/platform"],
+        &["export", "api-xlsx", "--target", "docs/specs/platform"],
     );
     assert!(result.status.success(), "{result:?}");
-    let csv = std::fs::read_to_string(root.join(".owldex/out/api-csv/api.csv")).unwrap();
-    assert!(csv.contains("/payments"));
-    assert!(!csv.contains("/tools"));
+    let book = std::fs::read(root.join(".owldex/out/api-xlsx/api.xlsx")).unwrap();
+    let strings = common::xlsx_part(&book, "xl/sharedStrings.xml");
+    assert!(strings.contains("/payments"));
+    assert!(!strings.contains("/tools"));
+    for internal in [
+        "操作ID",
+        "getPayment",
+        "所属ノード",
+        "定義元",
+        "docs/specs/platform",
+    ] {
+        assert!(!strings.contains(internal), "{strings}");
+    }
+    let sheets = common::xlsx_part(&book, "xl/workbook.xml");
+    assert!(sheets.contains("API概要") && sheets.contains("操作仕様"));
+    let list = common::xlsx_part(&book, "xl/worksheets/sheet2.xml");
+    assert!(list.contains("autoFilter") && list.contains("操作仕様"));
     let check = owldex(&root, &["check"]);
     assert!(!stdout(&check).contains("api/invalid-definition"));
 }

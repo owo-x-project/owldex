@@ -12,6 +12,7 @@ mod icons;
 mod page;
 mod part;
 mod prose;
+mod reference;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -265,6 +266,7 @@ fn content_type(path: &str) -> &'static str {
         "json" => "application/json",
         "zip" => "application/zip",
         "csv" => "text/csv; charset=utf-8",
+        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "md" => "text/markdown; charset=utf-8",
         _ => "text/plain; charset=utf-8",
     }
@@ -415,6 +417,10 @@ impl Ctx<'_> {
 
     /// 今の URL のパスに、問い合わせを付けたもの。
     fn url_with(&self, set: &[(&str, Option<&str>)]) -> String {
+        self.url_at(&self.rest, set)
+    }
+
+    fn url_at(&self, rest: &str, set: &[(&str, Option<&str>)]) -> String {
         let mut params: Params = self.params.clone();
         for (k, v) in set {
             match v {
@@ -426,7 +432,7 @@ impl Ctx<'_> {
             .iter()
             .map(|(k, v)| format!("{k}={}", url_encode(v)))
             .collect();
-        let path = format!("{}{}", self.snap.prefix(), self.rest);
+        let path = format!("{}{rest}", self.snap.prefix());
         if q.is_empty() {
             path
         } else {
@@ -738,14 +744,17 @@ impl Ctx<'_> {
         };
         host.manifests()
             .flat_map(|m| {
-                m.ui.pages.iter().map(move |p| {
-                    let url = format!("{}/pages/{}/{}", self.snap.prefix(), m.name, p.name);
-                    Item {
-                        label: p.title.clone(),
-                        current: self.rest == format!("/pages/{}/{}", m.name, p.name),
-                        url,
-                    }
-                })
+                m.ui.pages
+                    .iter()
+                    .filter(|p| m.name != "database" || p.name != "er")
+                    .map(move |p| {
+                        let url = format!("{}/pages/{}/{}", self.snap.prefix(), m.name, p.name);
+                        Item {
+                            label: p.title.clone(),
+                            current: self.rest == format!("/pages/{}/{}", m.name, p.name),
+                            url,
+                        }
+                    })
             })
             .collect()
     }
@@ -822,9 +831,21 @@ impl Ctx<'_> {
                         target,
                     );
                     match result {
-                        Ok(Some(f)) => Some(
-                            fragment(host, plugin, f, &|id| self.requirement_url(id)).into_string(),
-                        ),
+                        Ok(Some(f)) => {
+                            Some(
+                                if let (
+                                    RenderTarget::Page { .. },
+                                    Fragment::Table(table),
+                                    Some(kind),
+                                ) = (target, &f, reference::Kind::of(plugin))
+                                {
+                                    reference::catalog(kind, table)
+                                } else {
+                                    fragment(host, plugin, f, &|id| self.requirement_url(id))
+                                }
+                                .into_string(),
+                            )
+                        }
                         Ok(None) => None,
                         Err(e) => Some(html! { p .plugin-error { (e.to_string()) } }.into_string()),
                     }
@@ -1033,9 +1054,17 @@ impl Ctx<'_> {
         let Some(m) = host.manifests().find(|m| m.name == plugin) else {
             return not_found();
         };
+        if plugin == "database" && name == "er" && m.ui.pages.iter().any(|p| p.name == "index") {
+            return Redirect::temporary(
+                &self.url_at("/pages/database/index", &[("db-view", Some("er"))]),
+            )
+            .into_response();
+        }
         let Some(p) = m.ui.pages.iter().find(|p| p.name == name) else {
             return not_found();
         };
+        let database = plugin == "database" && name == "index";
+        let er = database && self.param("db-view") == Some("er");
         // ページでは、比べる相手を worktree だけから選ぶ。
         let target = self.target(None).ok().flatten();
         let against = match &target {
@@ -1043,8 +1072,7 @@ impl Ctx<'_> {
             _ => None,
         };
         // 対象を持つ一覧・ER 図では同じノード選択を使う。
-        let scoped =
-            (name == "index" || name == "er") && m.export_formats.iter().any(|f| f.uses_target);
+        let scoped = name == "index" && m.export_formats.iter().any(|f| f.uses_target);
         let node = if scoped {
             self.param("scope").unwrap_or_default()
         } else {
@@ -1069,10 +1097,11 @@ impl Ctx<'_> {
                 return not_found();
             }
         }
+        let view = if er { "er" } else { name };
         let render_name = if scoped && !node.is_empty() {
-            format!("{name}/docs/specs/{node}")
+            format!("{view}/docs/specs/{node}")
         } else {
-            name.to_string()
+            view.to_string()
         };
         let body = self
             .render_plugin(
@@ -1085,16 +1114,28 @@ impl Ctx<'_> {
             )
             .unwrap_or_else(|| html! {});
         let main = html! {
-            article .doc .plugin-page {
-                h1 { (p.title) }
-                @if scoped {
-                    label {
-                        "対象ノード "
-                        select data-nav aria-label="対象ノード" {
-                            @for (path, title) in &nodes {
-                                option value=(self.url_with(&[("scope", Some(path))])) selected[path == node] {
-                                    @if path.is_empty() { "全体" }
-                                    @else { (path) " — " (title) }
+            article .doc .plugin-page .reference-page[reference::Kind::of(plugin).is_some()] .estimate-page[plugin == "estimate"] {
+                header .plugin-page-head {
+                    h1 { (p.title) }
+                    @if scoped || database {
+                        div .plugin-page-controls {
+                            @if database {
+                                nav .seg aria-label="データベースの表示" {
+                                    a .on[!er] aria-current=[(!er).then_some("page")] href=(self.url_with(&[("db-view", None)])) { "テーブル一覧" }
+                                    a .on[er] aria-current=[er.then_some("page")] href=(self.url_with(&[("db-view", Some("er"))])) { "ER 図" }
+                                }
+                            }
+                            @if scoped {
+                                label {
+                                    span { "対象ノード" }
+                                    select data-nav aria-label="対象ノード" {
+                                        @for (path, title) in &nodes {
+                                            option value=(self.url_with(&[("scope", Some(path))])) selected[path == node] {
+                                                @if path.is_empty() { "全体" }
+                                                @else { (path) " — " (title) }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

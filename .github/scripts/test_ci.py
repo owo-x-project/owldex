@@ -17,6 +17,11 @@ class CiTest(unittest.TestCase):
         self.assertFalse(result["launcher"])
         self.assertEqual(result["plugins"], [])
 
+    def test_distribution_build_only(self):
+        result = select([".github/workflows/core-build.yml"])
+        self.assertEqual(result, {"core": True, "launcher": False,
+                                  "plugins": [], "integration": True})
+
     def test_plugin_only(self):
         for part in PLUGINS:
             result = select([f"project/plugins/{part}/src/lib.rs"])

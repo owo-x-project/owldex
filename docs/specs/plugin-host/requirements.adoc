@@ -57,9 +57,8 @@ URL で宣言したものは、各自の手元で自動で取得する。
 プラグインは、AI 向けに、短い要約と、何をするときに読むかを添えた詳しい書き方を渡せる。
 関連する要件: xref:../claude-code/requirements.adoc#claude-code.mcp-instructions[有効なプラグインに応じた案内を渡す]。
 
-[[plugin-host.plugin-limit]]有効にできるプラグインは 10 個までとする::
-`docs/owldex.toml` に 11 個以上のプラグインを宣言したら、設定の誤りにする。
-AI への案内を、MCP サーバーの指示文の長さに収めるためである。
+[[plugin-host.plugin-limit]]案内の長さや数でプラグインの有効化を制限しない::
+AI 向けの案内の長さや、宣言されたプラグインの数だけを理由に、設定や読み込みの誤りにしない。
 
 [[plugin-host.export-destination]]書き出し先を選べる::
 人が打つコマンドと MCP のツールからの書き出しは、書き出し先のディレクトリを指定できる。

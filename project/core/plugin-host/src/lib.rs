@@ -22,7 +22,7 @@ use wasmtime::{
     component::{Component, HasSelf, Linker},
 };
 
-pub use declaration::{Declaration, OFFICIAL_PLUGINS, PLUGIN_LIMIT, Source, read_declarations};
+pub use declaration::{Declaration, OFFICIAL_PLUGINS, Source, read_declarations};
 
 /// 配布の版。実行ファイルの版とは独立し、起動スクリプトと MCP の宣言が渡す。
 pub fn release_version() -> &'static str {
@@ -58,8 +58,8 @@ fn 配布の版は三つの数からなる() {
 }
 pub use host::{Opened, Others};
 pub use manifest::{
-    AttachedForm, CheckScope, Command, ExportFormat, Guide, INSTRUCTIONS_LIMIT, Instructions,
-    Manifest, Named, Page, Read, Ui, guide_uri, index_line, read_line,
+    AttachedForm, CheckScope, Command, ExportFormat, Guide, Instructions, Manifest, Named, Page,
+    Read, Ui, guide_uri, index_line, read_line,
 };
 
 /// プラグインの表示を置く位置。
@@ -274,7 +274,7 @@ fn call_render(
         .map_err(|e| Error::plugin(name, e))?;
     let fragment = guest
         .call_render(&mut store, &wit_target(target))
-        .map_err(|e| Error::plugin(name, format!("表示が止まった: {e}")))?
+        .map_err(|e| Error::plugin(name, format!("表示が止まった: {e:#}")))?
         .map_err(|m| Error::plugin(name, format!("表示できない: {m}")))?;
     Ok(fragment)
 }
@@ -306,20 +306,40 @@ impl PluginHost {
     /// `root` について、メインの worktree の `docs/owldex.toml` が宣言するプラグインの取得とコンパイルを済ませる。
     /// 1 つが失敗しても残りを続け、誤りをすべて返す。起動時のフックが使う。
     pub fn prepare(root: &Path) -> Vec<Error> {
+        Self::prepare_with_manifests(root).1
+    }
+
+    /// 起動時の案内に使う、用意できた manifest と誤りを返す。
+    pub fn prepare_with_manifests(root: &Path) -> (Vec<Manifest>, Vec<Error>) {
         let main = main_worktree(root);
         let result = read_declarations(&main).and_then(|declarations| {
             let this = Self::empty()?;
             let store = cache::Store::new(&main);
-            let mut errors: Vec<Error> = declarations
-                .iter()
-                .filter_map(|decl| store.prepare(&this, decl).err())
-                .collect();
+            let mut manifests = vec![];
+            let mut errors = vec![];
+            for decl in &declarations {
+                match store.prepare(&this, decl) {
+                    Ok((manifest, _)) => manifests.push(manifest),
+                    Err(e) => errors.push(e),
+                }
+            }
             if let Err(e) = store.remove_undeclared(&declarations) {
                 errors.push(e);
             }
-            Ok(errors)
+            Ok((manifests, errors))
         });
-        result.unwrap_or_else(|e| vec![e])
+        result.unwrap_or_else(|e| (vec![], vec![e]))
+    }
+
+    /// 宣言と取得元が合う manifest だけを読む。取得もコンパイルもしない。
+    pub fn cached_manifests(root: &Path) -> Result<Vec<Manifest>, Error> {
+        let main = main_worktree(root);
+        let declarations = read_declarations(&main)?;
+        let store = cache::Store::new(&main);
+        Ok(declarations
+            .iter()
+            .filter_map(|decl| store.cached_manifest(decl))
+            .collect())
     }
 
     fn empty() -> Result<Self, Error> {

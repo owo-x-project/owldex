@@ -933,8 +933,11 @@
         running++;
         fetch(el.dataset.partUrl, { signal: controller.signal, headers: { Accept: 'text/html' } })
           .then(async (r) => {
-            if (!r.ok) throw Error('図表を取得できない');
             const content = await r.text();
+            if (!r.ok) {
+              // エラー応答は HTML として挿入せず、状態と本文を診断として扱う。
+              throw Error([`HTTP ${r.status} ${r.statusText || ''}`.trim(), content.trim()].filter(Boolean).join('\n'));
+            }
             if (controller.signal.aborted || !el.isConnected) return;
             const template = document.createElement('template');
             template.innerHTML = content;
@@ -942,10 +945,13 @@
             el.replaceWith(template.content);
             if (wrapper) applyParts(wrapper);
           })
-          .catch(() => {
+          .catch((err) => {
             if (!controller.signal.aborted && el.isConnected) {
-              el.textContent = '図表を取得できませんでした。ページを再読み込みしてください。';
-              el.setAttribute('role', 'status');
+              const reason = err instanceof Error ? err.message : String(err);
+              el.className = 'plugin-error';
+              el.removeAttribute('data-part-url');
+              el.textContent = '図表を取得できませんでした。ページを再読み込みしてください。' + (reason ? '\n' + reason : '');
+              el.setAttribute('role', 'alert');
             }
           })
           .finally(() => { running--; pump(); });

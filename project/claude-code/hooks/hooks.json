@@ -23,6 +23,16 @@
           }
         ]
       }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"${CLAUDE_PLUGIN_ROOT}/bin\"; ./owldex.cmd hook subagent-start"
+          }
+        ]
+      }
     ]
   }
 }

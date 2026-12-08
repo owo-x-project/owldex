@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tomllib
 
-PLUGINS = ("plan", "decisions", "estimate", "diagram", "pdf", "batch")
+PLUGINS = ("plan", "decisions", "estimate", "diagram", "pdf", "api", "events", "batch")
 TARGETS = (
     "x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl",
     "x86_64-apple-darwin", "aarch64-apple-darwin", "x86_64-pc-windows-msvc.exe",
@@ -18,7 +18,7 @@ ASSETS = {
     **{p: [p + ".wasm", p + "-licenses.txt"] for p in PLUGINS},
 }
 COMMON = (".mise.toml", ".gitattributes", ".github/workflows/release.yml",
-          ".github/scripts/release.py", "project/plugins/wit", "LICENSE-MIT", "LICENSE-APACHE")
+          ".github/scripts/release.py", "project/plugins/wit", "project/plugins/shared", "LICENSE-MIT", "LICENSE-APACHE")
 LICENSE_INPUTS = ("project/core/about.toml", "project/core/about.hbs")
 VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
@@ -100,6 +100,11 @@ def plan(tag):
         digests = asset_digests(previous)
         reuse = decide(paths, digests)
         for part, value in versions.items():
+            if part != "core" and subprocess.run(
+                ["git", "cat-file", "-e", f"{old}:project/plugins/{part}"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            ).returncode != 0:
+                continue  # 新しい公式プラグインには前の版がない。
             before = component_version(part, old)
             if version(value) < version(before):
                 raise ValueError(f"{part} の版を下げられない: {before} -> {value}")

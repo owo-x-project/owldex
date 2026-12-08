@@ -1,0 +1,31 @@
+= API
+:description: OpenAPI で API の契約を管理する公式プラグイン
+:toc: left
+
+`api` は OpenAPI 定義から API の一覧と詳細を生成する。API の実行やソースコードの自動解析は行わない。
+
+== 要件
+
+[[plugins.api.contract]]OpenAPI の定義を再利用して契約を管理する::
+OpenAPI 3.0.x と 3.1.x の YAML または JSON を扱う。新規設計では 3.1 を推奨する。
+付随ファイルは責務を持つノードの `*.openapi.yaml` または `*.openapi.json` とし、正本から image:: で参照する。
+同一 worktree 内の既存定義は api-index マクロで参照する。
+一覧にはサービス、タグ、HTTP メソッド、パス、概要、所属ノード、定義元を示し、操作の詳細を展開する。
+文書内の $ref を解決し、再帰参照は有限に扱う。文書外の $ref、callbacks、webhooks は診断する。
+
+[[plugins.api.scope]]ノードの範囲を指定して一覧と書き出しを生成する::
+ノード自身と子孫を対象とし、直下の子ノードごとに項目をまとめる。
+付随ファイルは所有ノード、明示的に参照する既存定義は参照元ノードに所属する。
++
+--
+* `api-index::[]` は現在のノードと子孫を一覧にする
+* `api-index::docs/specs/development[scope=node]` は指定ノードを一覧にする
+* `api-index::../../../project/backend/openapi.yaml[]` は文書からの相対パスで既存定義を指す
+--
++
+MCP の api_list、api_show と書き出しで target にノードの worktree ルート相対パスを指定できる。
+書き出し形式は api-csv、api-markdown、api-openapi とする。
+against を指定すると worktree 間の操作の差分を示し、元定義の書き出しでは両側を分ける。
+
+[[plugins.api.guide]]AI に API の契約の書き方を案内する::
+既存の定義を再利用する方針と書き方の例を AI 向けガイド `owldex://guide/api/writing` に示す。

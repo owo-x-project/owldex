@@ -1,4 +1,4 @@
-//! AI への案内。MCP サーバーの指示文（本体と有効なプラグインの要約とインデクス）と、
+//! AI への案内。フックで渡す要約とインデクスと、
 //! 書き方の中身を出すリソース。
 
 use owldex_plugin_host::{Manifest, guide_uri, index_line};
@@ -130,11 +130,33 @@ pub fn core_instructions() -> String {
     lines.join("\n")
 }
 
-/// サーバーの指示文。本体と、有効なプラグインの要約とインデクス。
+/// 本体と、有効なプラグインの要約とインデクス。
 pub fn instructions<'a>(manifests: impl Iterator<Item = &'a Manifest>) -> String {
     let mut parts = vec![core_instructions()];
     parts.extend(manifests.filter_map(Manifest::instructions_text));
     parts.join("\n\n")
+}
+
+/// MCP の指示文は有効なプラグインの数に依存させない。
+pub const MCP_INSTRUCTIONS: &str = "owldex はリポジトリの正本を管理する。フックで案内を受け取っていないときは owldex://guide/index を読んでから進める";
+const INDEX_URI: &str = "owldex://guide/index";
+
+/// フックの案内が長い場合もプラグインを無効にせず、全体のリソースへ誘導する。
+pub fn hook_instructions(manifests: &[Manifest]) -> String {
+    let full = instructions(manifests.iter());
+    // additionalContext の上限に、つなぎ直しの案内を足す余裕を残す。
+    if full.encode_utf16().count() <= 9000 {
+        return full;
+    }
+    let fallback = format!(
+        "{}\n\n有効なプラグインの要約とインデクスは {INDEX_URI} を読んでから進める",
+        core_instructions()
+    );
+    if fallback.encode_utf16().count() <= 9000 {
+        fallback
+    } else {
+        MCP_INSTRUCTIONS.to_string()
+    }
 }
 
 /// リソースの一覧と中身。MCP サーバーがつないだときに受け取り、つないでいる間はこれを返す。
@@ -143,6 +165,13 @@ pub fn resources<'a>(manifests: impl Iterator<Item = &'a Manifest>) -> Vec<Value
         .iter()
         .map(|g| resource(guide_uri(None, g.name), g.name, g.when, g.content))
         .collect();
+    let manifests: Vec<_> = manifests.collect();
+    out.push(resource(
+        INDEX_URI.to_string(),
+        "index",
+        "owldex の案内を確認するとき",
+        &instructions(manifests.iter().copied()),
+    ));
     for m in manifests {
         for g in m.instructions.iter().flat_map(|i| &i.guides) {
             out.push(resource(
@@ -185,4 +214,36 @@ pub fn index_for<'a>(
         parts.push(format!("[{}]\n{}", m.name, index.join("\n")));
     }
     parts.join("\n\n")
+}
+
+#[cfg(test)]
+mod hook_tests {
+    use super::*;
+
+    #[test]
+    fn 長い案内は全体のリソースを案内する() {
+        let manifest = Manifest {
+            name: "long".into(),
+            version: "0.1.0".into(),
+            directory: None,
+            attached_forms: vec![],
+            attributes: vec![],
+            check_scope: Default::default(),
+            rules: vec![],
+            block_macros: vec![],
+            export_formats: vec![],
+            commands: vec![],
+            ui: Default::default(),
+            instructions: Some(owldex_plugin_host::Instructions {
+                summary: "あ".repeat(11000),
+                guides: vec![],
+                reads: vec![],
+            }),
+            interfaces: vec![],
+        };
+        let context = hook_instructions(std::slice::from_ref(&manifest));
+        assert!(context.contains(INDEX_URI));
+        assert!(context.encode_utf16().count() <= 9000);
+        assert!(instructions([&manifest].into_iter()).contains("あ".repeat(11000).as_str()));
+    }
 }

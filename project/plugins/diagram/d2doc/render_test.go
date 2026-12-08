@@ -45,6 +45,10 @@ func repo() dirFiles { return dirFiles{root: "testdata/repo"} }
 //	vars: {d2-config: {theme-overrides: {<lookLight>}; dark-theme-id: 200; dark-theme-overrides: {<lookDark>}}}
 //
 // テーマを書き、dark-theme を書いていない図には --dark-theme 200 を付ける。
+// system.context のみ、旧 look.d2 の前置で変わっていた図形の順序を補正した。
+// D2 は取り込み元と取り込み先のバイト位置を比較して並べるため、元のソースを
+// 前置なしでコンパイルすると system が ai の前になる。重ならないこの 2 図形の
+// SVG グループを入れ替えただけで、形状・座標・画像・線・文字は変更していない。
 var (
 	legacyLight = palette(map[string]string{
 		"N1": "#0a0a0a", "N2": "#525252", "N3": "#a3a3a3", "N4": "#e5e5e5", "N5": "#e5e5e5", "N6": "#ededed", "N7": "#f5f5f5",
@@ -107,6 +111,34 @@ func Test本家の_CLI_と同じ図を描く(t *testing.T) {
 				t.Fatalf("本家の CLI と違う（位置 %d）: got %q, want %q", i, g[i:min(i+160, len(g))], w[i:min(i+160, len(w))])
 			}
 		})
+	}
+}
+
+// owldex-test: plugins.diagram.imports
+// owldex-test: plugins.diagram.look
+func Test取り込みのある図は既定の装飾で図形の順序を変えない(t *testing.T) {
+	const p = "docs/specs/a/system.context.d2"
+	files := repo()
+	src, err := files.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := &d2compiler.CompileOptions{FS: worktreeFS{files}}
+	before, _, err := d2compiler.Compile(p, strings.NewReader(string(src)), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, _, err := d2compiler.Compile(p, strings.NewReader(string(src)+lookDefaults(before)), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(before.Objects) != len(after.Objects) {
+		t.Fatal("図形の数が変わった")
+	}
+	for i, obj := range before.Objects {
+		if obj.AbsID() != after.Objects[i].AbsID() {
+			t.Fatalf("図形の順序が変わった: %q != %q", obj.AbsID(), after.Objects[i].AbsID())
+		}
 	}
 }
 

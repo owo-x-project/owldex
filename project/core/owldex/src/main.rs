@@ -617,12 +617,23 @@ fn cached_guidance(input: &serde_json::Value, event: &str) -> Result<()> {
     let Ok(root) = find_root(&dir) else {
         return Ok(());
     };
-    let manifests = PluginHost::cached_manifests(&root).unwrap_or_default();
-    let output = serde_json::json!({
-        "hookSpecificOutput": {
-            "hookEventName": event,
-            "additionalContext": guide::hook_instructions(&manifests),
-        }
+    let (manifests, warning) = match PluginHost::cached_manifests(&root) {
+        Ok((manifests, missing)) if missing.is_empty() => (manifests, None),
+        Ok((manifests, missing)) => (manifests, Some(missing.join(", "))),
+        Err(e) => (vec![], Some(e.to_string())),
+    };
+    let mut context = guide::hook_instructions(&manifests);
+    let mut output = serde_json::json!({});
+    if let Some(warning) = warning {
+        let message = format!(
+            "owldex: プラグインの案内を取得できない: {warning}。プラグインの設定を確認し、セッションを開始し直す。"
+        );
+        context = format!("{message}\n\n{context}");
+        output["systemMessage"] = serde_json::json!(message);
+    }
+    output["hookSpecificOutput"] = serde_json::json!({
+        "hookEventName": event,
+        "additionalContext": context,
     });
     let mut out = std::io::stdout().lock();
     serde_json::to_writer(&mut out, &output)?;

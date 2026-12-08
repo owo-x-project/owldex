@@ -168,6 +168,11 @@ pub fn parse(root: &Value) -> Result<Definition, String> {
                     parameters.insert(key, p.clone());
                 }
             }
+            for (name, _) in path.split('{').skip(1).filter_map(|s| s.split_once('}')) {
+                if !parameters.contains_key(&("path", name)) {
+                    return Err(format!("{method} {path}: path パラメータ {name} がない"));
+                }
+            }
             if !parameters.is_empty() {
                 detail["parameters"] = Value::Array(parameters.into_values().collect());
             }

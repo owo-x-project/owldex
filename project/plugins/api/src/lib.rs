@@ -354,7 +354,7 @@ impl Selection {
                 Ok::<_, String>(catalog)
             })
             .transpose()?;
-        let target = target.unwrap_or(scope::ROOT);
+        let target = target.filter(|s| !s.is_empty()).unwrap_or(scope::ROOT);
         if !current.nodes.contains(target)
             && !previous.as_ref().is_some_and(|p| p.nodes.contains(target))
         {
@@ -476,6 +476,30 @@ fn table(rows: &[Entry], target: &str) -> types::Table {
             .collect(),
         totals: vec![],
     }
+}
+
+fn page_table(rows: &[Entry], target: &str) -> types::Table {
+    let mut table = table(rows, target);
+    for row in table.groups.iter_mut().flat_map(|g| &mut g.rows) {
+        if let types::Cell::Text(owner) = &row.cells[5]
+            && let Some(relative) = owner.strip_prefix(scope::ROOT)
+        {
+            let relative = relative.trim_start_matches('/');
+            row.cells[5] = types::Cell::Link(types::LinkCell {
+                text: owner.clone(),
+                href: format!("../../specs/{relative}/"),
+            });
+        }
+        if let types::Cell::Text(path) = &row.cells[6]
+            && let Some(relative) = path.strip_prefix("docs/specs/")
+        {
+            row.cells[6] = types::Cell::Link(types::LinkCell {
+                text: path.clone(),
+                href: format!("../../files/{relative}"),
+            });
+        }
+    }
+    table
 }
 
 fn csv(rows: &[Entry]) -> String {
@@ -635,7 +659,7 @@ impl render::Guest for Plugin {
             render::Target::Page(call) => {
                 let node = call.name.strip_prefix("index/").unwrap_or(scope::ROOT);
                 let selection = Selection::load(Some(node), call.against.as_deref())?;
-                table(&selection.rows(), node)
+                page_table(&selection.rows(), node)
             }
             render::Target::BlockMacro(call) => {
                 let owner = scope::parent(&call.document);

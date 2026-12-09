@@ -64,9 +64,9 @@ pub fn resync_now(daemon: &Daemon) {
     let mut state = daemon.edit();
     let mut added = false;
     for info in list {
-        if !state.worktrees.contains_key(&info.name) {
-            let wt = Worktree::load(info.name.clone(), info.root);
-            state.worktrees.insert(info.name, wt);
+        if let std::collections::btree_map::Entry::Vacant(e) = state.worktrees.entry(info.name) {
+            let wt = Worktree::load(e.key().clone(), info.root);
+            e.insert(wt);
             added = true;
         }
     }

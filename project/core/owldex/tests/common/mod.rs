@@ -233,7 +233,17 @@ pub fn diagram_repo(name: &str) -> PathBuf {
             compiled
         }
     });
-    copy_dir(cache, &owldex_plugin_host::plugin_dir(&main));
+    // パスのプラグインのファイルは worktree ごとのキーで名付けるので、写す先のキーに付け替える。
+    let decl = owldex_plugin_host::read_declarations(&main)
+        .unwrap()
+        .into_iter()
+        .find(|d| d.name == "diagram")
+        .unwrap();
+    for suffix in [".wasm", ".cwasm", ".manifest.json"] {
+        let to = owldex_plugin_host::cache_file(&main, &decl, suffix).unwrap();
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::copy(cached(cache, "diagram", suffix).unwrap(), to).unwrap();
+    }
     main
 }
 

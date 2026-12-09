@@ -210,7 +210,7 @@ pub fn diagram_repo(name: &str) -> PathBuf {
             .map(PathBuf::from)
             .map(|p| p.join("compiled"));
         if let Some(path) = &shared
-            && path.join("diagram.manifest.json").is_file()
+            && has_manifest(path, "diagram")
         {
             return path.clone();
         }
@@ -219,13 +219,13 @@ pub fn diagram_repo(name: &str) -> PathBuf {
         // キャッシュを作るだけなので、D2 の検査を余分に実行しない。
         let errors = owldex_plugin_host::PluginHost::prepare(&template);
         assert!(errors.is_empty(), "{errors:?}");
-        let compiled = template.join(".owldex/plugins");
+        let compiled = owldex_plugin_host::plugin_dir(&template);
         if let Some(path) = shared {
             // 完成したディレクトリだけを公開する。
             let staging = path.with_extension(format!("tmp-{}", std::process::id()));
             copy_dir(&compiled, &staging);
             if let Err(error) = std::fs::rename(&staging, &path) {
-                assert!(path.join("diagram.manifest.json").is_file(), "{error}");
+                assert!(has_manifest(&path, "diagram"), "{error}");
                 let _ = std::fs::remove_dir_all(staging);
             }
             path
@@ -233,8 +233,38 @@ pub fn diagram_repo(name: &str) -> PathBuf {
             compiled
         }
     });
-    copy_dir(cache, &main.join(".owldex/plugins"));
+    // パスのプラグインのファイルは worktree ごとのキーで名付けるので、写す先のキーに付け替える。
+    let decl = owldex_plugin_host::read_declarations(&main)
+        .unwrap()
+        .into_iter()
+        .find(|d| d.name == "diagram")
+        .unwrap();
+    for suffix in [".wasm", ".cwasm", ".manifest.json"] {
+        let to = owldex_plugin_host::cache_file(&main, &decl, suffix).unwrap();
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::copy(cached(cache, "diagram", suffix).unwrap(), to).unwrap();
+    }
     main
+}
+
+/// 置き場 `dir` に、プラグイン `name` の `manifest` の記録があるか。
+pub fn has_manifest(dir: &Path, name: &str) -> bool {
+    cached(dir, name, ".manifest.json").is_some()
+}
+
+/// 置き場 `dir` にある、プラグイン `name` の `suffix` で終わるファイル（`<名前>.<キー><suffix>`）。
+pub fn cached(dir: &Path, name: &str, suffix: &str) -> Option<PathBuf> {
+    std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .and_then(|n| n.strip_prefix(&format!("{name}.")))
+                .and_then(|rest| rest.split_once('.'))
+                .is_some_and(|(_, s)| format!(".{s}") == suffix)
+        })
 }
 
 /// 見積もりの工数の表。
@@ -288,6 +318,10 @@ pub fn estimate_repo(name: &str) -> (PathBuf, PathBuf, String) {
         &main,
         &["worktree", "add", "-q", "-b", "side", wt.to_str().unwrap()],
     );
+    // パスの宣言は worktree ごとに自分の直下から読むので、git が無視する wasm を worktree にも置く。
+    for wasm in ["probe.wasm", "decisions.wasm", "estimate.wasm"] {
+        std::fs::copy(main.join(wasm), wt.join(wasm)).unwrap();
+    }
     let doc = wt.join("docs/specs/a/index.adoc");
     let text = std::fs::read_to_string(&doc).unwrap();
     std::fs::write(

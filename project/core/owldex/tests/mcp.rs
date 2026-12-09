@@ -137,7 +137,7 @@ fn 指示文に本体の要約とインデクスを載せ_正本の規約をリ�
     assert_eq!(resource_uris(&mut mcp), CORE_RESOURCES);
     let conventions = read_resource(&mut mcp, "owldex://guide/conventions");
     assert!(conventions.starts_with("正本は `docs/specs/` に AsciiDoc で書く。"));
-    assert!(conventions.contains("現在の確定した事実と仕様だけ"));
+    assert!(conventions.contains("合意したあるべき姿（仕様）だけ"));
     assert!(conventions.contains("開発・保守のためだけに必要な仕様"));
     assert!(conventions.contains("必ず別のノードに分ける"));
     assert!(conventions.contains("検証可能な単位"));
@@ -323,4 +323,54 @@ fn plan_ls_は早見表を_ui_と同じ形の_markdown_の表で返す() {
 "
     );
     mcp.close();
+}
+
+// owldex-test: plugin-host.per-worktree
+// owldex-test: plugin-host.storage
+#[test]
+fn メインの_worktree_に宣言がなくても_ほかの_worktree_は自分の宣言のプラグインを使う() {
+    let main = git_repo("daemon", "per-worktree");
+    let linked = main.with_file_name(format!(
+        "{}-linked",
+        main.file_name().unwrap().to_string_lossy()
+    ));
+    let _ = std::fs::remove_dir_all(&linked);
+    common::git(
+        &main,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "owldex",
+            linked.to_str().unwrap(),
+        ],
+    );
+    // メインの worktree にはまだ owldex の宣言がない。
+    std::fs::remove_file(main.join("docs/owldex.toml")).unwrap();
+    std::fs::copy(common::probe_wasm(), linked.join("probe.wasm")).unwrap();
+    std::fs::write(
+        linked.join("docs/owldex.toml"),
+        "[plugins.probe]\npath = \"probe.wasm\"\n",
+    )
+    .unwrap();
+
+    let (mut wt, _) = Mcp::start(&linked);
+    assert!(tool_names(&mut wt).contains(&"probe_echo".to_string()));
+    assert!(!wt.call("probe_echo", json!({ "say": "hi" })).1);
+    // 同じ常駐プロセスでも、メインの worktree には宣言がないので、プラグインを使わない。
+    let (mut m, _) = Mcp::start(&main);
+    assert_eq!(
+        tool_names(&mut m),
+        ["check", "search", "refs", "export", "mv"]
+    );
+    // プラグインは git の共通ディレクトリに置き、どちらの作業ツリーも汚さない。
+    assert!(common::has_manifest(
+        &main.join(".git/owldex/plugins"),
+        "probe"
+    ));
+    assert!(!main.join(".owldex").exists());
+    assert!(!linked.join(".owldex").exists());
+    m.close();
+    wt.close();
 }

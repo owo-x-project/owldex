@@ -27,8 +27,8 @@ use axum::{
     },
     routing::{get, post},
 };
-use owldex_check::Registry;
-use owldex_plugin_host::{Opened, Others, PluginHost};
+
+use owldex_plugin_host::{Opened, Others};
 use serde::Deserialize;
 use tokio::sync::{broadcast, watch as tokio_watch};
 use tokio_stream::{Stream, StreamExt, wrappers::BroadcastStream};
@@ -55,9 +55,6 @@ pub enum Notice {
 /// 常駐プロセスが持つもの。
 #[derive(Clone)]
 pub struct State {
-    pub host: Option<Arc<PluginHost>>,
-    pub host_error: Option<String>,
-    pub registry: Registry,
     /// worktree の名前（メインの worktree は空）ごと。
     pub worktrees: BTreeMap<String, Worktree>,
 }
@@ -95,25 +92,6 @@ impl State {
                 code: code.clone(),
             })
         })
-    }
-
-    /// プラグインを読み直し、すべての worktree を検査し直す。
-    pub fn reload_plugins(&mut self, main: &Path) {
-        match PluginHost::load(main) {
-            Ok(host) => {
-                self.registry = report::registry(&host);
-                self.host = Some(Arc::new(host));
-                self.host_error = None;
-            }
-            Err(e) => {
-                self.registry = Registry::default();
-                self.host = None;
-                self.host_error = Some(e.to_string());
-            }
-        }
-        for wt in self.worktrees.values_mut() {
-            wt.recheck(self.host.as_deref(), &self.registry, None);
-        }
     }
 }
 
@@ -259,9 +237,6 @@ pub fn run(root: &Path) -> Result<()> {
         main: main.clone(),
         writer: Mutex::new(()),
         state: Mutex::new(State {
-            host: None,
-            host_error: None,
-            registry: Registry::default(),
             worktrees: BTreeMap::new(),
         }),
         ui_cache: crate::ui::Cache::default(),
@@ -304,14 +279,8 @@ pub fn run(root: &Path) -> Result<()> {
         },
     )?;
 
-    state.reload_plugins(&main);
     for w in worktrees {
-        let wt = Worktree::load(
-            w.name.clone(),
-            w.root,
-            state.host.as_deref(),
-            &state.registry,
-        );
+        let wt = Worktree::load(w.name.clone(), w.root);
         state.worktrees.insert(w.name, wt);
     }
     let roots = state
@@ -486,11 +455,12 @@ async fn api_shutdown(
 
 async fn api_tools(AxState(daemon): AxState<Arc<Daemon>>, Json(req): Json<RootReq>) -> ApiResult {
     blocking(daemon, move |d| {
-        with_worktree(d, &req.root, false, |state, _| {
+        with_worktree(d, &req.root, false, |state, name| {
+            let wt = &state.worktrees[name];
             serde_json::json!({
-                "tools": tools::list(state),
+                "tools": tools::list(wt),
                 "instructions": tools::instructions(state),
-                "resources": tools::resources(state),
+                "resources": tools::resources(wt),
             })
         })
     })
@@ -517,15 +487,9 @@ async fn api_call(AxState(daemon): AxState<Arc<Daemon>>, Json(req): Json<CallReq
 async fn api_check(AxState(daemon): AxState<Arc<Daemon>>, Json(req): Json<CheckReq>) -> ApiResult {
     blocking(daemon, move |d| {
         let (lines, index, name) = with_worktree(d, &req.root, true, |state, name| {
-            let State {
-                host,
-                registry,
-                worktrees,
-                ..
-            } = state;
-            let wt = worktrees.get_mut(name).expect("見つけた worktree");
+            let wt = state.worktrees.get_mut(name).expect("見つけた worktree");
             let findings = report::hook_findings(&req.paths, &req.read, |changed| {
-                let ran = wt.apply(changed, host.as_deref(), registry);
+                let ran = wt.apply(changed);
                 let mut findings =
                     owldex_check::related(&wt.ws, &wt.code, wt.core_findings(), changed);
                 findings.extend(ran.into_iter().flat_map(|(_, f)| f));
@@ -535,7 +499,7 @@ async fn api_check(AxState(daemon): AxState<Arc<Daemon>>, Json(req): Json<CheckR
             let lines: Vec<String> = findings.iter().map(report::line).collect();
             let index = crate::guide::index_for(
                 findings.iter().map(|f| f.rule.as_str()),
-                host.iter().flat_map(|h| h.manifests()),
+                wt.host.iter().flat_map(|h| h.manifests()),
             );
             (lines, index, name.to_string())
         })?;

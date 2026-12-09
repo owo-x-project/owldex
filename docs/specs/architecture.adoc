@@ -68,11 +68,11 @@ image::owldex.component.d2[owldex の構成要素と依存]
 
 |`.owldex/`
 |しない
-|worktree ごとの書き出し結果と一時ファイル。メインの worktree ではプラグインの wasm も置く
+|worktree ごとの書き出し結果と一時ファイル
 
 |`<git の共通ディレクトリ>/owldex/`
 |しない（`.git` の中）
-|常駐プロセスの錠と状態
+|常駐プロセスの錠と状態と、すべての worktree で共有するプラグインの wasm
 |===
 
 `docs/` の配下の詳しい規約は xref:conventions/index.adoc[正本の規約] にある。

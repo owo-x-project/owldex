@@ -12,7 +12,7 @@ use std::{
     time::Duration,
 };
 
-use notify::{RecommendedWatcher, RecursiveMode};
+use notify::{PathOp, RecommendedWatcher};
 use notify_debouncer_mini::{DebounceEventResult, DebouncedEventBatch, Debouncer, new_debouncer};
 
 use super::{Daemon, Notice, Worktree};
@@ -64,14 +64,9 @@ pub fn resync_now(daemon: &Daemon) {
     let mut state = daemon.edit();
     let mut added = false;
     for info in list {
-        if !state.worktrees.contains_key(&info.name) {
-            let wt = Worktree::load(
-                info.name.clone(),
-                info.root,
-                state.host.as_deref(),
-                &state.registry,
-            );
-            state.worktrees.insert(info.name, wt);
+        if let std::collections::btree_map::Entry::Vacant(e) = state.worktrees.entry(info.name) {
+            let wt = Worktree::load(e.key().clone(), info.root);
+            e.insert(wt);
             added = true;
         }
     }
@@ -93,8 +88,7 @@ struct Watcher {
 impl Watcher {
     fn start(&mut self, roots: Roots) {
         let common = self.daemon.common.clone();
-        self.watch(&common, None);
-        self.watch(&common.join("worktrees"), None);
+        self.watch_all([common.clone(), common.join("worktrees")], None);
         for (name, root, files) in roots {
             self.watch_worktree(&name, &root, &files);
         }
@@ -116,17 +110,42 @@ impl Watcher {
     }
 
     fn watch(&mut self, dir: &Path, owner: Option<&str>) {
-        if self.watched.contains_key(dir) || !dir.is_dir() {
-            return;
-        }
-        if self
-            .debouncer
-            .watcher()
-            .watch(dir, RecursiveMode::NonRecursive)
-            .is_ok()
-        {
-            self.watched
-                .insert(dir.to_path_buf(), owner.map(str::to_string));
+        self.watch_all([dir.to_path_buf()], owner);
+    }
+
+    /// `dirs` のうち、まだ見張っていないディレクトリを 1 段ずつ見張る。
+    /// macOS の FSEvents は見張りを変えるたびに監視の流れを作り直すので、1 つずつ足さず、まとめて 1 回で足す。
+    fn watch_all(&mut self, dirs: impl IntoIterator<Item = PathBuf>, owner: Option<&str>) {
+        let mut pending: Vec<PathBuf> = dirs
+            .into_iter()
+            .filter(|d| !self.watched.contains_key(d) && d.is_dir())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        // 見張れないものがあると、そこで止まって残りが返る。見張れないものだけを除いて続ける。
+        while !pending.is_empty() {
+            let ops = pending.iter().cloned().map(PathOp::watch_non_recursive);
+            match self.debouncer.watcher().update_paths(ops.collect()) {
+                Ok(()) => {
+                    for d in pending.drain(..) {
+                        self.watched.insert(d, owner.map(str::to_string));
+                    }
+                }
+                Err(e) => {
+                    let Some(failed) = e.origin.map(PathOp::into_path) else {
+                        // 監視の流れを作り直せなかった。どれも見張れていない。
+                        return;
+                    };
+                    let rest: Vec<PathBuf> =
+                        e.remaining.into_iter().map(PathOp::into_path).collect();
+                    for d in pending.drain(..) {
+                        if d != failed && !rest.contains(&d) {
+                            self.watched.insert(d, owner.map(str::to_string));
+                        }
+                    }
+                    pending = rest;
+                }
+            }
         }
     }
 
@@ -138,9 +157,16 @@ impl Watcher {
             .filter(|p| p.starts_with(dir))
             .cloned()
             .collect();
-        for p in gone {
-            let _ = self.debouncer.watcher().unwatch(&p);
-            self.watched.remove(&p);
+        for p in &gone {
+            self.watched.remove(p);
+        }
+        // 消えたディレクトリの見張りは、やめられなくても構わない。
+        let mut ops: Vec<PathOp> = gone.into_iter().map(PathOp::unwatch).collect();
+        while !ops.is_empty() {
+            match self.debouncer.watcher().update_paths(ops) {
+                Ok(()) => break,
+                Err(e) => ops = e.remaining,
+            }
         }
     }
 
@@ -157,14 +183,17 @@ impl Watcher {
                 p = parent;
             }
         }
-        for d in dirs {
-            let path = if d.is_empty() {
-                root.to_path_buf()
-            } else {
-                root.join(&d)
-            };
-            self.watch(&path, Some(name));
-        }
+        let paths: Vec<PathBuf> = dirs
+            .into_iter()
+            .map(|d| {
+                if d.is_empty() {
+                    root.to_path_buf()
+                } else {
+                    root.join(&d)
+                }
+            })
+            .collect();
+        self.watch_all(paths, Some(name));
     }
 
     /// 変わったパスを worktree ごとに分けて処理する。
@@ -197,7 +226,8 @@ impl Watcher {
                 continue;
             };
             let rel = slash(rel);
-            if rel.is_empty() || rel == ".git" || rel.starts_with(".git/") {
+            // submodule の `.git` も扱わない。
+            if rel.is_empty() || rel.split('/').any(|c| c == ".git") {
                 continue;
             }
             groups
@@ -260,20 +290,14 @@ impl Watcher {
         changed.sort();
         changed.dedup();
         let mut state = self.daemon.edit();
-        let super::State {
-            host,
-            registry,
-            worktrees,
-            ..
-        } = &mut *state;
-        let Some(wt) = worktrees.get_mut(name) else {
+        let Some(wt) = state.worktrees.get_mut(name) else {
             return;
         };
-        wt.apply(&changed, host.as_deref(), registry);
-        let reload = name.is_empty() && changed.iter().any(|p| p == "docs/owldex.toml");
-        if reload {
-            let main = self.daemon.main.clone();
-            state.reload_plugins(&main);
+        wt.apply(&changed);
+        // 宣言が変わったら、その worktree のプラグインを読み直す。取得とコンパイルに時間がかかることがあるので、
+        // 編集の直後のフックでは読み直さず、見張りだけが読み直す。
+        if changed.iter().any(|p| p == "docs/owldex.toml") {
+            wt.reload_plugins();
         }
         drop(state);
         self.daemon.notify(Notice::Changed {
@@ -284,35 +308,44 @@ impl Watcher {
 
     /// 新しくできた、git が無視しないディレクトリを見張り、その中の無視されないファイルを `changed` に加える。
     fn add_dir(&mut self, name: &str, root: &Path, rel: &str, changed: &mut Vec<String>) {
-        let mut pending = vec![rel.to_string()];
-        while let Some(dir) = pending.pop() {
-            let abs = root.join(&dir);
-            // 入れ子のリポジトリや worktree には入らない。
-            if abs.join(".git").exists() {
+        // 見張りを足してから中を読み、足す前の変更を取りこぼさない。見張りは深さごとにまとめて足す。
+        let mut level = vec![rel.to_string()];
+        while !level.is_empty() {
+            // 入れ子のリポジトリや worktree には入らない。submodule には入る。
+            let dirs: Vec<String> = std::mem::take(&mut level)
+                .into_iter()
+                .filter(|d| !root.join(d).join(".git").exists() || repo::is_submodule(root, d))
+                .collect();
+            self.watch_all(dirs.iter().map(|d| root.join(d)), Some(name));
+            for dir in dirs {
+                Self::read_new_dir(root, &dir, &mut level, changed);
+            }
+        }
+    }
+
+    /// 新しくできたディレクトリ `dir` の中のうち、git が無視しないディレクトリを `dirs` に、ファイルを `changed` に加える。
+    fn read_new_dir(root: &Path, dir: &str, dirs: &mut Vec<String>, changed: &mut Vec<String>) {
+        let Ok(entries) = std::fs::read_dir(root.join(dir)) else {
+            return;
+        };
+        let children: Vec<(String, bool)> = entries
+            .flatten()
+            .filter(|e| e.file_name() != ".git")
+            .map(|e| {
+                let is_dir = e.file_type().is_ok_and(|t| t.is_dir());
+                (format!("{dir}/{}", e.file_name().to_string_lossy()), is_dir)
+            })
+            .collect();
+        let paths: Vec<String> = children.iter().map(|(p, _)| p.clone()).collect();
+        let ignored = repo::ignored(root, &paths);
+        for (p, is_dir) in children {
+            if ignored.contains(&p) || ignored.contains(&format!("{p}/")) {
                 continue;
             }
-            self.watch(&abs, Some(name));
-            let Ok(entries) = std::fs::read_dir(&abs) else {
-                continue;
-            };
-            let children: Vec<(String, bool)> = entries
-                .flatten()
-                .map(|e| {
-                    let is_dir = e.file_type().is_ok_and(|t| t.is_dir());
-                    (format!("{dir}/{}", e.file_name().to_string_lossy()), is_dir)
-                })
-                .collect();
-            let paths: Vec<String> = children.iter().map(|(p, _)| p.clone()).collect();
-            let ignored = repo::ignored(root, &paths);
-            for (p, is_dir) in children {
-                if ignored.contains(&p) || ignored.contains(&format!("{p}/")) {
-                    continue;
-                }
-                if is_dir {
-                    pending.push(p);
-                } else {
-                    changed.push(p);
-                }
+            if is_dir {
+                dirs.push(p);
+            } else {
+                changed.push(p);
             }
         }
     }
@@ -323,7 +356,7 @@ impl Watcher {
         let names: Vec<String> = state.worktrees.keys().cloned().collect();
         for name in names {
             let root = state.worktrees[&name].root.clone();
-            let wt = Worktree::load(name.clone(), root, state.host.as_deref(), &state.registry);
+            let wt = Worktree::load(name.clone(), root);
             state.worktrees.insert(name, wt);
         }
         let all: Roots = state
@@ -372,12 +405,7 @@ impl Watcher {
                 if let Some(old) = current {
                     removed.push(old);
                 }
-                let wt = Worktree::load(
-                    info.name.clone(),
-                    info.root.clone(),
-                    state.host.as_deref(),
-                    &state.registry,
-                );
+                let wt = Worktree::load(info.name.clone(), info.root.clone());
                 added.push((info.name.clone(), info.root.clone(), wt.files.clone()));
                 state.worktrees.insert(info.name, wt);
             }
@@ -399,19 +427,13 @@ impl Watcher {
         // 読んでいる間に変わったファイルを拾うため、見張りを足したあとで読み直す。
         for (name, root, _) in &added {
             let mut state = self.daemon.edit();
-            let super::State {
-                host,
-                registry,
-                worktrees,
-                ..
-            } = &mut *state;
-            if let Some(wt) = worktrees.get_mut(name) {
+            if let Some(wt) = state.worktrees.get_mut(name) {
                 let files = owldex_model::code_refs::tracked_files(root).unwrap_or_default();
                 let mut changed: Vec<String> =
                     files.symmetric_difference(&wt.files).cloned().collect();
                 changed.sort();
                 if !changed.is_empty() {
-                    wt.apply(&changed, host.as_deref(), registry);
+                    wt.apply(&changed);
                     let extra = wt.files.clone();
                     drop(state);
                     self.watch_worktree(name, root, &extra);

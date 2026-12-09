@@ -22,6 +22,7 @@ use wasmtime::{
     component::{Component, HasSelf, Linker},
 };
 
+pub use cache::{cache_file, plugin_dir};
 pub use declaration::{Declaration, OFFICIAL_PLUGINS, Source, read_declarations};
 
 /// 配布の版。実行ファイルの版とは独立し、起動スクリプトと MCP の宣言が渡す。
@@ -295,15 +296,38 @@ impl Fragment {
 }
 
 impl PluginHost {
-    /// `root`（`docs/` を持つ worktree の直下）について、メインの worktree の
-    /// `docs/owldex.toml` が宣言するプラグインを、メインの worktree の `.owldex/plugins/` から読み込む。
+    /// `root`（`docs/` を持つ worktree の直下）の `docs/owldex.toml` が宣言するプラグインを、
+    /// git の共通ディレクトリの `owldex/plugins/` から読み込む。パスの宣言は `root` から読む。
+    // owldex-impl: plugin-host.per-worktree
     pub fn load(root: &Path) -> Result<Self, Error> {
-        let main = main_worktree(root);
-        let declarations = read_declarations(&main)?;
-        Self::load_declared(&main, &declarations)
+        let declarations = read_declarations(root)?;
+        Self::load_declared(root, &declarations)
     }
 
-    /// `root` について、メインの worktree の `docs/owldex.toml` が宣言するプラグインの取得とコンパイルを済ませる。
+    /// `root` の `docs/owldex.toml` が宣言するプラグインを見分ける値。同じ値の worktree は、
+    /// 読み込んだプラグインを共有できる。公式と URL は取得元から、パスは宣言の先の wasm の中身から作る。
+    /// 同じプロセスの中だけで比べる値で、ファイルには書かない。
+    pub fn identity(root: &Path) -> Result<Vec<(String, u64)>, Error> {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        read_declarations(root)?
+            .into_iter()
+            .map(|decl| {
+                let mut h = DefaultHasher::new();
+                match &decl.source {
+                    Source::Path(p) => {
+                        let path = root.join(p);
+                        std::fs::read(&path)
+                            .map_err(|e| Error::io(&path, e))?
+                            .hash(&mut h);
+                    }
+                    source => format!("{source:?}").hash(&mut h),
+                }
+                Ok((decl.name, h.finish()))
+            })
+            .collect()
+    }
+
+    /// `root` の `docs/owldex.toml` が宣言するプラグインの取得とコンパイルを済ませる。
     /// 1 つが失敗しても残りを続け、誤りをすべて返す。起動時のフックが使う。
     pub fn prepare(root: &Path) -> Vec<Error> {
         Self::prepare_with_manifests(root).1
@@ -311,10 +335,9 @@ impl PluginHost {
 
     /// 起動時の案内に使う、用意できた manifest と誤りを返す。
     pub fn prepare_with_manifests(root: &Path) -> (Vec<Manifest>, Vec<Error>) {
-        let main = main_worktree(root);
-        let result = read_declarations(&main).and_then(|declarations| {
+        let result = read_declarations(root).and_then(|declarations| {
             let this = Self::empty()?;
-            let store = cache::Store::new(&main);
+            let store = cache::Store::new(root);
             let mut manifests = vec![];
             let mut errors = vec![];
             for decl in &declarations {
@@ -323,9 +346,7 @@ impl PluginHost {
                     Err(e) => errors.push(e),
                 }
             }
-            if let Err(e) = store.remove_undeclared(&declarations) {
-                errors.push(e);
-            }
+            store.remove_unused();
             Ok((manifests, errors))
         });
         result.unwrap_or_else(|e| (vec![], vec![e]))
@@ -334,9 +355,8 @@ impl PluginHost {
     /// 宣言と取得元が合う manifest と、記録を利用できなかったプラグインの名前を返す。
     /// 取得もコンパイルもしない。
     pub fn cached_manifests(root: &Path) -> Result<(Vec<Manifest>, Vec<String>), Error> {
-        let main = main_worktree(root);
-        let declarations = read_declarations(&main)?;
-        let store = cache::Store::new(&main);
+        let declarations = read_declarations(root)?;
+        let store = cache::Store::new(root);
         let mut manifests = vec![];
         let mut missing = vec![];
         for decl in &declarations {
@@ -362,10 +382,10 @@ impl PluginHost {
         })
     }
 
-    /// 宣言を指定して読み込む。`main` はメインの worktree の直下。
-    pub fn load_declared(main: &Path, declarations: &[Declaration]) -> Result<Self, Error> {
+    /// 宣言を指定して読み込む。`root` は宣言を読んだ worktree の直下で、パスの宣言はここから読む。
+    pub fn load_declared(root: &Path, declarations: &[Declaration]) -> Result<Self, Error> {
         let mut this = Self::empty()?;
-        let store = cache::Store::new(main);
+        let store = cache::Store::new(root);
         let mut plugins = vec![];
         for decl in declarations {
             let (manifest, component) = store.prepare(&this, decl)?;
@@ -375,7 +395,7 @@ impl PluginHost {
             });
         }
         this.plugins = Arc::new(plugins);
-        store.remove_undeclared(declarations)?;
+        store.remove_unused();
         check_conflicts(this.manifests())?;
         Ok(this)
     }
@@ -892,38 +912,6 @@ fn check_conflicts<'a>(manifests: impl Iterator<Item = &'a Manifest>) -> Result<
         }
     }
     Ok(())
-}
-
-/// メインの worktree の直下。`root` が worktree の直下でなければ（git の管理の外か、
-/// worktree の中の入れ子のディレクトリなら）、`root` そのものとする。
-pub fn main_worktree(root: &Path) -> PathBuf {
-    let output = std::process::Command::new("git")
-        .args([
-            "rev-parse",
-            "--path-format=absolute",
-            "--show-toplevel",
-            "--git-common-dir",
-        ])
-        .current_dir(root)
-        .output();
-    if let Ok(out) = output
-        && out.status.success()
-        && let Ok(text) = String::from_utf8(out.stdout)
-        && let [top, common] = text.lines().collect::<Vec<_>>()[..]
-        && same_dir(root, Path::new(top))
-        && let Some(main) = Path::new(common).parent()
-        && Path::new(common).file_name().is_some_and(|n| n == ".git")
-    {
-        return main.to_path_buf();
-    }
-    root.to_path_buf()
-}
-
-fn same_dir(a: &Path, b: &Path) -> bool {
-    match (a.canonicalize(), b.canonicalize()) {
-        (Ok(a), Ok(b)) => a == b,
-        _ => false,
-    }
 }
 
 #[cfg(test)]

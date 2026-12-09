@@ -1,9 +1,9 @@
-//! 常駐プロセスが worktree ごとに持つもの: 文書モデル、コードからの参照、検索の索引、検査の結果。
+//! 常駐プロセスが worktree ごとに持つもの: プラグイン、文書モデル、コードからの参照、検索の索引、検査の結果。
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
-    path::PathBuf,
-    sync::Arc,
+    collections::{BTreeMap, BTreeSet, HashMap},
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, OnceLock, Weak},
 };
 
 use owldex_check::{Finding, Registry};
@@ -14,7 +14,7 @@ use owldex_model::{
 use owldex_plugin_host::PluginHost;
 use owldex_search::Index;
 
-use crate::report::plugin_finding;
+use crate::report::{self, plugin_finding};
 
 #[derive(Clone)]
 pub struct Worktree {
@@ -26,6 +26,12 @@ pub struct Worktree {
     /// git が無視していないファイル。`root` の直下からのパス。
     pub files: Arc<BTreeSet<String>>,
     pub index: Arc<Index>,
+    /// この worktree の `docs/owldex.toml` が宣言するプラグイン。読み込めなければ `None`。
+    pub host: Option<Arc<PluginHost>>,
+    /// プラグインを読み込めなかったときの説明。
+    pub host_error: Option<String>,
+    /// 本体の検査が知る、プラグインの規則と置き場。
+    pub registry: Registry,
     core: Arc<Vec<Finding>>,
     /// 呼んだプラグインごとの問題。
     plugins: Arc<BTreeMap<String, Vec<Finding>>>,
@@ -36,13 +42,8 @@ pub struct Worktree {
 }
 
 impl Worktree {
-    /// worktree を読み、検査する。
-    pub fn load(
-        name: String,
-        root: PathBuf,
-        host: Option<&PluginHost>,
-        registry: &Registry,
-    ) -> Self {
+    /// worktree を読み、その worktree が宣言するプラグインを読み込んで検査する。
+    pub fn load(name: String, root: PathBuf) -> Self {
         let files = code_refs::tracked_files(&root).unwrap_or_default();
         let ws = Workspace::load(&root).unwrap_or_else(|_| Workspace {
             root: root.clone(),
@@ -61,13 +62,35 @@ impl Worktree {
             code: Arc::new(code),
             files: Arc::new(files),
             index: Arc::new(index),
+            host: None,
+            host_error: None,
+            registry: Registry::default(),
             core: Arc::new(vec![]),
             plugins: Arc::new(BTreeMap::new()),
             reads: Arc::new(BTreeMap::new()),
             plugin_error: None,
         };
-        this.recheck(host, registry, None);
+        this.reload_plugins();
         this
+    }
+
+    /// この worktree の `docs/owldex.toml` が宣言するプラグインを読み直し、すべて検査し直す。
+    /// 宣言と wasm の中身がほかの worktree と同じなら、読み込んだプラグインを共有する。
+    // owldex-impl: plugin-host.per-worktree
+    pub fn reload_plugins(&mut self) {
+        match shared_host(&self.root) {
+            Ok(host) => {
+                self.registry = report::registry(&host);
+                self.host = Some(host);
+                self.host_error = None;
+            }
+            Err(e) => {
+                self.registry = Registry::default();
+                self.host = None;
+                self.host_error = Some(e.to_string());
+            }
+        }
+        self.recheck(None);
     }
 
     /// 本体と、呼んだプラグインの問題をすべて。
@@ -95,12 +118,7 @@ impl Worktree {
     /// `changed`（`root` の直下からのパス。git が無視するものは含めない）を読み直すか消し、
     /// 文書モデル全体を検査し直す。プラグインの検査は、見る範囲に `changed` がかかるものだけを呼ぶ。
     /// 呼んだプラグインの名前と問題を返す。
-    pub fn apply(
-        &mut self,
-        changed: &[String],
-        host: Option<&PluginHost>,
-        registry: &Registry,
-    ) -> Vec<(String, Vec<Finding>)> {
+    pub fn apply(&mut self, changed: &[String]) -> Vec<(String, Vec<Finding>)> {
         // 消えたファイルと、テストのコメントがなくなったファイルは、見る範囲にかかったかを
         // 今のファイルからは決められないので、そのときはすべてのプラグインを呼ぶ。
         let old_tests: BTreeSet<String> = self.code.test_files().map(str::to_string).collect();
@@ -192,18 +210,13 @@ impl Worktree {
                 .iter()
                 .all(|r| r.kind != CodeRefKind::Test)
         });
-        self.recheck(host, registry, (!all_plugins).then_some(changed))
+        self.recheck((!all_plugins).then_some(changed))
     }
 
     /// 本体の検査をし直し、プラグインの検査を呼ぶ。`changed` がなければ、すべてのプラグインを呼ぶ。
-    pub fn recheck(
-        &mut self,
-        host: Option<&PluginHost>,
-        registry: &Registry,
-        changed: Option<&[String]>,
-    ) -> Vec<(String, Vec<Finding>)> {
-        self.core = Arc::new(owldex_check::check(&self.ws, &self.code, registry));
-        let Some(host) = host else {
+    pub fn recheck(&mut self, changed: Option<&[String]>) -> Vec<(String, Vec<Finding>)> {
+        self.core = Arc::new(owldex_check::check(&self.ws, &self.code, &self.registry));
+        let Some(host) = self.host.clone() else {
             Arc::make_mut(&mut self.plugins).clear();
             return vec![];
         };
@@ -240,6 +253,31 @@ impl Worktree {
             }
         }
     }
+}
+
+/// `root` の宣言するプラグイン。宣言と wasm の中身が同じものを読み込んだ worktree があれば、それを共有する。
+/// プラグインは worktree ごとに 200 MB を超えるメモリを使うことがあるので、同じものを並べて持たない。
+fn shared_host(root: &Path) -> Result<Arc<PluginHost>, owldex_plugin_host::Error> {
+    type Hosts = Mutex<HashMap<Vec<(String, u64)>, Weak<PluginHost>>>;
+    static HOSTS: OnceLock<Hosts> = OnceLock::new();
+    let Ok(identity) = PluginHost::identity(root) else {
+        // 読めない宣言は共有せず、読み込みの誤りを返す。
+        return PluginHost::load(root).map(Arc::new);
+    };
+    let hosts = HOSTS.get_or_init(Mutex::default);
+    if let Some(host) = hosts
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&identity)
+        .and_then(Weak::upgrade)
+    {
+        return Ok(host);
+    }
+    let host = Arc::new(PluginHost::load(root)?);
+    let mut hosts = hosts.lock().unwrap_or_else(|e| e.into_inner());
+    hosts.retain(|_, h| h.strong_count() > 0);
+    hosts.insert(identity, Arc::downgrade(&host));
+    Ok(host)
 }
 
 pub fn in_docs(path: &str) -> bool {

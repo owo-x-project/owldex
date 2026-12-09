@@ -20,7 +20,7 @@
 
 [[plugins.decisions.not-specs]]取捨選択の記録は正本に含めない::
 記録は正本ではないので、`docs/specs/` ではなく `docs/decisions/` に置き、git で管理する。
-関連する要件: xref:../../requirements.adoc#facts-only[正本は今の事実だけを持つ]。
+関連する要件: xref:../../requirements.adoc#intended-state[正本は合意したあるべき姿を持つ]。
 
 [[plugins.decisions.jsonl]]1 件を JSONL の 1 行で書く::
 記録は、正本の最上位のノードごとの `docs/decisions/<ノードの名前>.jsonl` に書く。

@@ -17,6 +17,11 @@ Claude Code が異常終了しても、残ったプロセスが止まらない�
 同じリポジトリで、動いている常駐プロセスより新しい版の owldex がつなごうとしたら、常駐プロセスは新しい版のものに入れ替わる。
 古い版の Claude Code が開いたままでも、古い版の本体とプラグインが使われ続けない。
 
+[[workspace.submodules]]submodule の中も worktree の一部として扱う::
+worktree の中の submodule のファイルも、git が無視していないものは、その worktree のファイルとして扱う。
+コードからの参照、検索、UI でのコードの表示、プラグインが読める範囲、ファイルの見張りに含める。
+コミットや worktree との差分では、submodule の中は比べない。
+
 [[workspace.git-read-only]]git を読み取りだけに使う::
 git は、worktree の一覧、git が無視していないファイルの一覧、差分、push していない変更の取得にだけ使い、リポジトリを書き換える操作をしない。
 

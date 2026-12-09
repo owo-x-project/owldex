@@ -239,7 +239,14 @@ fn plugin_asset(daemon: &Daemon, rest: &str) -> Response {
     let Some((plugin, path)) = rest.split_once('/') else {
         return not_found();
     };
-    let host = daemon.lock().host.clone();
+    // 部品の URL は worktree をまたいで同じなので、そのプラグインを持つ worktree のうち、
+    // メインの worktree（名前が空で、名前の順で先頭）のものを優先して出す。
+    let host = daemon
+        .lock()
+        .worktrees
+        .values()
+        .filter_map(|w| w.host.clone())
+        .find(|h| h.manifests().any(|m| m.name == plugin));
     let Some(host) = host else {
         return not_found();
     };
@@ -300,7 +307,7 @@ impl Snap {
             code: wt.code.clone(),
             files: wt.files.clone(),
             index: wt.index.clone(),
-            host: state.host.clone(),
+            host: wt.host.clone(),
             others: state.others(),
             worktrees: state
                 .worktrees
@@ -673,7 +680,11 @@ impl Ctx<'_> {
             .ok()
             .filter(|_| self.snap.files.contains(current))
             .unwrap_or_default();
+        // submodule の中は、コミットの版と比べない（git の履歴から submodule の版をたどらない）。
         let lines = match target {
+            Some(Target::Ref(_)) if repo::in_submodule(&self.snap.root, current) => {
+                diff::plain_lines(&text)
+            }
             Some(t) => diff::lines(&self.old_text(t, current).0.unwrap_or_default(), &text),
             None => diff::plain_lines(&text),
         };

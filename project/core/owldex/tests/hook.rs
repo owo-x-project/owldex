@@ -35,7 +35,7 @@ fn 起動時のフックが宣言されたプラグインを先に取得し_あ�
     assert!(stdout(&out).contains("owldex://guide/plan/writing"));
     assert_eq!(out.status.code(), Some(0));
     assert_eq!(server.hits("/plan.wasm"), 1);
-    assert!(root.join(".owldex/plugins/plan.cwasm").is_file());
+    assert!(common::cached(&root.join(".owldex/plugins"), "plan", ".cwasm").is_some());
 
     let out = owldex(&root, &["check"]);
     assert!(stdout(&out).contains("error[plan/file-name]"));
@@ -379,7 +379,7 @@ fn 起動時のフックは実行ファイルを_mcp_サーバー用の置き場
     left.sort();
     assert_eq!(left, ["0.0.2", version]);
     // 対象のリポジトリは入力の `cwd` から知り、プラグインの用意もそこで済ませる。
-    assert!(project.join(".owldex/plugins/plan.cwasm").is_file());
+    assert!(common::cached(&project.join(".owldex/plugins"), "plan", ".cwasm").is_some());
 
     // 置いてあれば再接続の案内を出さず、AI 向けの案内を返す。
     age(&data.join(version).join("last-used"), 10);
@@ -423,7 +423,7 @@ fn 圧縮後とサブエージェントに取得済みの案内を返す() {
     std::fs::copy(common::plan_wasm(), root.join("plan.wasm")).unwrap();
     let out = owldex(&root, &["hook", "session-start"]);
     assert!(stdout(&out).contains("owldex://guide/plan/writing"));
-    let cache = root.join(".owldex/plugins/plan.cwasm");
+    let cache = common::cached(&root.join(".owldex/plugins"), "plan", ".cwasm").unwrap();
     let before = std::fs::metadata(&cache).unwrap().modified().unwrap();
     let declarations = std::fs::read_to_string(root.join("docs/owldex.toml")).unwrap();
     declare(
@@ -460,7 +460,7 @@ fn 圧縮後とサブエージェントに取得済みの案内を返す() {
         let warning = json["systemMessage"].as_str().unwrap();
         assert!(warning.contains("プラグインの案内を取得できない: missing"));
         assert!(context.contains(warning));
-        assert!(!root.join(".owldex/plugins/missing.cwasm").exists());
+        assert!(common::cached(&root.join(".owldex/plugins"), "missing", ".cwasm").is_none());
         assert_eq!(
             std::fs::metadata(&cache).unwrap().modified().unwrap(),
             before

@@ -10,6 +10,10 @@ mechanism = 1
 note = "MCP と UI のつなぎで動き始め、使われなくなったら止まる"
 mechanism = 1
 
+["workspace.submodules"]
+note = "submodule ごとに無視しないファイルを集め、無視するかを submodule の中で確かめる"
+small-mechanism = 1
+
 ["workspace.git-read-only"]
 note = "worktree の一覧、無視しないファイル、差分、push していない変更を git から読む"
 mechanism = 1

@@ -2,8 +2,12 @@
 note = "owldex.toml の宣言の読み込み"
 format = 1
 
+["plugin-host.per-worktree"]
+note = "worktree ごとに自分の宣言を読み、常駐プロセスが worktree ごとにプラグインを持つ"
+small-mechanism = 1
+
 ["plugin-host.storage"]
-note = "メインの worktree に wasm とコンパイル済みのキャッシュを置く"
+note = "git の共通ディレクトリに、名前とキーで wasm とコンパイル済みのキャッシュを置き、使われていないものを片付ける"
 small-mechanism = 1
 
 ["plugin-host.official-fetch"]

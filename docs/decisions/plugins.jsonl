@@ -8,7 +8,7 @@
 {"id": "pdf-cjk-full-font", "about": "architecture.adoc", "rejected": "Noto Sans CJK の全体を PDF のプラグインに同梱する", "reason": "ウェイトが 1 つしかなく、日本語の見出しが太字にならない"}
 {"id": "estimate-money", "about": "plugins/estimate/index.adoc", "rejected": "見積もりで金額を扱い、客先に出す見積もり表を作る", "reason": "ユーザーの使い道はチームの中の工数の目安で、金額は要らない"}
 {"id": "estimate-auto-count", "about": "plugins/estimate/index.adoc#plugins.estimate.same-result", "rejected": "要件の項目の数、設計の節の数、付随ファイルの中身などを自動で数えて工数を出す", "reason": "文章の量と工数は比例せず、書き方しだいで数字が大きく動く"}
-{"id": "estimate-counts-in-specs", "about": "plugins/estimate/index.adoc#plugins.estimate.breakdown", "rejected": "画面や API の数を正本の要件に書く", "reason": "要件の段階の数は予想で今の事実ではなく、見積もりを直すたびに要件の変更として差分に数えられる"}
+{"id": "estimate-counts-in-specs", "about": "plugins/estimate/index.adoc#plugins.estimate.breakdown", "rejected": "画面や API の数を正本の要件に書く", "reason": "要件の段階の数は予想であって合意した仕様ではなく、見積もりを直すたびに要件の変更として差分に数えられる"}
 {"id": "estimate-diff-by-breakdown", "about": "plugins/estimate/index.adoc#plugins.estimate.diff", "rejected": "差分の見積もりで、内訳の個数の変化を新規分や改修分として数える", "reason": "設計を足して内訳を細かくしただけの見直しが、仕様の変更と見分けられない"}
 {"id": "estimate-direct-hours", "about": "plugins/estimate/index.adoc#plugins.estimate.kinds-only", "rejected": "表に当てはまらない一回きりの作業を、内訳に工数で直接書く", "reason": "工数の表を通らない数字が混ざり、数字の根拠がたどれなくなる"}
 {"id": "estimate-phase-ratio", "about": "plugins/estimate/index.adoc#plugins.estimate.rates", "rejected": "足した工程の工数を、ほかの工程の比率（例: 内部結合テストは実装の 30%）で書く", "reason": "ユーザーが、足した工程も作業の種類ごとに工数を書く 1 つの仕組みにそろえることを選んだ。当てはまらない種類は 0 にすればよい"}

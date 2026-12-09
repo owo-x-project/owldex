@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, path::PathBuf};
 use owldex_search::{Index, Query, search_worktrees};
 use serde_json::{Value, json};
 
-use super::State;
+use super::{State, Worktree};
 use crate::report;
 
 /// 検索の `worktree:` で、メインの worktree を指す名前。
@@ -50,8 +50,8 @@ fn search_properties() -> serde_json::Map<String, Value> {
     p
 }
 
-/// ツールの一覧。本体のツールと、有効なプラグインのコマンド。
-pub fn list(state: &State) -> Vec<Value> {
+/// ツールの一覧。本体のツールと、`wt` の worktree で有効なプラグインのコマンド。
+pub fn list(wt: &Worktree) -> Vec<Value> {
     let mut not = search_properties();
     not.remove("worktree");
     let mut search = search_properties();
@@ -64,7 +64,7 @@ pub fn list(state: &State) -> Vec<Value> {
             "additionalProperties": false,
         }),
     );
-    let formats: Vec<_> = state.host.iter().flat_map(|h| h.export_formats()).collect();
+    let formats: Vec<_> = wt.host.iter().flat_map(|h| h.export_formats()).collect();
     let mut format = json!({ "type": "string" });
     if formats.is_empty() {
         format["description"] = json!("書き出しの形式。書き出せる形式はない");
@@ -133,7 +133,7 @@ pub fn list(state: &State) -> Vec<Value> {
         }),
     ];
     // end::tools[]
-    if let Some(host) = &state.host {
+    if let Some(host) = &wt.host {
         for m in host.manifests() {
             for c in &m.commands {
                 let schema: Value = serde_json::from_str(&c.input_schema)
@@ -154,9 +154,9 @@ pub fn instructions(_state: &State) -> String {
     crate::guide::MCP_INSTRUCTIONS.to_string()
 }
 
-/// リソースの一覧と中身。
-pub fn resources(state: &State) -> Vec<Value> {
-    crate::guide::resources(state.host.iter().flat_map(|h| h.manifests()))
+/// リソースの一覧と中身。`wt` の worktree で有効なプラグインの案内を含める。
+pub fn resources(wt: &Worktree) -> Vec<Value> {
+    crate::guide::resources(wt.host.iter().flat_map(|h| h.manifests()))
 }
 
 /// 変わったファイル（worktree の名前と、直下からのパス）。
@@ -182,7 +182,7 @@ pub fn call(state: &mut State, worktree: &str, name: &str, args: Value) -> (Stri
 fn check(state: &State, worktree: &str) -> String {
     let wt = &state.worktrees[worktree];
     let mut lines: Vec<String> = vec![];
-    if let Some(e) = &state.host_error {
+    if let Some(e) = &wt.host_error {
         lines.push(format!("owldex: プラグインを読み込めない: {e}"));
     }
     if let Some(e) = wt.plugin_error() {
@@ -288,11 +288,11 @@ fn export(state: &State, worktree: &str, args: &Value) -> Result<String, String>
     let out = args.get("out").and_then(Value::as_str).map(PathBuf::from);
     let target = args.get("target").and_then(Value::as_str);
     let against = args.get("against").and_then(Value::as_str);
-    let host = state
+    let wt = &state.worktrees[worktree];
+    let host = wt
         .host
         .as_ref()
         .ok_or_else(|| "プラグインを読み込めていない".to_string())?;
-    let wt = &state.worktrees[worktree];
     let files = host
         .export(
             &wt.root,
@@ -324,13 +324,8 @@ fn export(state: &State, worktree: &str, args: &Value) -> Result<String, String>
 fn mv(state: &mut State, worktree: &str, args: &Value) -> Result<(String, Changed), String> {
     let from = string_arg(args, "from")?.to_string();
     let to = string_arg(args, "to")?.to_string();
-    let State {
-        host,
-        registry,
-        worktrees,
-        ..
-    } = state;
-    let wt = worktrees
+    let wt = state
+        .worktrees
         .get_mut(worktree)
         .expect("呼ぶ前に確かめた worktree");
     let outcome =
@@ -341,7 +336,7 @@ fn mv(state: &mut State, worktree: &str, args: &Value) -> Result<(String, Change
     reread.push(outcome.from.clone());
     reread.sort();
     reread.dedup();
-    let ran = wt.apply(&reread, host.as_deref(), registry);
+    let ran = wt.apply(&reread);
     let mut findings = owldex_check::related(&wt.ws, &wt.code, wt.core_findings(), &changed);
     findings.extend(ran.into_iter().flat_map(|(_, f)| f));
     findings.sort();
@@ -353,7 +348,7 @@ fn mv(state: &mut State, worktree: &str, args: &Value) -> Result<(String, Change
 }
 
 fn command(state: &State, worktree: &str, name: &str, args: &Value) -> Result<String, String> {
-    let host = state
+    let host = state.worktrees[worktree]
         .host
         .as_ref()
         .ok_or_else(|| format!("ツール `{name}` はない"))?;

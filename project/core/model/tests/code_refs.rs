@@ -170,3 +170,93 @@ fn docs_の外のファイルだけを調べ_調べ直すと変わったかを�
 
     assert!(!code.rescan(&root, "docs/specs/x.rs").changed);
 }
+
+/// `dir` で git を動かす。失敗したらテストを止める。
+fn git(dir: &std::path::Path, args: &[&str]) {
+    let out = std::process::Command::new("git")
+        .args([
+            "-c",
+            "user.name=owldex",
+            "-c",
+            "user.email=owldex@example.com",
+            "-c",
+            "protocol.file.allow=always",
+            "-c",
+            "init.defaultBranch=main",
+        ])
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+// owldex-test: workspace.submodules
+#[test]
+fn submodule_の中の_git_が無視しないファイルも調べる() {
+    let base = temp_dir("submodule");
+    let sub = base.join("sub");
+    std::fs::create_dir_all(sub.join("src")).unwrap();
+    git(&sub, &["init", "-q"]);
+    std::fs::write(sub.join(".gitignore"), "target/\n").unwrap();
+    std::fs::write(sub.join("src/lib.rs"), "// owldex-impl: a.in-sub\n").unwrap();
+    git(&sub, &["add", "-A"]);
+    git(&sub, &["commit", "-qm", "sub"]);
+
+    let root = base.join("root");
+    std::fs::create_dir_all(root.join("docs/specs")).unwrap();
+    git(&root, &["init", "-q"]);
+    std::fs::write(root.join("docs/specs/index.adoc"), "= x\n").unwrap();
+    git(
+        &root,
+        &[
+            "submodule",
+            "add",
+            "-q",
+            sub.to_str().unwrap(),
+            "vendor/sub",
+        ],
+    );
+    git(&root, &["commit", "-qm", "root"]);
+    // submodule の中の、まだ追加していないファイルと、submodule の git が無視するファイル。
+    std::fs::write(
+        root.join("vendor/sub/src/new.rs"),
+        "// owldex-test: a.new\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(root.join("vendor/sub/target")).unwrap();
+    std::fs::write(
+        root.join("vendor/sub/target/out.rs"),
+        "// owldex-test: a.out\n",
+    )
+    .unwrap();
+    // 管理されていない入れ子のリポジトリには入らない。
+    std::fs::create_dir_all(root.join("nested")).unwrap();
+    git(&root.join("nested"), &["init", "-q"]);
+    std::fs::write(root.join("nested/x.rs"), "// owldex-test: a.nested\n").unwrap();
+
+    let files = owldex_model::code_refs::tracked_files(&root).unwrap();
+    assert!(files.contains("vendor/sub/src/lib.rs"));
+    assert!(files.contains("vendor/sub/src/new.rs"));
+    assert!(files.contains("vendor/sub/.gitignore"));
+    assert!(!files.contains("vendor/sub/target/out.rs"));
+    assert!(!files.contains("vendor/sub"));
+    assert!(!files.iter().any(|f| f.starts_with("nested")));
+
+    let code = CodeRefs::scan(&root).unwrap();
+    let all: Vec<(&str, &str)> = code
+        .iter()
+        .map(|r| (r.path.as_str(), r.id.as_str()))
+        .collect();
+    assert_eq!(
+        all,
+        [
+            ("vendor/sub/src/lib.rs", "a.in-sub"),
+            ("vendor/sub/src/new.rs", "a.new"),
+        ]
+    );
+}

@@ -1,7 +1,7 @@
 //! git の読み取りのコマンドで、リポジトリと worktree の場所を知る。
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     io::Write,
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -111,13 +111,86 @@ fn worktree_name(root: &Path) -> Option<String> {
 }
 
 /// `paths`（`root` の直下からのパス）のうち、git が無視するもの。
+/// submodule の中のパスは、上のリポジトリでは確かめられないので、その submodule の中で確かめる。
 pub fn ignored(root: &Path, paths: &[String]) -> BTreeSet<String> {
+    let mut groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for p in paths {
+        let repo = submodule_of(root, p).unwrap_or_default();
+        let inner = match repo.as_str() {
+            "" => p.clone(),
+            r => p[r.len() + 1..].to_string(),
+        };
+        groups.entry(repo).or_default().push(inner);
+    }
+    let mut found = BTreeSet::new();
+    for (repo, inner) in groups {
+        let dir = if repo.is_empty() {
+            root.to_path_buf()
+        } else {
+            root.join(&repo)
+        };
+        found.extend(check_ignore(&dir, &inner).into_iter().map(|p| {
+            if repo.is_empty() {
+                p
+            } else {
+                format!("{repo}/{p}")
+            }
+        }));
+    }
+    found
+}
+
+/// `path`（`root` の直下から）が submodule の中にあるか。
+pub fn in_submodule(root: &Path, path: &str) -> bool {
+    submodule_of(root, path).is_some()
+}
+
+/// `path`（`root` の直下から）を含む、いちばん内側の submodule の場所。`.git` を持つ上のディレクトリで知る。
+fn submodule_of(root: &Path, path: &str) -> Option<String> {
+    let mut end = path.len();
+    while let Some(i) = path[..end].rfind('/') {
+        let dir = &path[..i];
+        if root.join(dir).join(".git").exists() {
+            return Some(dir.to_string());
+        }
+        end = i;
+    }
+    None
+}
+
+/// `path`（`root` の直下から）のディレクトリが、それを含むリポジトリの索引にある submodule か。
+/// 入れ子の worktree や、管理されていない入れ子のリポジトリなら `false`。
+pub fn is_submodule(root: &Path, path: &str) -> bool {
+    let (dir, inner) = match submodule_of(root, path) {
+        Some(repo) => (root.join(&repo), path[repo.len() + 1..].to_string()),
+        None => (root.to_path_buf(), path.to_string()),
+    };
+    let Ok(out) = Command::new("git")
+        .args(["ls-files", "--stage", "-z", "--"])
+        .arg(&inner)
+        .current_dir(dir)
+        .stderr(Stdio::null())
+        .output()
+    else {
+        return false;
+    };
+    // 1 件は `<モード> <オブジェクト> <段>\t<パス>`。submodule のモードは 160000。
+    out.stdout.split(|b| *b == 0).any(|entry| {
+        let entry = String::from_utf8_lossy(entry);
+        entry
+            .split_once('\t')
+            .is_some_and(|(head, p)| p == inner && head.starts_with("160000 "))
+    })
+}
+
+/// `paths`（`dir` の直下からのパス）のうち、`dir` のリポジトリで git が無視するもの。
+fn check_ignore(dir: &Path, paths: &[String]) -> BTreeSet<String> {
     if paths.is_empty() {
         return BTreeSet::new();
     }
     let child = Command::new("git")
         .args(["check-ignore", "--stdin", "-z"])
-        .current_dir(root)
+        .current_dir(dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -197,4 +270,81 @@ pub fn resolve_rev(root: &Path, rev: &str) -> Option<String> {
     out.status
         .success()
         .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn git(dir: &Path, args: &[&str]) {
+        let out = Command::new("git")
+            .args([
+                "-c",
+                "user.name=owldex",
+                "-c",
+                "user.email=owldex@example.com",
+            ])
+            .args([
+                "-c",
+                "protocol.file.allow=always",
+                "-c",
+                "init.defaultBranch=main",
+            ])
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    // owldex-test: workspace.submodules
+    #[test]
+    fn submodule_の中は_submodule_の無視の設定で確かめる() {
+        let base =
+            std::env::temp_dir().join(format!("owldex-repo-{}-submodule", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let sub = base.join("sub");
+        std::fs::create_dir_all(&sub).unwrap();
+        git(&sub, &["init", "-q"]);
+        std::fs::write(sub.join(".gitignore"), "target/\n").unwrap();
+        git(&sub, &["add", "-A"]);
+        git(&sub, &["commit", "-qm", "sub"]);
+        let root = base.join("root");
+        std::fs::create_dir_all(&root).unwrap();
+        git(&root, &["init", "-q"]);
+        std::fs::write(root.join(".gitignore"), "out/\n").unwrap();
+        git(
+            &root,
+            &[
+                "submodule",
+                "add",
+                "-q",
+                sub.to_str().unwrap(),
+                "vendor/sub",
+            ],
+        );
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-qm", "root"]);
+        std::fs::create_dir_all(root.join("nested")).unwrap();
+        git(&root.join("nested"), &["init", "-q"]);
+
+        let paths: Vec<String> = ["out/a", "src/a", "vendor/sub/target/a", "vendor/sub/src/a"]
+            .map(String::from)
+            .to_vec();
+        let found = ignored(&root, &paths);
+        assert_eq!(
+            found,
+            BTreeSet::from(["out/a".to_string(), "vendor/sub/target/a".to_string()])
+        );
+        assert!(is_submodule(&root, "vendor/sub"));
+        assert!(!is_submodule(&root, "nested"));
+        assert!(!is_submodule(&root, "vendor"));
+        assert!(in_submodule(&root, "vendor/sub/src/a"));
+        assert!(!in_submodule(&root, "vendor/sub"));
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

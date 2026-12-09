@@ -92,10 +92,15 @@ jobs:
           [ "$RUNNER_OS" = Windows ] && exe=owldex.exe
           ls -la "$CLAUDE_PLUGIN_DATA/$VERSION"
           test -f "$CLAUDE_PLUGIN_DATA/$VERSION/$exe"
-          ls -la "$CLAUDE_PROJECT_DIR/.owldex/plugins"
+          # プラグインは git の共通ディレクトリに `<名前>.<キー>.*` の名前で置き、作業ツリーには置かない。
+          dir="$CLAUDE_PROJECT_DIR/.git/owldex/plugins"
+          ls -la "$dir"
+          test ! -e "$CLAUDE_PROJECT_DIR/.owldex"
           for p in plan decisions estimate diagram pdf events batch; do
-            test -f "$CLAUDE_PROJECT_DIR/.owldex/plugins/$p.wasm"
-            jq -e --arg version "$VERSION" '.source.version == $version' "$CLAUDE_PROJECT_DIR/.owldex/plugins/$p.manifest.json"
+            wasm=("$dir/$p".*.wasm)
+            test "${#wasm[@]}" -eq 1
+            test -f "${wasm[0]}"
+            jq -e --arg version "$VERSION" '.source.version == $version' "${wasm[0]%.wasm}.manifest.json"
           done
       - name: MCP サーバーの宣言のコマンドがツールの一覧を返す
         run: |

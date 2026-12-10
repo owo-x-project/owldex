@@ -318,14 +318,28 @@ impl Walker<'_, '_> {
         for node in nodes {
             match node {
                 InlineNode::Ref(r) => {
-                    if r.variant == RefVariant::Xref
+                    let target = unescape(&r.target);
+                    let kind = match r.variant {
+                        RefVariant::Xref => Some(ReferenceKind::Xref),
+                        RefVariant::Link
+                            if crate::paths::normalize(
+                                &format!("docs/specs/{}", crate::parent(&self.doc.path)),
+                                &target,
+                            )
+                            .is_ok_and(|p| {
+                                p.starts_with("docs/shared/") || p.starts_with("docs/specs/")
+                            }) && !target.starts_with('/')
+                                && !target.starts_with('#')
+                                && !target.contains(':') =>
+                        {
+                            Some(ReferenceKind::Link)
+                        }
+                        _ => None,
+                    };
+                    if let Some(kind) = kind
                         && let Some(pos) = origin(self.adoc, r.location)
                     {
-                        self.doc.references.push(Reference {
-                            kind: ReferenceKind::Xref,
-                            target: unescape(&r.target),
-                            pos,
-                        });
+                        self.doc.references.push(Reference { kind, target, pos });
                     }
                     self.inlines(&r.children);
                 }

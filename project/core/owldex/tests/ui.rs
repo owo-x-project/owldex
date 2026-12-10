@@ -40,12 +40,16 @@ impl Ui {
         let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
         write!(stream, "GET /events HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
         stream
-            .set_read_timeout(Some(Duration::from_millis(500)))
+            .set_read_timeout(Some(Duration::from_secs(30)))
             .unwrap();
         let mut events = BufReader::new(stream);
         let mut status = String::new();
         events.read_line(&mut status).unwrap();
         assert!(status.starts_with("HTTP/1.1 200"), "{status}");
+        events
+            .get_ref()
+            .set_read_timeout(Some(Duration::from_millis(500)))
+            .unwrap();
         Self {
             child,
             port,
@@ -442,7 +446,7 @@ fn 素の_javascript_と同梱した部品を配る() {
     let app = ui.get("/assets/app.js").1;
     assert!(app.contains("Idiomorph.morph"), "差し替え");
     assert!(app.contains("pointerover"), "先読み");
-    assert!(app.contains("new EventSource('/events')"), "SSE");
+    assert!(app.contains("new EventSource("), "SSE");
     assert!(ui.get("/assets/highlight.js").1.contains("hljs"));
     assert_eq!(ui.get("/assets/none.js").0, 404);
 }

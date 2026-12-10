@@ -23,7 +23,9 @@ use wasmtime::{
 };
 
 pub use cache::{cache_file, plugin_dir};
-pub use declaration::{Declaration, OFFICIAL_PLUGINS, Source, read_declarations};
+pub use declaration::{
+    Declaration, OFFICIAL_PLUGINS, Source, parse as parse_declarations, read_declarations,
+};
 
 /// 配布の版。実行ファイルの版とは独立し、起動スクリプトと MCP の宣言が渡す。
 pub fn release_version() -> &'static str {
@@ -327,6 +329,23 @@ impl PluginHost {
             .collect()
     }
 
+    /// 現在の入力と準備済みの wasm だけを読み、ファイルへ書き込まない。
+    pub fn load_existing(root: &Path) -> Result<Self, Error> {
+        let mut host = Self::empty()?;
+        let store = cache::Store::new(root);
+        let mut plugins = vec![];
+        for decl in read_declarations(root)? {
+            let (manifest, component) = store.load_existing(&host, &decl)?;
+            plugins.push(Plugin {
+                manifest,
+                component,
+            });
+        }
+        host.plugins = Arc::new(plugins);
+        check_conflicts(host.manifests())?;
+        Ok(host)
+    }
+
     /// `root` の `docs/owldex.toml` が宣言するプラグインの取得とコンパイルを済ませる。
     /// 1 つが失敗しても残りを続け、誤りをすべて返す。起動時のフックが使う。
     pub fn prepare(root: &Path) -> Vec<Error> {
@@ -335,21 +354,33 @@ impl PluginHost {
 
     /// 起動時の案内に使う、用意できた manifest と誤りを返す。
     pub fn prepare_with_manifests(root: &Path) -> (Vec<Manifest>, Vec<Error>) {
-        let result = read_declarations(root).and_then(|declarations| {
-            let this = Self::empty()?;
-            let store = cache::Store::new(root);
-            let mut manifests = vec![];
-            let mut errors = vec![];
-            for decl in &declarations {
-                match store.prepare(&this, decl) {
-                    Ok((manifest, _)) => manifests.push(manifest),
-                    Err(e) => errors.push(e),
-                }
+        let declarations = match read_declarations(root) {
+            Ok(declarations) => declarations,
+            Err(error) => return (vec![], vec![error]),
+        };
+        Self::prepare_declared(root, &declarations)
+    }
+
+    /// 設定を置く前にも、指定された宣言の取得とコンパイルができる。
+    pub fn prepare_declared(
+        root: &Path,
+        declarations: &[Declaration],
+    ) -> (Vec<Manifest>, Vec<Error>) {
+        let host = match Self::empty() {
+            Ok(host) => host,
+            Err(error) => return (vec![], vec![error]),
+        };
+        let store = cache::Store::new(root);
+        let mut manifests = vec![];
+        let mut errors = vec![];
+        for decl in declarations {
+            match store.prepare(&host, decl) {
+                Ok((manifest, _)) => manifests.push(manifest),
+                Err(error) => errors.push(error),
             }
-            store.remove_unused();
-            Ok((manifests, errors))
-        });
-        result.unwrap_or_else(|e| (vec![], vec![e]))
+        }
+        store.remove_unused();
+        (manifests, errors)
     }
 
     /// 宣言と取得元が合う manifest と、記録を利用できなかったプラグインの名前を返す。
@@ -497,7 +528,7 @@ impl PluginHost {
         changed: Option<&[String]>,
         reads: &BTreeMap<String, BTreeSet<String>>,
     ) -> Result<Vec<PluginCheck>, Error> {
-        let ctx = self.context(root, files, ws, code, Others::none());
+        let ctx = self.context(root, files, ws.clone(), code, Others::none());
         let mut out = vec![];
         for plugin in self.plugins.iter() {
             let name = plugin.manifest.name.as_str();
@@ -535,8 +566,15 @@ impl PluginHost {
                 .map_err(|e| Error::plugin(name, format!("検査が止まった: {e}")))?;
             let findings =
                 result.map_err(|m| Error::plugin(name, format!("検査を続けられない: {m}")))?;
-            let findings = findings
+            let diagram_coverage = name == "diagram"
+                && plugin
+                    .manifest
+                    .rules
+                    .iter()
+                    .any(|r| r.name == "missing-diagram");
+            let mut findings: Vec<_> = findings
                 .into_iter()
+                .filter(|f| !diagram_coverage || f.rule != "missing-diagram")
                 .map(|f| PluginFinding {
                     path: f.path,
                     line: (f.span.start.line as usize).max(1),
@@ -546,6 +584,9 @@ impl PluginHost {
                     message: f.message,
                 })
                 .collect();
+            if diagram_coverage {
+                findings.extend(missing_architecture_diagrams(&ws));
+            }
             out.push(PluginCheck {
                 name: name.to_string(),
                 findings,
@@ -804,6 +845,61 @@ fn wit_target(target: &RenderTarget) -> wit_render::Target {
 }
 
 /// git が無視していないファイル。
+/// 旧版の diagram プラグインの提案と同じ種類を、静的な画像も含めて数える。
+fn missing_architecture_diagrams(ws: &Workspace) -> Vec<PluginFinding> {
+    use owldex_model::{
+        ReferenceKind,
+        paths::{Target, exists, target_of},
+    };
+
+    let mut out = vec![];
+    for doc in ws
+        .documents
+        .iter()
+        .filter(|doc| doc.file_name() == "architecture.adoc")
+    {
+        for (kind, label) in [
+            ("context", "システムと外との関係"),
+            ("component", "構成要素とその依存関係"),
+        ] {
+            if kind == "context" && doc.path != "architecture.adoc" {
+                continue;
+            }
+            let has_kind = doc
+                .references
+                .iter()
+                .filter(|r| r.kind == ReferenceKind::Image)
+                .any(|r| {
+                    let target = target_of(doc, r);
+                    match &target {
+                        Target::Spec { path, .. } => path.ends_with(&format!(".{kind}.d2")),
+                        Target::Outside(path) => {
+                            path.starts_with("../shared/")
+                                && ["svg", "png"]
+                                    .iter()
+                                    .any(|ext| path.ends_with(&format!(".{kind}.{ext}")))
+                                && exists(ws, &target)
+                        }
+                        _ => false,
+                    }
+                });
+            if !has_kind {
+                out.push(PluginFinding {
+                    path: format!("docs/specs/{}", doc.path),
+                    line: 1,
+                    column: 1,
+                    error: false,
+                    rule: "diagram/missing-diagram".into(),
+                    message: format!(
+                        "{label}を示す {kind} の図を、D2 または docs/shared/ の画像から参照する"
+                    ),
+                });
+            }
+        }
+    }
+    out
+}
+
 fn tracked(root: &Path) -> Result<BTreeSet<String>, Error> {
     code_refs::tracked_files(root).map_err(|e| match e {
         owldex_model::Error::Io { path, source } => Error::Io { path, source },

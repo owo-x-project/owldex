@@ -50,7 +50,7 @@ pub fn read_declarations(root: &Path) -> Result<Vec<Declaration>, Error> {
     parse(&text).map_err(|message| Error::Declaration { path, message })
 }
 
-fn parse(text: &str) -> Result<Vec<Declaration>, String> {
+pub fn parse(text: &str) -> Result<Vec<Declaration>, String> {
     parse_for_release(text, crate::release_version())
 }
 

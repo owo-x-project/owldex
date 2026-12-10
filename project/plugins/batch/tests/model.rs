@@ -18,6 +18,27 @@ fn guide_example() {
     let jobs = parse(ROOT, "docs/specs/maintenance.batch.yaml", example()).unwrap();
     assert_eq!(jobs[0].id, "expire-sessions");
     assert_eq!(jobs[0].interval(), "0 3 * * *");
+    for trigger in [
+        "{type: manual}",
+        "{type: queue, source: q}",
+        "{type: event, source: e}",
+        "{type: after, source: x}",
+    ] {
+        let job = Job {
+            node: String::new(),
+            path: String::new(),
+            id: "a".into(),
+            data: serde_yaml_ng::from_str(&format!("trigger: {trigger}")).unwrap(),
+            line: 1,
+        };
+        assert_eq!(job.interval(), "なし", "{trigger}");
+    }
+    let mut cron = jobs[0].clone();
+    cron.data["trigger"]
+        .as_object_mut()
+        .unwrap()
+        .remove("expression");
+    assert_eq!(cron.interval(), "未記載");
     assert!(SUMMARY.chars().count() + WHEN.chars().count() + 80 < 300);
     for invalid in [
         example().replace("version: 1", "version: 2"),

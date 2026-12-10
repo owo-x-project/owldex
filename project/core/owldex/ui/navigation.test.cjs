@@ -7,7 +7,7 @@ const source = fs.readFileSync(path.join(__dirname, 'app.js'), 'utf8');
 const nav = source.slice(source.indexOf('  const cache = new Map();'),
   source.indexOf("  document.addEventListener('pointerover'"));
 const refreshCode = source.slice(source.indexOf('  function refresh() {'),
-  source.indexOf('  const events = new EventSource'));
+  source.indexOf('  let events;'));
 
 function setup() {
   const location = new URL('http://localhost/specs/start');

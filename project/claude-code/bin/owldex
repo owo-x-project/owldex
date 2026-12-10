@@ -18,6 +18,17 @@ die() {
 	exit 1
 }
 
+# フックは導入されているプロジェクトからだけ実行する。
+if [ "${1:-}" = hook ]; then
+	root=${CLAUDE_PROJECT_DIR:-"$PWD"}
+	while [ ! -d "$root/docs/specs" ]; do
+		parent=$(dirname "$root")
+		[ "$parent" != "$root" ] || exit 0
+		root=$parent
+	done
+	[ -f "$root/docs/owldex.toml" ] || exit 0
+fi
+
 # ターゲットと置き場を決める。
 os=$(uname -s)
 arch=$(uname -m)

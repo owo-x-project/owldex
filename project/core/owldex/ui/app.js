@@ -159,6 +159,7 @@
       if (next.body.hasAttribute(name)) document.body.setAttribute(name, next.body.getAttribute(name));
       else document.body.removeAttribute(name);
     }
+    connectEvents();
     enhance(document.body);
     applyParts();
     observeParts();
@@ -630,17 +631,27 @@
     }, 80);
   }
 
-  const events = new EventSource('/events');
-  events.addEventListener('changed', (e) => {
-    let data = {};
-    try { data = JSON.parse(e.data); } catch { return; }
-    const b = document.body.dataset;
-    if (pendingNavigation || data.worktree === b.worktree || (b.diffWorktree !== undefined && data.worktree === b.diffWorktree)) refresh();
-    else for (const [url, entry] of cache) dropPage(url, entry !== pendingNavigation?.entry);
-  });
-  events.addEventListener('worktrees', refresh);
-  let connected = false;
-  events.addEventListener('open', () => { if (connected) refresh(); connected = true; });
+  let events;
+  let eventWorktree;
+  function connectEvents() {
+    const worktree = document.body.dataset.worktree || '';
+    if (events && worktree === eventWorktree) return;
+    events?.close();
+    eventWorktree = worktree;
+    const prefix = worktree ? '/w/' + encodeURIComponent(worktree) : '';
+    events = new EventSource(prefix + '/events');
+    events.addEventListener('changed', (e) => {
+      let data = {};
+      try { data = JSON.parse(e.data); } catch { return; }
+      const b = document.body.dataset;
+      if (pendingNavigation || data.worktree === b.worktree || (b.diffWorktree !== undefined && data.worktree === b.diffWorktree)) refresh();
+      else for (const [url, entry] of cache) dropPage(url, entry !== pendingNavigation?.entry);
+    });
+    events.addEventListener('worktrees', refresh);
+    let connected = false;
+    events.addEventListener('open', () => { if (connected) refresh(); connected = true; });
+  }
+  connectEvents();
 
   // ---- 標準の部品 ----
   // 表と図の HTML は常駐プロセスが作る。ここでは動きを足し、操作した状態を部品ごとに覚えて、

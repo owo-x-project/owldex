@@ -76,18 +76,29 @@ impl Worktree {
 
     /// この worktree の `docs/owldex.toml` が宣言するプラグインを読み直し、すべて検査し直す。
     /// 宣言と wasm の中身がほかの worktree と同じなら、読み込んだプラグインを共有する。
+    /// 導入していない worktree ではプラグインを読まない。導入と取り外しの間は、終わるまで待つ。
     // owldex-impl: plugin-host.per-worktree
     pub fn reload_plugins(&mut self) {
-        match shared_host(&self.root) {
-            Ok(host) => {
+        let loaded = match crate::detach::installed_lock(&self.root) {
+            Ok(Some(_lock)) => Some(shared_host(&self.root).map_err(|e| e.to_string())),
+            Ok(None) => None,
+            Err(e) => Some(Err(e.to_string())),
+        };
+        match loaded {
+            Some(Ok(host)) => {
                 self.registry = report::registry(&host);
                 self.host = Some(host);
                 self.host_error = None;
             }
-            Err(e) => {
+            Some(Err(e)) => {
                 self.registry = Registry::default();
                 self.host = None;
-                self.host_error = Some(e.to_string());
+                self.host_error = Some(e);
+            }
+            None => {
+                self.registry = Registry::default();
+                self.host = None;
+                self.host_error = None;
             }
         }
         self.recheck(None);

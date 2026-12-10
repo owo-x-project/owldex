@@ -348,7 +348,8 @@ fn mv(state: &mut State, worktree: &str, args: &Value) -> Result<(String, Change
 }
 
 fn command(state: &State, worktree: &str, name: &str, args: &Value) -> Result<String, String> {
-    let host = state.worktrees[worktree]
+    let wt = &state.worktrees[worktree];
+    let host = wt
         .host
         .as_ref()
         .ok_or_else(|| format!("ツール `{name}` はない"))?;
@@ -362,7 +363,6 @@ fn command(state: &State, worktree: &str, name: &str, args: &Value) -> Result<St
                 .then(|| (m.name.clone(), rest.to_string()))
         })
         .ok_or_else(|| format!("ツール `{name}` はない"))?;
-    let wt = &state.worktrees[worktree];
     match host.run_command(
         &wt.root,
         wt.files.as_ref().clone(),

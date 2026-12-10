@@ -358,12 +358,14 @@ fn メインの_worktree_に宣言がなくても_ほかの_worktree_は自分�
     let (mut wt, _) = Mcp::start(&linked);
     assert!(tool_names(&mut wt).contains(&"probe_echo".to_string()));
     assert!(!wt.call("probe_echo", json!({ "say": "hi" })).1);
-    // 同じ常駐プロセスでも、メインの worktree には宣言がないので、プラグインを使わない。
-    let (mut m, _) = Mcp::start(&main);
-    assert_eq!(
-        tool_names(&mut m),
-        ["check", "search", "refs", "export", "mv"]
-    );
+    // メインの worktree には導入設定がないので、MCP サーバーは何も出さずに終わる。
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_owldex"))
+        .arg("mcp")
+        .env("CLAUDE_PROJECT_DIR", &main)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert!(out.status.success() && out.stdout.is_empty());
     // プラグインは git の共通ディレクトリに置き、どちらの作業ツリーも汚さない。
     assert!(common::has_manifest(
         &main.join(".git/owldex/plugins"),
@@ -371,6 +373,5 @@ fn メインの_worktree_に宣言がなくても_ほかの_worktree_は自分�
     ));
     assert!(!main.join(".owldex").exists());
     assert!(!linked.join(".owldex").exists());
-    m.close();
     wt.close();
 }

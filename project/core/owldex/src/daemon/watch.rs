@@ -63,7 +63,10 @@ pub fn resync_now(daemon: &Daemon) {
     };
     let mut state = daemon.edit();
     let mut added = false;
-    for info in list {
+    for info in list
+        .into_iter()
+        .filter(|w| crate::detach::attached(&w.root))
+    {
         if let std::collections::btree_map::Entry::Vacant(e) = state.worktrees.entry(info.name) {
             let wt = Worktree::load(e.key().clone(), info.root);
             e.insert(wt);
@@ -289,6 +292,10 @@ impl Watcher {
         }
         changed.sort();
         changed.dedup();
+        if !crate::detach::attached(root) {
+            self.resync(0);
+            return;
+        }
         let mut state = self.daemon.edit();
         let Some(wt) = state.worktrees.get_mut(name) else {
             return;
@@ -381,6 +388,11 @@ impl Watcher {
         let Ok(list) = repo::worktrees(&self.daemon.main) else {
             return;
         };
+        let all_names: BTreeSet<_> = list.iter().map(|w| w.name.clone()).collect();
+        let list: Vec<_> = list
+            .into_iter()
+            .filter(|w| crate::detach::attached(&w.root))
+            .collect();
         let names: BTreeSet<String> = list.iter().map(|w| w.name.clone()).collect();
         let mut added = vec![];
         let mut removed = vec![];
@@ -448,7 +460,7 @@ impl Watcher {
             .map(|entries| {
                 entries
                     .flatten()
-                    .any(|e| !names.contains(&e.file_name().to_string_lossy().into_owned()))
+                    .any(|e| !all_names.contains(&e.file_name().to_string_lossy().into_owned()))
             })
             .unwrap_or(false);
         if pending && retry < 20 {

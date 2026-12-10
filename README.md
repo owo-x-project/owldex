@@ -46,7 +46,13 @@ claude plugin update owldex@owldex
 
 正本は `docs/specs/` に置きます。
 `docs/` の直下に置けるファイルは `owldex.toml` だけです。
-直下のディレクトリのうち owldex が扱うのは `specs/` と宣言したプラグインのディレクトリ（`plans/` など）で、ほかのディレクトリは owldex の扱う範囲の外で、検査しません。
+直下のディレクトリのうち owldex が扱うのは `specs/` と宣言したプラグインのディレクトリ（`plans/` など）です。正本が参照する静的な図表は `shared/` に置けます。
+
+## 導入を外す・やり直す
+
+`owldex detach --dry-run` で変更内容を確認し、`owldex detach` でプロジェクトから導入物を外します。正本と定義は元の場所に残り、変換した図表は `docs/shared/` から参照します。以後の編集には通常の Skill を使えます。
+
+導入をやり直すときは `owldex attach` を実行します。外部プラグインの宣言を渡す場合は `owldex attach --config <ファイル>` を使います。取り外し中に編集した文書と静的な図表を引き継ぎます。
 
 ## 公式のプラグイン
 

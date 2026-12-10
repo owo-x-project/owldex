@@ -17,7 +17,7 @@ fn 描けない図を行と文字の数の桁で示し_足りない図を提案�
     assert_eq!(
         stdout(&out),
         "docs/specs/a/bad.flow.d2:2:21: error[diagram/invalid-diagram]: expected \"opacity\" to be a number between 0.0 and 1.0\n\
-         docs/specs/architecture.adoc:1:1: suggestion[diagram/missing-diagram]: 構成要素とその依存の関係を描く component の図を、`<名前>.component.d2` に書いて image:: で指す\n"
+         docs/specs/architecture.adoc:1:1: suggestion[diagram/missing-diagram]: 構成要素とその依存関係を示す component の図を、D2 または docs/shared/ の画像から参照する\n"
     );
 
     // docs/specs/ の外の取り込みが worktree の外を指せば、読めない誤りにする。
@@ -72,7 +72,7 @@ fn docs_specs_の外の取り込んだファイルだけを書き換えても_�
     let main = diagram_repo("diagram-reads");
     let (mut mcp, _) = common::Mcp::start(&main);
     let before = mcp.text("check", serde_json::json!({}));
-    assert!(!before.contains("docs/shared/"), "{before}");
+    assert!(!before.contains("docs/shared/people.d2:"), "{before}");
 
     // 取り込んだファイルは docs/specs/ の外なので見る範囲にかからないが、前回の検査で読んだので呼び直す。
     std::fs::write(main.join("docs/shared/people.d2"), "dev -> \n").unwrap();
@@ -86,7 +86,7 @@ fn docs_specs_の外の取り込んだファイルだけを書き換えても_�
     std::fs::write(main.join("docs/shared/people.d2"), "dev: 開発者\n").unwrap();
     let found = common::wait_until(10, || {
         after = mcp.text("check", serde_json::json!({}));
-        !after.contains("docs/shared/")
+        !after.contains("docs/shared/people.d2:")
     });
     assert!(found, "{after}");
     mcp.close();

@@ -9,6 +9,20 @@ set "OWLDEX_RELEASE_VERSION=%OWLDEX_VERSION%"
 set "OWLDEX_BASE_URL=https://github.com/owo-x-project/owldex/releases/download"
 set "OWLDEX_SHA256=d6dfab7bf007d720940705b2765b279616c87b904b048b8016bf789fb14a1e88"
 
+rem Hooks only run in a project that has owldex installed.
+if /i not "%~1"=="hook" goto platform
+set "OWLDEX_PROJECT=%CLAUDE_PROJECT_DIR%"
+if not defined OWLDEX_PROJECT set "OWLDEX_PROJECT=%CD%"
+:find_project
+if exist "%OWLDEX_PROJECT%\docs\specs\." goto found_project
+for %%I in ("%OWLDEX_PROJECT%\..") do set "OWLDEX_PARENT=%%~fI"
+if /i "%OWLDEX_PARENT%"=="%OWLDEX_PROJECT%" exit /b 0
+set "OWLDEX_PROJECT=%OWLDEX_PARENT%"
+goto find_project
+:found_project
+if not exist "%OWLDEX_PROJECT%\docs\owldex.toml" exit /b 0
+:platform
+
 rem Arm Windows runs the x64 build under emulation.
 set "OWLDEX_ARCH=%PROCESSOR_ARCHITECTURE%"
 if defined PROCESSOR_ARCHITEW6432 set "OWLDEX_ARCH=%PROCESSOR_ARCHITEW6432%"

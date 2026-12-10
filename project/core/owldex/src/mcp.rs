@@ -44,9 +44,10 @@ impl Session {
     /// 常駐プロセスが動いていなければ起動し、SSE を開く。
     fn connect(&self) -> Result<http::EventStream> {
         let mut last = None;
+        let events = format!("{}/events", crate::worktree_prefix(&self.root));
         for _ in 0..5 {
             let info = instance::ensure_running(&self.root, &self.common)?;
-            match http::EventStream::open(info.port, "/events") {
+            match http::EventStream::open(info.port, &events) {
                 Ok(stream) => {
                     *self.port.lock().unwrap_or_else(|e| e.into_inner()) = info.port;
                     return Ok(stream);
@@ -82,6 +83,9 @@ pub fn run() -> Result<()> {
         None => std::env::current_dir().context("今のディレクトリが分からない")?,
     };
     let found = repo::locate(&dir)?;
+    if !crate::detach::attached(&found.toplevel) {
+        return Ok(());
+    }
     let session = Arc::new(Session {
         root: found.toplevel,
         common: found.common,
@@ -99,6 +103,9 @@ pub fn run() -> Result<()> {
             match listener.connect() {
                 Ok(s) => stream = s,
                 Err(e) => {
+                    if !crate::detach::attached(&listener.root) {
+                        std::process::exit(0);
+                    }
                     eprintln!("owldex: {e:#}");
                     std::process::exit(1);
                 }

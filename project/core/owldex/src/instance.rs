@@ -1,6 +1,6 @@
 //! 常駐プロセスを 1 つだけ動かすための、錠と状態のファイル。
 //!
-//! 置き場は `<git の共通ディレクトリ>/owldex/`。錠（`daemon.lock`）は常駐プロセスが持ち続け、
+//! 置き場は OS の一時ディレクトリに置くリポジトリごとの場所。錠（`daemon.lock`）は常駐プロセスが持ち続け、
 //! 持てるのは 1 プロセスだけとする。錠が持たれていれば常駐プロセスが動いている。
 //! `daemon.json` には待ち受けのポート、プロセス ID、owldex の版を書く。
 //! `next-version` は、入れ替わる先の版。入れ替わりの間だけ置く。
@@ -15,6 +15,7 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 /// `daemon.json` の中身。
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -37,9 +38,13 @@ pub fn older(a: &str, b: &str) -> bool {
     parse(a) < parse(b)
 }
 
-/// `<git の共通ディレクトリ>/owldex/`。
+/// OS の一時ディレクトリに置くリポジトリごとの場所。
 pub fn state_dir(common: &Path) -> PathBuf {
-    common.join("owldex")
+    let common = common.to_string_lossy();
+    #[cfg(windows)]
+    let common = common.replace('\\', "/");
+    let hash = Sha256::digest(common.as_bytes());
+    std::env::temp_dir().join(format!("owldex-{hash:x}"))
 }
 
 fn lock_path(dir: &Path) -> PathBuf {
@@ -142,6 +147,7 @@ pub fn running(common: &Path) -> Option<DaemonInfo> {
 /// `root` は常駐プロセスに渡す worktree の直下。
 // owldex-impl: workspace.newest-version
 pub fn ensure_running(root: &Path, common: &Path) -> Result<DaemonInfo> {
+    crate::detach::require_attached(root)?;
     let dir = state_dir(common);
     let deadline = Instant::now() + Duration::from_secs(30);
     let mut last_spawn: Option<Instant> = None;

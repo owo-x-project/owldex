@@ -1383,6 +1383,7 @@ dependencies = [
  "owldex-search",
  "serde",
  "serde_json",
+ "sha2",
  "similar",
  "tokio",
  "tokio-stream",

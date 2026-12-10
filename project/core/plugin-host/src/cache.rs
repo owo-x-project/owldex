@@ -126,6 +126,50 @@ impl Store {
         Ok((manifest, component))
     }
 
+    /// 引き継ぎの計画では、ファイルの取得とキャッシュの更新を行わない。
+    pub fn load_existing(
+        &self,
+        host: &PluginHost,
+        decl: &Declaration,
+    ) -> Result<(Manifest, Component), Error> {
+        let name = decl.name.as_str();
+        let key = self.key(&decl.source);
+        let cached = self
+            .saved(name, &key)
+            .filter(|s| s.source.as_ref() == Some(&decl.source));
+        let stored = || {
+            cached
+                .as_ref()
+                .and_then(|_| std::fs::read(self.file(name, &key, ".wasm")).ok())
+        };
+        let bytes = match &decl.source {
+            Source::Path(path) => {
+                let path = self.root.join(path);
+                match std::fs::read(&path) {
+                    Ok(bytes) => bytes,
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                        stored().ok_or_else(|| Error::io(&path, error))?
+                    }
+                    Err(error) => return Err(Error::io(&path, error)),
+                }
+            }
+            _ => stored().ok_or_else(|| {
+                Error::plugin(name, "準備済みの wasm がない。owldex attach で用意する")
+            })?,
+        };
+        if let Some(saved) = cached
+            && let Some(component) = self.cached(host, name, &key, saved, &bytes)
+        {
+            return Ok(component);
+        }
+        let component = Component::new(&host.engine, &bytes).map_err(|e| Error::plugin(name, e))?;
+        let manifest = host.inspect(name, &component)?;
+        if manifest.name != name {
+            return Err(Error::plugin(name, "manifest の名前が宣言と違う"));
+        }
+        Ok((manifest, component))
+    }
+
     /// 案内を返すフック用。wasm を読み込まず、取得元と本体の版を確認する。
     pub fn cached_manifest(&self, decl: &Declaration) -> Option<Manifest> {
         let key = self.key(&decl.source);

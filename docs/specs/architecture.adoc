@@ -24,7 +24,7 @@ image::owldex.component.d2[owldex の構成要素と依存]
 |文書モデルとコードからの参照から、メモリ上に索引を作り、条件を組み合わせて検索する。xref:search/index.adoc[検索] を参照。
 
 |常駐プロセス
-|リポジトリごとに 1 つ動き、すべての worktree の変更を見張り、UI を配信する。xref:workspace/requirements.adoc[常駐と worktree の要件] を参照。
+|リポジトリごとに 1 つ動き、導入済みの worktree の変更を見張り、UI を配信する。xref:workspace/requirements.adoc[常駐と worktree の要件] を参照。
 
 |UI
 |常駐プロセスが localhost で配信する Web の UI。xref:ui/index.adoc[UI] を参照。
@@ -72,7 +72,11 @@ image::owldex.component.d2[owldex の構成要素と依存]
 
 |`<git の共通ディレクトリ>/owldex/`
 |しない（`.git` の中）
-|常駐プロセスの錠と状態と、すべての worktree で共有するプラグインの wasm
+|すべての worktree で共有するプラグインの wasm。git の共通ディレクトリは、リポジトリの `.git` で、どの worktree から見ても同じ場所になる
+
+|`<OS の一時ディレクトリ>/owldex-<SHA-256>/`
+|しない
+|常駐プロセスの錠と状態
 |===
 
 `docs/` の配下の詳しい規約は xref:conventions/index.adoc[正本の規約] にある。

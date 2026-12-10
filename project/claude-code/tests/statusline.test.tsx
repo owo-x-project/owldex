@@ -1,6 +1,7 @@
 // owldex-test: claude-code.statusline-url
 import type { On } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
+import { daemonPath } from '../hooks/statusline'
 
 const STATUS_LINE = {
   plugin: 'owldex',
@@ -15,10 +16,11 @@ const seed = (on: On, gitDir: string, daemon: string | undefined) => {
   on('session.root', () => ({ value: '/repo/wt' }))
   on('clock.every', () => ({ value: undefined }))
   on('process.run', () => ({
-    value: { exitCode: 0, stdout: `/repo/.git\n${gitDir}\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
+    value: { exitCode: 0, stdout: `/repo/.git\n${gitDir}\n/repo/wt\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
   }))
   on('fs.read', (_, e) => {
-    if (daemon === undefined || e.path !== '/repo/.git/owldex/daemon.json') {
+    if (e.path === '/repo/wt/docs/owldex.toml') return { value: '' }
+    if (daemon === undefined || e.path !== daemonPath('/repo/.git')) {
       throw new Error('ENOENT')
     }
     return { value: daemon }

@@ -19,7 +19,7 @@ use std::{
 use anyhow::{Context, Result};
 use axum::{
     Json, Router,
-    extract::State as AxState,
+    extract::{Path as AxPath, State as AxState},
     http::StatusCode,
     response::{
         IntoResponse, Response,
@@ -31,10 +31,11 @@ use axum::{
 use owldex_plugin_host::{Opened, Others};
 use serde::Deserialize;
 use tokio::sync::{broadcast, watch as tokio_watch};
-use tokio_stream::{Stream, StreamExt, wrappers::BroadcastStream};
+use tokio_stream::wrappers::ReceiverStream;
 
 use crate::{instance, repo, report};
 pub use tools::MAIN_NAME;
+pub(crate) use watch::resync_now as discover_worktrees;
 pub use worktree::Worktree;
 
 /// 接続がなくなってから止まるまでの待ち。
@@ -204,6 +205,7 @@ impl Drop for ConnGuard {
 /// `owldex daemon <root>`。錠を取れなければ、ほかの常駐プロセスが動いているので何もせずに終わる。
 pub fn run(root: &Path) -> Result<()> {
     let found = repo::locate(root)?;
+    crate::detach::require_attached(&found.toplevel)?;
     let dir = instance::state_dir(&found.common);
     // 錠の様子を見るプロセスが一瞬だけ持つことがあるので、少しのあいだ取り直す。
     let mut lock = None;
@@ -279,7 +281,10 @@ pub fn run(root: &Path) -> Result<()> {
         },
     )?;
 
-    for w in worktrees {
+    for w in worktrees
+        .into_iter()
+        .filter(|w| crate::detach::attached(&w.root))
+    {
         let wt = Worktree::load(w.name.clone(), w.root);
         state.worktrees.insert(w.name, wt);
     }
@@ -314,7 +319,8 @@ pub fn run(root: &Path) -> Result<()> {
 
 fn router(daemon: Arc<Daemon>) -> Router {
     Router::new()
-        .route("/events", get(events))
+        .route("/events", get(main_events))
+        .route("/w/{name}/events", get(worktree_events))
         .route("/api/tools", post(api_tools))
         .route("/api/call", post(api_call))
         .route("/api/check", post(api_check))
@@ -323,8 +329,26 @@ fn router(daemon: Arc<Daemon>) -> Router {
         .with_state(daemon)
 }
 
-/// SSE。開いている間を、MCP サーバーか UI の接続とする。
-async fn events(AxState(daemon): AxState<Arc<Daemon>>) -> Response {
+async fn main_events(AxState(daemon): AxState<Arc<Daemon>>) -> Response {
+    events(daemon, "").await
+}
+
+async fn worktree_events(
+    AxState(daemon): AxState<Arc<Daemon>>,
+    AxPath(name): AxPath<String>,
+) -> Response {
+    events(daemon, &name).await
+}
+
+/// SSE。対象の worktree の導入設定がなくなったときに接続を終了する。
+async fn events(daemon: Arc<Daemon>, name: &str) -> Response {
+    if !daemon.lock().worktrees.contains_key(name) {
+        watch::resync_now(&daemon);
+    }
+    let root = daemon.lock().worktrees.get(name).map(|w| w.root.clone());
+    let Some(root) = root.filter(|root| crate::detach::attached(root)) else {
+        return (StatusCode::NOT_FOUND, "導入されていない worktree").into_response();
+    };
     {
         let mut c = daemon.conns();
         if c.stopping {
@@ -334,25 +358,41 @@ async fn events(AxState(daemon): AxState<Arc<Daemon>>) -> Response {
         c.idle_since = None;
     }
     let guard = ConnGuard(daemon.clone());
-    let stream = notices(daemon.notices.subscribe()).map(move |e| {
-        let _ = &guard;
-        e
+    let mut notices = daemon.notices.subscribe();
+    let (tx, rx) = tokio::sync::mpsc::channel(16);
+    tokio::spawn(async move {
+        let _guard = guard;
+        let mut tick = tokio::time::interval(Duration::from_secs(1));
+        while crate::detach::attached(&root) {
+            tokio::select! {
+                _ = tx.closed() => break,
+                _ = tick.tick() => {},
+                notice = notices.recv() => {
+                    match notice {
+                        Ok(notice) => {
+                            if tx.try_send(Ok::<_, Infallible>(notice_event(notice))).is_err() {
+                                break;
+                            }
+                        }
+                        Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                        Err(broadcast::error::RecvError::Closed) => break,
+                    }
+                }
+            }
+        }
     });
-    Sse::new(stream)
+    Sse::new(ReceiverStream::new(rx))
         .keep_alive(KeepAlive::default())
         .into_response()
 }
 
-fn notices(rx: broadcast::Receiver<Notice>) -> impl Stream<Item = Result<Event, Infallible>> {
-    BroadcastStream::new(rx).filter_map(|n| {
-        let n = n.ok()?;
-        Some(Ok(match n {
-            Notice::Changed { worktree, paths } => Event::default()
-                .event("changed")
-                .data(serde_json::json!({ "worktree": worktree, "paths": paths }).to_string()),
-            Notice::Worktrees => Event::default().event("worktrees").data("{}"),
-        }))
-    })
+fn notice_event(notice: Notice) -> Event {
+    match notice {
+        Notice::Changed { worktree, paths } => Event::default()
+            .event("changed")
+            .data(serde_json::json!({ "worktree": worktree, "paths": paths }).to_string()),
+        Notice::Worktrees => Event::default().event("worktrees").data("{}"),
+    }
 }
 
 #[derive(Deserialize)]
@@ -409,6 +449,9 @@ fn with_worktree<T>(
     update: bool,
     f: impl FnOnce(&mut State, &str) -> T,
 ) -> Result<T, (StatusCode, String)> {
+    if !crate::detach::attached(root) {
+        return Err(unknown_root(root));
+    }
     if daemon.lock().worktree_at(root).is_none() {
         watch::resync_now(daemon);
     }

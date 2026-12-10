@@ -62,7 +62,9 @@ jobs:
           echo "CLAUDE_PLUGIN_ROOT=$root" >> "$GITHUB_ENV"
       - name: 公式のプラグインをすべて宣言したリポジトリを作る
         run: |
-          mkdir -p "$CLAUDE_PROJECT_DIR/docs"
+          # 導入済みのプロジェクトと同じく、正本の置き場と導入設定を置く。
+          mkdir -p "$CLAUDE_PROJECT_DIR/docs/specs"
+          printf '= 配布確認\n' > "$CLAUDE_PROJECT_DIR/docs/specs/index.adoc"
           git init -q "$CLAUDE_PROJECT_DIR"
           printf '[plugins.%s]\n\n' plan decisions estimate diagram pdf events batch > "$CLAUDE_PROJECT_DIR/docs/owldex.toml"
 

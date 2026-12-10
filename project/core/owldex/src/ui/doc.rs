@@ -74,6 +74,7 @@ pub struct TocEntry {
 /// リンクを UI の URL にし、要件の見出しに数を添え、プラグインの表示を置き、用語、「」、数値に印を付ける。目次を返す。
 pub fn decorate(nodes: &mut Vec<Node>, d: &Decor) -> Vec<TocEntry> {
     replace_plugins(nodes, d.plugins);
+    wrap_tables(nodes);
     join_cjk_lines(nodes);
     super::prose::enrich(nodes, d.terms);
     let mut toc = vec![];
@@ -151,8 +152,21 @@ fn rewrite_href(e: &mut Element, attr: &str, d: &Decor, raw: bool) {
         Some((p, a)) => (p, Some(a)),
         None => (href.as_str(), None),
     };
-    let Ok(resolved) = normalize(parent(d.spec_path), path) else {
-        return;
+    let resolved = match normalize(parent(d.spec_path), path) {
+        Ok(resolved) => resolved,
+        Err(outside) => {
+            if let Some(shared) = outside.strip_prefix("../shared/") {
+                e.set_attr(
+                    attr,
+                    &format!(
+                        "{}/shared/{shared}{}",
+                        d.prefix,
+                        anchor.map_or_else(String::new, |a| format!("#{a}"))
+                    ),
+                );
+            }
+            return;
+        }
     };
     let mut url = if raw {
         format!("{}/files/{resolved}?raw=1", d.prefix)
@@ -301,6 +315,21 @@ fn count(icon: &str, n: usize, tip: &str, url: Option<String>, on: bool) -> Node
     el.children.push(Node::Raw(icon.to_string()));
     el.children.push(Node::Text(n.to_string()));
     Node::Element(el)
+}
+
+/// 表を、横にスクロールできる枠で包む。
+fn wrap_tables(nodes: &mut [Node]) {
+    for n in nodes.iter_mut() {
+        let Node::Element(e) = n else { continue };
+        wrap_tables(&mut e.children);
+        if e.name == "table" && e.has_class("tableblock") {
+            let mut div = Element::new("div");
+            div.set_attr("class", "table-wrap");
+            div.children
+                .push(Node::Element(std::mem::replace(e, Element::new("table"))));
+            *e = div;
+        }
+    }
 }
 
 /// `data-source-line` がプラグインの表示の行に当たるブロックを、その表示に置き換える。

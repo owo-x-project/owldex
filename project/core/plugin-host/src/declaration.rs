@@ -39,9 +39,9 @@ pub struct Declaration {
     pub source: Source,
 }
 
-/// `main`（メインの worktree の直下）の `docs/owldex.toml` から宣言を読む。ファイルがなければ空。
-pub fn read_declarations(main: &Path) -> Result<Vec<Declaration>, Error> {
-    let path = main.join("docs").join("owldex.toml");
+/// 対象 worktree の `docs/owldex.toml` から宣言を読む。ファイルがなければ空。
+pub fn read_declarations(root: &Path) -> Result<Vec<Declaration>, Error> {
+    let path = root.join("docs").join("owldex.toml");
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
@@ -50,7 +50,7 @@ pub fn read_declarations(main: &Path) -> Result<Vec<Declaration>, Error> {
     parse(&text).map_err(|message| Error::Declaration { path, message })
 }
 
-fn parse(text: &str) -> Result<Vec<Declaration>, String> {
+pub fn parse(text: &str) -> Result<Vec<Declaration>, String> {
     parse_for_release(text, crate::release_version())
 }
 

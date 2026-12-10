@@ -21,6 +21,9 @@ pub struct Worktree {
     /// メインの worktree は空。
     pub name: String,
     pub root: PathBuf,
+    pub host: Option<Arc<PluginHost>>,
+    pub host_error: Option<String>,
+    registry: Registry,
     pub ws: Arc<Workspace>,
     pub code: Arc<CodeRefs>,
     /// git が無視していないファイル。`root` の直下からのパス。
@@ -37,12 +40,8 @@ pub struct Worktree {
 
 impl Worktree {
     /// worktree を読み、検査する。
-    pub fn load(
-        name: String,
-        root: PathBuf,
-        host: Option<&PluginHost>,
-        registry: &Registry,
-    ) -> Self {
+    pub fn load(name: String, root: PathBuf) -> Self {
+        let (host, host_error, registry) = load_plugins(&root);
         let files = code_refs::tracked_files(&root).unwrap_or_default();
         let ws = Workspace::load(&root).unwrap_or_else(|_| Workspace {
             root: root.clone(),
@@ -57,6 +56,9 @@ impl Worktree {
         let mut this = Self {
             name,
             root,
+            host,
+            host_error,
+            registry,
             ws: Arc::new(ws),
             code: Arc::new(code),
             files: Arc::new(files),
@@ -66,8 +68,13 @@ impl Worktree {
             reads: Arc::new(BTreeMap::new()),
             plugin_error: None,
         };
-        this.recheck(host, registry, None);
+        this.recheck(None);
         this
+    }
+
+    pub fn reload_plugins(&mut self) {
+        (self.host, self.host_error, self.registry) = load_plugins(&self.root);
+        self.recheck(None);
     }
 
     /// 本体と、呼んだプラグインの問題をすべて。
@@ -95,12 +102,7 @@ impl Worktree {
     /// `changed`（`root` の直下からのパス。git が無視するものは含めない）を読み直すか消し、
     /// 文書モデル全体を検査し直す。プラグインの検査は、見る範囲に `changed` がかかるものだけを呼ぶ。
     /// 呼んだプラグインの名前と問題を返す。
-    pub fn apply(
-        &mut self,
-        changed: &[String],
-        host: Option<&PluginHost>,
-        registry: &Registry,
-    ) -> Vec<(String, Vec<Finding>)> {
+    pub fn apply(&mut self, changed: &[String]) -> Vec<(String, Vec<Finding>)> {
         // 消えたファイルと、テストのコメントがなくなったファイルは、見る範囲にかかったかを
         // 今のファイルからは決められないので、そのときはすべてのプラグインを呼ぶ。
         let old_tests: BTreeSet<String> = self.code.test_files().map(str::to_string).collect();
@@ -192,18 +194,13 @@ impl Worktree {
                 .iter()
                 .all(|r| r.kind != CodeRefKind::Test)
         });
-        self.recheck(host, registry, (!all_plugins).then_some(changed))
+        self.recheck((!all_plugins).then_some(changed))
     }
 
     /// 本体の検査をし直し、プラグインの検査を呼ぶ。`changed` がなければ、すべてのプラグインを呼ぶ。
-    pub fn recheck(
-        &mut self,
-        host: Option<&PluginHost>,
-        registry: &Registry,
-        changed: Option<&[String]>,
-    ) -> Vec<(String, Vec<Finding>)> {
-        self.core = Arc::new(owldex_check::check(&self.ws, &self.code, registry));
-        let Some(host) = host else {
+    fn recheck(&mut self, changed: Option<&[String]>) -> Vec<(String, Vec<Finding>)> {
+        self.core = Arc::new(owldex_check::check(&self.ws, &self.code, &self.registry));
+        let Some(host) = &self.host else {
             Arc::make_mut(&mut self.plugins).clear();
             return vec![];
         };
@@ -239,6 +236,21 @@ impl Worktree {
                 vec![]
             }
         }
+    }
+}
+
+fn load_plugins(root: &std::path::Path) -> (Option<Arc<PluginHost>>, Option<String>, Registry) {
+    let _lock = match crate::detach::installed_lock(root) {
+        Ok(Some(lock)) => lock,
+        Ok(None) => return (None, None, Registry::default()),
+        Err(e) => return (None, Some(e.to_string()), Registry::default()),
+    };
+    match PluginHost::load(root) {
+        Ok(host) => {
+            let registry = crate::report::registry(&host);
+            (Some(Arc::new(host)), None, registry)
+        }
+        Err(e) => (None, Some(e.to_string()), Registry::default()),
     }
 }
 

@@ -1,4 +1,4 @@
-//! メインの worktree の `.owldex/plugins/` に置く、wasm、コンパイル済みのキャッシュ、`manifest` の結果。
+//! 対象の worktree の `.owldex/plugins/` に置く、wasm、コンパイル済みのキャッシュ、`manifest` の結果。
 
 use std::path::{Path, PathBuf};
 
@@ -95,6 +95,49 @@ impl Store {
         write(&self.file(name, ".wasm"), &bytes)?;
         write(&self.file(name, ".cwasm"), &compiled)?;
         write(&self.file(name, ".manifest.json"), &saved)?;
+        Ok((manifest, component))
+    }
+
+    /// 引き継ぎの計画では、ファイルの取得とキャッシュの更新を行わない。
+    pub fn load_existing(
+        &self,
+        host: &PluginHost,
+        decl: &Declaration,
+    ) -> Result<(Manifest, Component), Error> {
+        let name = &decl.name;
+        let cached = self
+            .saved(name)
+            .filter(|s| s.source.as_ref() == Some(&decl.source));
+        let stored = || {
+            cached
+                .as_ref()
+                .and_then(|_| std::fs::read(self.file(name, ".wasm")).ok())
+        };
+        let bytes = match &decl.source {
+            Source::Path(path) => {
+                let path = self.main.join(path);
+                match std::fs::read(&path) {
+                    Ok(bytes) => bytes,
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                        stored().ok_or_else(|| Error::io(&path, error))?
+                    }
+                    Err(error) => return Err(Error::io(&path, error)),
+                }
+            }
+            _ => stored().ok_or_else(|| {
+                Error::plugin(name, "準備済みの wasm がない。owldex attach で用意する")
+            })?,
+        };
+        if let Some(saved) = cached
+            && let Some(component) = self.cached(host, name, saved, &bytes)
+        {
+            return Ok(component);
+        }
+        let component = Component::new(&host.engine, &bytes).map_err(|e| Error::plugin(name, e))?;
+        let manifest = host.inspect(name, &component)?;
+        if manifest.name != *name {
+            return Err(Error::plugin(name, "manifest の名前が宣言と違う"));
+        }
         Ok((manifest, component))
     }
 

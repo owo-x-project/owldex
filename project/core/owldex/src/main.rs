@@ -15,6 +15,7 @@ use owldex_plugin_host::PluginHost;
 use serde::Serialize;
 
 mod daemon;
+mod detach;
 mod guide;
 mod http;
 mod instance;
@@ -35,6 +36,24 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// 図表と作業手順を残し、対象のプロジェクトから owldex の導入物を外す
+    Detach {
+        /// 変更するファイルと対象外の機能を表示する
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// 既存の正本と管理データに owldex を導入する
+    Attach {
+        /// プラグインの宣言を渡す TOML
+        #[arg(long)]
+        config: Option<PathBuf>,
+        /// 追加する公式プラグイン。複数回指定できる
+        #[arg(long = "plugin")]
+        plugins: Vec<String>,
+        /// 導入する内容を表示する
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// 正本の形式と参照を検査する
     Check {
         /// 結果を JSON で出す
@@ -113,6 +132,23 @@ fn main() -> ExitCode {
 fn run() -> Result<ExitCode> {
     let cli = Cli::parse();
     match cli.command {
+        Command::Detach { dry_run } => {
+            detach::detach(&find_root(&std::env::current_dir()?)?, dry_run)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Attach {
+            config,
+            plugins,
+            dry_run,
+        } => {
+            detach::attach(
+                &find_root(&std::env::current_dir()?)?,
+                config.as_deref(),
+                &plugins,
+                dry_run,
+            )?;
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Check { json, fix } => {
             let cwd = std::env::current_dir().context("今のディレクトリが分からない")?;
             let root = find_root(&cwd)?;
@@ -215,7 +251,11 @@ fn run() -> Result<ExitCode> {
             let cwd = std::env::current_dir().context("今のディレクトリが分からない")?;
             let found = repo::locate(&cwd)?;
             let info = instance::ensure_running(&found.toplevel, &found.common)?;
-            let url = format!("http://127.0.0.1:{}/", info.port);
+            let url = format!(
+                "http://127.0.0.1:{}{}/",
+                info.port,
+                worktree_prefix(&found.toplevel)
+            );
             open_browser(&url)?;
             println!("{url}");
             Ok(ExitCode::SUCCESS)
@@ -275,6 +315,9 @@ fn post_tool() -> Result<()> {
     };
     // worktree は今のディレクトリから探す。対象のファイルがその `docs/` の配下になければ何もしない。
     let Ok(root) = find_root(&cwd) else {
+        return Ok(());
+    };
+    let Some(_lock) = detach::installed_lock(&root)? else {
         return Ok(());
     };
     let (written, read) = touched(&json, &cwd, &root);
@@ -547,6 +590,13 @@ const SESSION_START_CONTEXT: &str = "owldex の MCP サーバーを今用意し�
 /// 失敗してもセッションは止めず、`systemMessage` でユーザーに示す。
 fn session_start() -> Result<()> {
     let input = hook_input().unwrap_or_default();
+    let dir = hook_dir(&input)?;
+    let Some(root) = find_root(&dir).ok().filter(|root| detach::attached(root)) else {
+        return Ok(());
+    };
+    let Some(_lock) = detach::installed_lock(&root)? else {
+        return Ok(());
+    };
     let mut messages = vec![];
     if matches!(input["source"].as_str(), Some("compact" | "clear")) {
         return cached_guidance(&input, "SessionStart");
@@ -567,19 +617,12 @@ fn session_start() -> Result<()> {
             )),
         }
     }
-    let dir = hook_dir(&input)?;
-    let root = find_root(&dir).ok();
-    let (manifests, errors) = root.as_ref().map_or_else(
-        || (vec![], vec![]),
-        |root| PluginHost::prepare_with_manifests(root),
-    );
-    if root.is_some() {
-        let guidance = guide::hook_instructions(&manifests);
-        context = Some(match context {
-            Some(reconnect) => format!("{reconnect}\n\n{guidance}"),
-            None => guidance,
-        });
-    }
+    let (manifests, errors) = PluginHost::prepare_with_manifests(&root);
+    let guidance = guide::hook_instructions(&manifests);
+    context = Some(match context {
+        Some(reconnect) => format!("{reconnect}\n\n{guidance}"),
+        None => guidance,
+    });
     if !errors.is_empty() {
         let mut message = "owldex: プラグインを用意できない。".to_string();
         for e in &errors {
@@ -617,6 +660,9 @@ fn cached_guidance(input: &serde_json::Value, event: &str) -> Result<()> {
     let Ok(root) = find_root(&dir) else {
         return Ok(());
     };
+    if !detach::attached(&root) {
+        return Ok(());
+    }
     let (manifests, warning) = match PluginHost::cached_manifests(&root) {
         Ok((manifests, missing)) if missing.is_empty() => (manifests, None),
         Ok((manifests, missing)) => (manifests, Some(missing.join(", "))),
@@ -639,6 +685,22 @@ fn cached_guidance(input: &serde_json::Value, event: &str) -> Result<()> {
     serde_json::to_writer(&mut out, &output)?;
     writeln!(out)?;
     Ok(())
+}
+
+fn worktree_prefix(root: &Path) -> String {
+    let Some(name) = repo::worktree_name(root) else {
+        return String::new();
+    };
+    let mut prefix = String::from("/w/");
+    for byte in name.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            prefix.push(char::from(byte));
+        } else {
+            use std::fmt::Write as _;
+            let _ = write!(prefix, "%{byte:02X}");
+        }
+    }
+    prefix
 }
 
 /// `docs/specs/` を持つディレクトリを、今のディレクトリから上にたどって探す。

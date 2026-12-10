@@ -23,6 +23,7 @@ asciidoc-html5.workspace = true
 maud.workspace = true
 similar.workspace = true
 zip.workspace = true
+sha2 = "0.10.9"
 
 [lints]
 workspace = true

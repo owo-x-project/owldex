@@ -143,9 +143,6 @@ fn serve(
     if let Some(rest) = path.strip_prefix("/assets/") {
         return asset(rest);
     }
-    if let Some(rest) = path.strip_prefix("/plugins/") {
-        return plugin_asset(daemon, rest);
-    }
     let (worktree, rest) = match path.strip_prefix("/w/") {
         Some(r) => match r.split_once('/') {
             Some((name, rest)) => (name.to_string(), format!("/{rest}")),
@@ -153,9 +150,15 @@ fn serve(
         },
         None => (String::new(), path.to_string()),
     };
+    if !daemon.lock().worktrees.contains_key(&worktree) {
+        crate::daemon::discover_worktrees(daemon);
+    }
     let Some(snap) = Snap::take(daemon, &worktree) else {
         return not_found();
     };
+    if let Some(rest) = rest.strip_prefix("/plugins/") {
+        return plugin_asset(snap.host.as_deref(), rest);
+    }
     let ctx = Ctx {
         daemon,
         snap,
@@ -181,6 +184,9 @@ fn serve(
     }
     if let Some(p) = rest.strip_prefix("/files/") {
         return ctx.file(p);
+    }
+    if let Some(p) = rest.strip_prefix("/shared/") {
+        return ctx.shared(p);
     }
     if let Some(format) = rest.strip_prefix("/export/") {
         return ctx.export(format);
@@ -235,11 +241,10 @@ fn asset(name: &str) -> Response {
 }
 
 /// プラグインの独自の部品の JS と CSS。
-fn plugin_asset(daemon: &Daemon, rest: &str) -> Response {
+fn plugin_asset(host: Option<&PluginHost>, rest: &str) -> Response {
     let Some((plugin, path)) = rest.split_once('/') else {
         return not_found();
     };
-    let host = daemon.lock().host.clone();
     let Some(host) = host else {
         return not_found();
     };
@@ -292,6 +297,9 @@ impl Snap {
     fn take(daemon: &Daemon, name: &str) -> Option<Self> {
         let state = daemon.lock();
         let wt = state.worktrees.get(name)?;
+        if !crate::detach::attached(&wt.root) {
+            return None;
+        }
         Some(Self {
             generation: daemon.ui_cache.generation(),
             name: name.to_string(),
@@ -300,7 +308,7 @@ impl Snap {
             code: wt.code.clone(),
             files: wt.files.clone(),
             index: wt.index.clone(),
-            host: state.host.clone(),
+            host: wt.host.clone(),
             others: state.others(),
             worktrees: state
                 .worktrees
@@ -841,7 +849,9 @@ impl Ctx<'_> {
                                 {
                                     reference::catalog(kind, table)
                                 } else {
-                                    fragment(host, plugin, f, &|id| self.requirement_url(id))
+                                    fragment(host, plugin, f, &self.snap.prefix(), &|id| {
+                                        self.requirement_url(id)
+                                    })
                                 }
                                 .into_string(),
                             )
@@ -1202,6 +1212,42 @@ impl Ctx<'_> {
             data,
         )
             .into_response()
+    }
+
+    fn shared(&self, p: &str) -> Response {
+        let wt_path = format!("docs/shared/{p}");
+        let content_type = content_type(p);
+        if !matches!(
+            content_type,
+            "image/svg+xml"
+                | "image/png"
+                | "image/jpeg"
+                | "image/gif"
+                | "image/webp"
+                | "text/markdown; charset=utf-8"
+        ) || !self.snap.files.contains(&wt_path)
+        {
+            return not_found();
+        }
+        let shared = self.snap.root.join("docs/shared");
+        let path = shared.join(p);
+        let (Ok(shared), Ok(path)) = (shared.canonicalize(), path.canonicalize()) else {
+            return not_found();
+        };
+        if !path.starts_with(shared) {
+            return not_found();
+        }
+        match std::fs::read(path) {
+            Ok(bytes) => (
+                [
+                    (header::CONTENT_TYPE, content_type),
+                    (header::CONTENT_SECURITY_POLICY, "sandbox"),
+                ],
+                bytes,
+            )
+                .into_response(),
+            Err(_) => not_found(),
+        }
     }
 
     /// `…/files/<パス>`。付随ファイルの表示を登録したプラグインがあればそれを、なければ中身を出す。
@@ -1616,7 +1662,7 @@ impl Ctx<'_> {
     }
 }
 
-fn collect_calls<'a>(blocks: &'a [Block], out: &mut Vec<&'a Block>) {
+pub(crate) fn collect_calls<'a>(blocks: &'a [Block], out: &mut Vec<&'a Block>) {
     for b in blocks {
         if matches!(b.kind, BlockKind::BlockMacro | BlockKind::Image) {
             out.push(b);
@@ -1635,7 +1681,13 @@ fn plugin_title(name: &str) -> String {
 }
 
 /// プラグインが返した表示を HTML にする。
-fn fragment(host: &PluginHost, plugin: &str, f: Fragment, req_url: part::RequirementUrl) -> Markup {
+fn fragment(
+    host: &PluginHost,
+    plugin: &str,
+    f: Fragment,
+    prefix: &str,
+    req_url: part::RequirementUrl,
+) -> Markup {
     match f {
         Fragment::Markup(m) => html! { div .plugin-markup { (PreEscaped(m)) } },
         Fragment::Table(t) => part::table(&t, req_url),
@@ -1658,7 +1710,7 @@ fn fragment(host: &PluginHost, plugin: &str, f: Fragment, req_url: part::Require
             let open = format!("<{tag} data-json=\"{}\"></{tag}>", attr_escape(&data));
             html! {
                 @for s in &scripts {
-                    script type="module" src={ "/plugins/" (plugin) "/" (s) } {}
+                    script type="module" src={ (prefix) "/plugins/" (plugin) "/" (s) } {}
                 }
                 (PreEscaped(open))
             }

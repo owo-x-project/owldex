@@ -277,6 +277,10 @@ pub fn estimate_repo(name: &str) -> (PathBuf, PathBuf, String) {
     std::fs::create_dir_all(main.join("src")).unwrap();
     std::fs::write(main.join("src/two.rs"), "// owldex-impl: a.two\n").unwrap();
     git(&main, &["add", "-A"]);
+    git(
+        &main,
+        &["add", "-f", "probe.wasm", "decisions.wasm", "estimate.wasm"],
+    );
     git(&main, &["commit", "-q", "-m", "estimate"]);
 
     let wt = main.with_file_name(format!(
@@ -359,6 +363,9 @@ pub fn git_repo(scene: &str, name: &str) -> PathBuf {
         )
         .unwrap();
     }
+    if !root.join("docs/owldex.toml").is_file() {
+        std::fs::write(root.join("docs/owldex.toml"), "").unwrap();
+    }
     git(&root, &["init", "-q", "-b", "main"]);
     git(&root, &["add", "-A"]);
     git(&root, &["commit", "-q", "-m", "init"]);
@@ -371,9 +378,15 @@ pub fn git_repo(scene: &str, name: &str) -> PathBuf {
     }
 }
 
-/// `<git の共通ディレクトリ>/owldex/`。
+/// Git の共通ディレクトリに対応する、OS の一時ディレクトリ内の実行時ファイルの場所。
 pub fn state_dir(main: &Path) -> PathBuf {
-    main.join(".git/owldex")
+    use sha2::{Digest, Sha256};
+    let common = main.join(".git");
+    let common = common.to_string_lossy();
+    #[cfg(windows)]
+    let common = common.replace('\\', "/");
+    let hash = Sha256::digest(common.as_bytes());
+    std::env::temp_dir().join(format!("owldex-{hash:x}"))
 }
 
 /// `daemon.json` のプロセス ID。

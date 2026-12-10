@@ -8,9 +8,8 @@
 使うプラグインと、自作のものの取得元（URL かパス）を `docs/owldex.toml` に書き、チームで同じプラグインを使う。
 プラグインごとの設定は `docs/owldex.toml` に書かず、設定が要るプラグインは自分の `docs/` の直下のディレクトリに持つ。
 
-[[plugin-host.storage]]wasm の実体はメインの worktree に 1 組だけ置く::
-プラグインの wasm と、コンパイル済みのキャッシュは、メインの worktree の `.owldex/plugins/` に置く。
-ほかの worktree には置かない。
+[[plugin-host.storage]]wasm とキャッシュは対象 worktree に置く::
+プラグインの wasm とコンパイル済みのキャッシュは、宣言した worktree の `.owldex/plugins/` に置く。
 
 [[plugin-host.official-fetch]]公式のプラグインは宣言から自動で取得する::
 宣言された公式のプラグインが手元になければ、owldex が取得する。

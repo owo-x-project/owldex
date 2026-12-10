@@ -1,6 +1,8 @@
 // Claude Code のステータスラインに、そのセッションの worktree の UI の URL を出す。
 // 常駐プロセスの daemon.json を読むだけで、常駐プロセスを起動しない。動いていなければ何も出さない。
 // ステータスラインのコマンドの出力は変えず、その下に 1 行を足す。
+import { createHash } from 'node:crypto'
+import { tmpdir } from 'node:os'
 import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 
@@ -14,7 +16,12 @@ const ACCENT = '#2f6fed'
 
 const uiUrl = atom({ plugin: 'owldex', key: 'uiUrl' } as const, null as UiUrl)
 
-type Repo = { common: string; name: string | undefined }
+type Repo = { common: string; root: string; name: string | undefined }
+
+export const daemonPath = (common: string) => {
+  const hash = createHash('sha256').update(common.replace(/\\/g, '/')).digest('hex')
+  return `${tmpdir()}/owldex-${hash}/daemon.json`
+}
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
@@ -25,21 +32,22 @@ export const register: Register = on => {
     // worktree の git の共通ディレクトリと名前を決める。リポジトリの外なら undefined。
     const locate = async (cwd: string): Promise<Repo | undefined> => {
       const ran = await $.process.run(
-        ['git', 'rev-parse', '--path-format=absolute', '--git-common-dir', '--git-dir'],
+        ['git', 'rev-parse', '--path-format=absolute', '--git-common-dir', '--git-dir', '--show-toplevel'],
         { cwd },
       )
       if (ran.exitCode !== 0) return undefined
-      const [common, gitDir] = ran.stdout.trim().split(/\r?\n/)
-      if (!common || !gitDir) return undefined
+      const [common, gitDir, root] = ran.stdout.trim().split(/\r?\n/)
+      if (!common || !gitDir || !root) return undefined
       // ほかの worktree の git のディレクトリは <共通ディレクトリ>/worktrees/<名前> にある。
       const name = gitDir === common ? undefined : gitDir.split('/').pop()
-      return { common, name }
+      return { common, root, name }
     }
 
-    const urlOf = async ({ common, name }: Repo): Promise<string | null> => {
+    const urlOf = async ({ common, root, name }: Repo): Promise<string | null> => {
       let port: unknown
       try {
-        port = JSON.parse(await $.fs.read(`${common}/owldex/daemon.json`)).port
+        await $.fs.read(`${root}/docs/owldex.toml`)
+        port = JSON.parse(await $.fs.read(daemonPath(common))).port
       } catch {
         return null
       }

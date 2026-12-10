@@ -63,7 +63,7 @@ Claude Code は、起動に失敗したプラグインの MCP サーバーに、
 `owldex mcp` は次の順に動く。
 
 . `CLAUDE_PROJECT_DIR` を含む worktree の直下と、git の共通ディレクトリを決める。
-. 常駐プロセスが動いていなければ起動し、常駐プロセスの SSE（`/events`）を開く（xref:../workspace/design.adoc[常駐と worktree の設計] を参照）。
+. 常駐プロセスが動いていなければ起動し、対象の worktree の SSE を開く（xref:../workspace/design.adoc[常駐と worktree の設計] を参照）。
 . 標準入出力の JSON-RPC で Claude Code と話し、ツールの一覧と呼び出しを常駐プロセスの HTTP に取り次ぐ。
 . Claude Code とつないだときに、常駐プロセスからツールの一覧、指示文、リソースの一覧を受け取り、つないでいる間はそれを返す。
 . SSE が切れたら（常駐プロセスが異常終了したら）、常駐プロセスを起動し直してつなぎ直す。
@@ -218,7 +218,7 @@ module は次のように動く。
 
 . セッションが始まったら、2 秒ごとに次を繰り返す。常駐プロセスは MCP サーバーと並んで起動するので、始まったときにはまだ動いていないことがある。
 .. セッションのプロジェクトの場所（`$.session.root()`）で `git rev-parse --path-format=absolute --git-common-dir --git-dir` を動かし、git の共通ディレクトリと、その worktree の git のディレクトリを知る。場所が変わったときだけ動かし直す。リポジトリの外なら URL はない。
-.. `<git の共通ディレクトリ>/owldex/daemon.json` を読み、待ち受けのポートを知る（xref:../workspace/design.adoc[常駐と worktree の設計] を参照）。読めなければ、常駐プロセスは動いていないので、URL はない。
+.. 対象の worktree に導入設定があるとき、OS の一時ディレクトリの `daemon.json` を読み、待ち受けのポートを知る（xref:../workspace/design.adoc[常駐と worktree の設計] を参照）。読めなければ、常駐プロセスは動いていないので、URL はない。
 .. URL を `http://127.0.0.1:<ポート>/` とする。git のディレクトリが共通ディレクトリと違えば、ほかの worktree なので、その名前（git のディレクトリの最後の要素）を `/w/<worktree の名前>/` の形で付ける（xref:../ui/design.adoc[UI の設計] の「URL」を参照）。
 .. URL が変わったら `$.state` に書く。
 . ステータスラインを描くとき（`ui.render` の `StatusLine`）に、URL があれば、ステータスラインのコマンドの出力の下に 1 行を足す。URL がなければ、何も変えない。

@@ -63,15 +63,14 @@ pub fn resync_now(daemon: &Daemon) {
     };
     let mut state = daemon.edit();
     let mut added = false;
-    for info in list {
-        if !state.worktrees.contains_key(&info.name) {
-            let wt = Worktree::load(
-                info.name.clone(),
-                info.root,
-                state.host.as_deref(),
-                &state.registry,
-            );
-            state.worktrees.insert(info.name, wt);
+    for info in list
+        .into_iter()
+        .filter(|w| crate::detach::attached(&w.root))
+    {
+        if let std::collections::btree_map::Entry::Vacant(entry) = state.worktrees.entry(info.name)
+        {
+            let wt = Worktree::load(entry.key().clone(), info.root);
+            entry.insert(wt);
             added = true;
         }
     }
@@ -259,22 +258,18 @@ impl Watcher {
         }
         changed.sort();
         changed.dedup();
+        if !crate::detach::attached(root) {
+            self.resync(0);
+            return;
+        }
         let mut state = self.daemon.edit();
-        let super::State {
-            host,
-            registry,
-            worktrees,
-            ..
-        } = &mut *state;
-        let Some(wt) = worktrees.get_mut(name) else {
+        let Some(wt) = state.worktrees.get_mut(name) else {
             return;
         };
-        wt.apply(&changed, host.as_deref(), registry);
-        let reload = name.is_empty() && changed.iter().any(|p| p == "docs/owldex.toml");
-        if reload {
-            let main = self.daemon.main.clone();
-            state.reload_plugins(&main);
+        if changed.iter().any(|p| p == "docs/owldex.toml") {
+            wt.reload_plugins();
         }
+        wt.apply(&changed);
         drop(state);
         self.daemon.notify(Notice::Changed {
             worktree: name.to_string(),
@@ -323,7 +318,7 @@ impl Watcher {
         let names: Vec<String> = state.worktrees.keys().cloned().collect();
         for name in names {
             let root = state.worktrees[&name].root.clone();
-            let wt = Worktree::load(name.clone(), root, state.host.as_deref(), &state.registry);
+            let wt = Worktree::load(name.clone(), root);
             state.worktrees.insert(name, wt);
         }
         let all: Roots = state
@@ -348,6 +343,11 @@ impl Watcher {
         let Ok(list) = repo::worktrees(&self.daemon.main) else {
             return;
         };
+        let all_names: BTreeSet<_> = list.iter().map(|w| w.name.clone()).collect();
+        let list: Vec<_> = list
+            .into_iter()
+            .filter(|w| crate::detach::attached(&w.root))
+            .collect();
         let names: BTreeSet<String> = list.iter().map(|w| w.name.clone()).collect();
         let mut added = vec![];
         let mut removed = vec![];
@@ -372,12 +372,7 @@ impl Watcher {
                 if let Some(old) = current {
                     removed.push(old);
                 }
-                let wt = Worktree::load(
-                    info.name.clone(),
-                    info.root.clone(),
-                    state.host.as_deref(),
-                    &state.registry,
-                );
+                let wt = Worktree::load(info.name.clone(), info.root.clone());
                 added.push((info.name.clone(), info.root.clone(), wt.files.clone()));
                 state.worktrees.insert(info.name, wt);
             }
@@ -399,19 +394,13 @@ impl Watcher {
         // 読んでいる間に変わったファイルを拾うため、見張りを足したあとで読み直す。
         for (name, root, _) in &added {
             let mut state = self.daemon.edit();
-            let super::State {
-                host,
-                registry,
-                worktrees,
-                ..
-            } = &mut *state;
-            if let Some(wt) = worktrees.get_mut(name) {
+            if let Some(wt) = state.worktrees.get_mut(name) {
                 let files = owldex_model::code_refs::tracked_files(root).unwrap_or_default();
                 let mut changed: Vec<String> =
                     files.symmetric_difference(&wt.files).cloned().collect();
                 changed.sort();
                 if !changed.is_empty() {
-                    wt.apply(&changed, host.as_deref(), registry);
+                    wt.apply(&changed);
                     let extra = wt.files.clone();
                     drop(state);
                     self.watch_worktree(name, root, &extra);
@@ -426,7 +415,7 @@ impl Watcher {
             .map(|entries| {
                 entries
                     .flatten()
-                    .any(|e| !names.contains(&e.file_name().to_string_lossy().into_owned()))
+                    .any(|e| !all_names.contains(&e.file_name().to_string_lossy().into_owned()))
             })
             .unwrap_or(false);
         if pending && retry < 20 {

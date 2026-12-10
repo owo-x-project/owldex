@@ -102,7 +102,7 @@ pub fn worktrees(any_root: &Path) -> Result<Vec<WorktreeInfo>> {
 }
 
 /// worktree の `.git` のファイルが指す `<共通ディレクトリ>/worktrees/<名前>` の名前。
-fn worktree_name(root: &Path) -> Option<String> {
+pub fn worktree_name(root: &Path) -> Option<String> {
     let text = std::fs::read_to_string(root.join(".git")).ok()?;
     let gitdir = text.lines().find_map(|l| l.strip_prefix("gitdir: "))?;
     Path::new(gitdir.trim())

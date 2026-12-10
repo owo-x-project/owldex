@@ -419,6 +419,7 @@ html.side-pinned #body { padding-left: 280px; }
   flex: 1 1 0;
   min-width: 0;
   overflow: auto;
+  container-type: inline-size;
   padding: 48px 56px 96px;
   scroll-padding-top: 24px;
 }
@@ -465,7 +466,7 @@ html.dragging { cursor: col-resize; user-select: none; }
   border-bottom: 1.5px solid transparent;
 }
 .panel-head .tabs a.current { color: var(--fg); border-bottom-color: var(--fg); }
-.panel-body { flex: 1; min-height: 0; overflow: auto; padding-bottom: 64px; }
+.panel-body { flex: 1; min-height: 0; overflow: auto; padding-bottom: 64px; container-type: inline-size; }
 .panel-body .code { font-size: 13px; }
 .plugin-side { padding: 0 32px; }
 
@@ -592,7 +593,24 @@ dt.req[data-folded] .req-title { color: var(--soft); }
 .doc a.cnt.on { color: var(--accent); }
 span.cnt { opacity: .6; }
 
+/* 表は本文の幅を超えて、本文の中心から左右へ、本文を置く領域の幅まで広げる。収まらなければ横にスクロールする。
+   --wide は本文を置く領域の幅で、専用ページのように本文自身が寸法の基準になるときも、その外側の幅を指す。 */
+@property --wide { syntax: "<length>"; inherits: true; initial-value: 100vw; }
+.doc { --wide: 100cqi; }
+.doc .table-wrap, .doc .std-table { max-width: 100%; overflow-x: auto; overflow-wrap: normal; }
+.doc:not(.reference-page) :is(.table-wrap, .std-table) {
+  position: relative; left: 50%; translate: -50%;
+  width: max-content; min-width: 100%; max-width: calc(var(--wide) - 4em);
+}
+/* 列が潰れるより前に、横にスクロールさせる。 */
+.doc table.tableblock :is(th, td) { min-width: 6em; }
+.std-table > table > tbody > tr > td:not(.nw, .num) { min-width: 8em; }
+/* 本文に置くプラグインの表示は、はみ出した表が切り取られないよう、表を含むときは描画を省かない。 */
+.plugin-view:has(.std-table) { content-visibility: visible; }
+
 /* 表は線を引かず、余白で分ける */
+.doc .table-wrap { margin: 0 0 1.5em; }
+.doc .table-wrap > table { margin: 0; }
 .doc table { border-collapse: collapse; width: 100%; margin: 0 0 1.5em; font-size: 15px; line-height: 1.8; }
 .doc th, .doc td { padding: 8px 14px 8px 0; text-align: left; vertical-align: top; }
 .doc th { font-weight: 500; color: var(--soft); }

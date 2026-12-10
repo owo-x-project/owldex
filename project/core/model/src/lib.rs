@@ -142,6 +142,7 @@ pub struct ListEntry {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReferenceKind {
     Xref,
+    Link,
     Include,
     Image,
 }
@@ -164,6 +165,10 @@ impl Reference {
                 None if self.target.ends_with(".adoc") => (self.target.as_str(), None),
                 None => ("", Some(self.target.as_str())),
             },
+            ReferenceKind::Link => self
+                .target
+                .split_once('#')
+                .map_or((self.target.as_str(), None), |(p, a)| (p, Some(a))),
             _ => (self.target.as_str(), None),
         }
     }

@@ -117,6 +117,7 @@ fn additional_context(out: &Output) -> String {
 fn 編集の直後のフックは_編集したファイルとそれを参照するファイルの問題を_check_と同じ形で返し_直さない()
  {
     let root = copy_fixture("move", "post-edit");
+    declare(&root, "");
     // A の一つめを消すと、B の参照が切れる。
     let a = root.join("docs/specs/a/index.adoc");
     let text = std::fs::read_to_string(&a)
@@ -141,6 +142,7 @@ fn 編集の直後のフックは_編集したファイルとそれを参照す�
 #[test]
 fn 編集の直後のフックは_問題がなければ何も返さない() {
     let root = copy_fixture("move", "post-edit-clean");
+    declare(&root, "");
     let a = root.join("docs/specs/a/index.adoc");
     let text = std::fs::read_to_string(&a)
         .unwrap()
@@ -175,6 +177,7 @@ fn 編集の直後のフックは_問題がなければ何も返さない() {
 #[test]
 fn シェルのコマンドの直後のフックは_その間に書かれたファイルと消されたファイルの問題を返す() {
     let root = copy_fixture("move", "post-tool-bash");
+    declare(&root, "");
     let a = root.join("docs/specs/a/index.adoc");
     let text = std::fs::read_to_string(&a)
         .unwrap()
@@ -193,6 +196,7 @@ fn シェルのコマンドの直後のフックは_その間に書かれたフ�
     );
 
     let root = copy_fixture("move", "post-tool-bash-rm");
+    declare(&root, "");
     std::fs::remove_dir_all(root.join("docs/specs/b")).unwrap();
     let out = post_tool(
         &root,

@@ -178,7 +178,7 @@ fn plan_の検査の結果に_plan_の規則の名前を付けて返す() {
 
 // owldex-test: plugin-host.storage
 #[test]
-fn ほかの_worktree_もメインの_worktree_の宣言と置き場を使う() {
+fn worktree_ごとに自分の宣言と置き場を使う() {
     let main = plans_repo();
     let linked = main.with_file_name(format!(
         "{}-linked",
@@ -211,15 +211,34 @@ fn ほかの_worktree_もメインの_worktree_の宣言と置き場を使う() 
     std::fs::write(linked.join("docs/owldex.toml"), "").unwrap();
 
     let host = PluginHost::load(&linked).unwrap();
-    assert_eq!(host.manifests().count(), 1);
-    assert!(cache(&main, ".cwasm").is_file());
+    assert_eq!(host.manifests().count(), 0);
     assert!(!linked.join(".owldex").exists());
+    assert_eq!(PluginHost::load(&main).unwrap().manifests().count(), 1);
+    assert!(cache(&main, ".cwasm").is_file());
 
     // 検査は、ほかの worktree のファイルを見る。
     std::fs::remove_file(linked.join("docs/plans/main/phase-02-discussion-b--after-side-01.md"))
         .unwrap();
     let ws = Arc::new(Workspace::load(&linked).unwrap());
-    assert_eq!(host.check(&linked, ws, Arc::default()).unwrap(), vec![]);
+    assert!(
+        host.check(&linked, ws.clone(), Arc::default())
+            .unwrap()
+            .is_empty()
+    );
+    std::fs::copy(
+        main.join("docs/owldex.toml"),
+        linked.join("docs/owldex.toml"),
+    )
+    .unwrap();
+    let host = PluginHost::load(&linked).unwrap();
+    assert_eq!(host.manifests().count(), 1);
+    assert!(cache(&linked, ".cwasm").is_file());
+    assert!(
+        host.check(&linked, ws, Arc::default())
+            .unwrap()
+            .iter()
+            .all(|f| f.rule != "plan/after-target")
+    );
 }
 
 /// plan の wasm を `server` の `/plan.wasm` で配り、`docs/owldex.toml` で `url` に宣言した一式。

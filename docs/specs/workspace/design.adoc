@@ -4,10 +4,10 @@
 
 == 状態の置き場
 
-すべての worktree から同じ場所になる git の共通ディレクトリ（`git rev-parse --git-common-dir`）に置く。
+git の共通ディレクトリの絶対パスを SHA-256 で識別し、OS の一時ディレクトリに置く。
 
 ----
-<git の共通ディレクトリ>/owldex/
+<OS の一時ディレクトリ>/owldex-<SHA-256>/
 ├── daemon.lock   OS のファイルロック。持てるのは 1 プロセスだけ
 ├── daemon.json   待ち受けのポート、プロセス ID、owldex の版
 └── next-version  入れ替わる先の owldex の版。入れ替わりの間だけ置く
@@ -19,7 +19,7 @@
 
 . Claude Code が MCP サーバー（`owldex mcp`）を起動すると、MCP サーバーは錠が取れるかを確かめる。取れれば、常駐プロセス（`owldex daemon`）を呼んだプロセスから切り離して起動する。錠はほかのプロセスが持っていれば、そのまま進む。
 . 起動した常駐プロセスは、錠を取り、localhost のポートを 1 つ待ち受けてから `daemon.json` を書く。錠を取れなければ、ほかの常駐プロセスが動いているので、何もせずに終わる。並んで起動しても、錠を取れるのは 1 つだけである。
-. MCP サーバーは、`daemon.json` のポートの SSE（`/events`）を開いたままにし、その接続が続く間をセッションとする（xref:../claude-code/design.adoc[Claude Code との統合の設計] を参照）。
+. MCP サーバーは、`daemon.json` のポートの SSE（メインは `/events`、ほかは `/w/<名前>/events`）を開いたままにし、その接続が続く間をセッションとする（xref:../claude-code/design.adoc[Claude Code との統合の設計] を参照）。
 . Claude Code が終わると、MCP サーバーも終わり、接続が切れる。Claude Code が異常終了しても、OS が MCP サーバーの接続を閉じる。
 . 常駐プロセスは、MCP サーバーの接続も UI の接続もない状態が 10 秒続いたら止まる。止まると決めたら新しい接続を受けず、`daemon.json` を消してから終わる。錠は、プロセスが終わると OS が放す。
 
@@ -58,8 +58,8 @@ MCP サーバーと `owldex webui` は、つなぐ前に `daemon.json` の配布
 |===
 |パス |働き
 
-|`/events`
-|SSE。開いている間を MCP サーバーか UI の接続とする。ファイルが変わったこと（`changed`）と、worktree が加わったか消えたこと（`worktrees`）を知らせる
+|`/events`、`/w/<名前>/events`
+|対象 worktree の SSE。開いている間を MCP サーバーか UI の接続とする。ファイルが変わったこと（`changed`）と、worktree が加わったか消えたこと（`worktrees`）を知らせる
 
 |`/api/tools`
 |MCP のツールの一覧、サーバーの指示文、リソースの一覧を返す
@@ -87,13 +87,13 @@ MCP サーバーと `owldex webui` は、つなぐ前に `daemon.json` の配布
 == worktree の追従
 
 常駐プロセスは `<git の共通ディレクトリ>/worktrees/` を見張り、worktree の追加と削除を知る。
-その中が変わったら `git worktree list --porcelain` で一覧を取り直し、加わった worktree を読んで見張り、消えた worktree を手放す。
+その中が変わったら `git worktree list --porcelain` で一覧を取り直し、導入済みの worktree を読んで見張り、消えた worktree を手放す。
 `worktrees/` にあるのに一覧にまだ出ない worktree は、作られている途中なので、少し待って取り直す。
 
 worktree の名前は、その worktree の `.git` のファイルが指す `<git の共通ディレクトリ>/worktrees/<名前>` の名前とする。
-worktree ごとに、文書モデル、コードからの参照、検索の索引、検査の結果を持つ。
+worktree ごとに、プラグイン、文書モデル、コードからの参照、検索の索引、検査の結果を持つ。
 加わった worktree のファイルも、次の「ファイルの見張り」のとおりに見張る。
-これで xref:requirements.adoc#workspace.all-worktrees[すべての worktree を受け持つこと] を満たす。
+これで xref:requirements.adoc#workspace.all-worktrees[導入済みの worktree を受け持つこと] を満たす。
 
 == ファイルの見張り
 
@@ -108,7 +108,7 @@ git が無視するディレクトリ（ビルドの出力や依存のパッケ�
 . 見張っているディレクトリが消えたら、見張りから外す。
 
 ディレクトリの中を読むときは、`.git` を持つディレクトリ（入れ子のリポジトリや worktree）には入らない。
-変更を見落としたと `notify` が知らせたときは、すべての worktree を読み直す。
+変更を見落としたと `notify` が知らせたときは、導入済みの worktree を読み直す。
 
 変わったファイルは、次のように扱う。
 
@@ -117,7 +117,7 @@ git が無視するディレクトリ（ビルドの出力や依存のパッケ�
 |ファイル |扱い
 
 |`docs/owldex.toml`
-|プラグインを読み直す。つないでいる MCP サーバーのツールの一覧、指示文、リソースの一覧は変えない（xref:../claude-code/design.adoc[Claude Code との統合の設計] を参照）
+|対象のプラグインを読み直す。設定がなくなったら、その worktree の監視と接続を終了する。つないでいる MCP サーバーのツールの一覧、指示文、リソースの一覧は変えない（xref:../claude-code/design.adoc[Claude Code との統合の設計] を参照）
 
 |`docs/` の配下のほかのファイル
 |文書モデルの中でそのファイルを読み直すか消し、検査し直す（xref:../check/index.adoc#check.speed[すぐに結果を返す] を参照）

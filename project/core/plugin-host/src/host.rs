@@ -191,7 +191,9 @@ impl Source {
                 let len = r.target.chars().count().max(1);
                 out.push(host::Reference {
                     kind: match r.kind {
-                        ModelReferenceKind::Xref => host::ReferenceKind::Xref,
+                        ModelReferenceKind::Xref | ModelReferenceKind::Link => {
+                            host::ReferenceKind::Xref
+                        }
                         ModelReferenceKind::Include => host::ReferenceKind::Include,
                         ModelReferenceKind::Image => host::ReferenceKind::Image,
                     },

@@ -341,14 +341,9 @@ async fn worktree_events(
 }
 
 /// SSE。対象の worktree の導入設定がなくなったときに接続を終了する。
+/// 起動直後は読み込みの間ずっと状態の錠がふさがるので、接続を先に受けてから worktree を確かめる。
+/// 確かめる前に応答しないと、プラグインのコンパイルが長い回に MCP サーバーが待ちきれない。
 async fn events(daemon: Arc<Daemon>, name: &str) -> Response {
-    if !daemon.lock().worktrees.contains_key(name) {
-        watch::resync_now(&daemon);
-    }
-    let root = daemon.lock().worktrees.get(name).map(|w| w.root.clone());
-    let Some(root) = root.filter(|root| crate::detach::attached(root)) else {
-        return (StatusCode::NOT_FOUND, "導入されていない worktree").into_response();
-    };
     {
         let mut c = daemon.conns();
         if c.stopping {
@@ -360,8 +355,23 @@ async fn events(daemon: Arc<Daemon>, name: &str) -> Response {
     let guard = ConnGuard(daemon.clone());
     let mut notices = daemon.notices.subscribe();
     let (tx, rx) = tokio::sync::mpsc::channel(16);
+    let name = name.to_string();
     tokio::spawn(async move {
         let _guard = guard;
+        let lookup = daemon.clone();
+        let root = tokio::task::spawn_blocking(move || {
+            if !lookup.lock().worktrees.contains_key(&name) {
+                watch::resync_now(&lookup);
+            }
+            lookup.lock().worktrees.get(&name).map(|w| w.root.clone())
+        })
+        .await
+        .ok()
+        .flatten();
+        // 導入されていない worktree なら、何も送らずに閉じる。
+        let Some(root) = root.filter(|root| crate::detach::attached(root)) else {
+            return;
+        };
         let mut tick = tokio::time::interval(Duration::from_secs(1));
         while crate::detach::attached(&root) {
             tokio::select! {

@@ -1,8 +1,6 @@
 // Claude Code のステータスラインに、そのセッションの worktree の UI の URL を出す。
 // 常駐プロセスの daemon.json を読むだけで、常駐プロセスを起動しない。動いていなければ何も出さない。
 // ステータスラインのコマンドの出力は変えず、その下に 1 行を足す。
-import { createHash } from 'node:crypto'
-import { tmpdir } from 'node:os'
 import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 
@@ -18,9 +16,15 @@ const uiUrl = atom({ plugin: 'owldex', key: 'uiUrl' } as const, null as UiUrl)
 
 type Repo = { common: string; root: string; name: string | undefined }
 
-export const daemonPath = (common: string) => {
-  const hash = createHash('sha256').update(common.replace(/\\/g, '/')).digest('hex')
-  return `${tmpdir()}/owldex-${hash}/daemon.json`
+/**
+ * 常駐プロセスの daemon.json の場所。本体と同じく、git の共通ディレクトリの SHA-256 で
+ * OS の一時ディレクトリ（`temp`）の下を決める。
+ */
+export const daemonPath = async (common: string, temp: string) => {
+  const bytes = new TextEncoder().encode(common.replace(/\\/g, '/'))
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+  const hash = [...digest].map(b => b.toString(16).padStart(2, '0')).join('')
+  return `${temp.replace(/[\\/]+$/, '')}/owldex-${hash}/daemon.json`
 }
 
 export const register: Register = on => {
@@ -43,11 +47,24 @@ export const register: Register = on => {
       return { common, root, name }
     }
 
+    // 本体（Rust の std::env::temp_dir）と同じ順で、OS の一時ディレクトリを決める。
+    const tempDir = async (windows: boolean): Promise<string> => {
+      if (!windows) return (await $.env.get('TMPDIR')) ?? '/tmp'
+      return (
+        (await $.env.get('TMP')) ??
+        (await $.env.get('TEMP')) ??
+        (await $.env.get('USERPROFILE')) ??
+        (await $.env.get('SystemRoot')) ??
+        'C:\\Windows'
+      )
+    }
+
     const urlOf = async ({ common, root, name }: Repo): Promise<string | null> => {
       let port: unknown
       try {
         await $.fs.read(`${root}/docs/owldex.toml`)
-        port = JSON.parse(await $.fs.read(daemonPath(common))).port
+        const temp = await tempDir(/^[A-Za-z]:/.test(common))
+        port = JSON.parse(await $.fs.read(await daemonPath(common, temp))).port
       } catch {
         return null
       }

@@ -28,7 +28,12 @@ impl Job {
     }
 
     pub fn interval(&self) -> String {
-        display(&self.data["trigger"]["expression"])
+        let trigger = &self.data["trigger"];
+        if trigger["type"].as_str() == Some("cron") {
+            display(&trigger["expression"])
+        } else {
+            "なし".into()
+        }
     }
 }
 

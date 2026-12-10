@@ -4,10 +4,10 @@ rem owldex launcher for cmd and PowerShell. Keep this file ASCII only:
 rem cmd reads batch files in the console code page.
 rem The version and the checksum are written at release time.
 setlocal
-set "OWLDEX_VERSION=0.2.0"
+set "OWLDEX_VERSION=0.3.1"
 set "OWLDEX_RELEASE_VERSION=%OWLDEX_VERSION%"
 set "OWLDEX_BASE_URL=https://github.com/owo-x-project/owldex/releases/download"
-set "OWLDEX_SHA256=ced4d602e091a76b512f30253be099f28a9cae0c692fae3ab7c968ea19a54b32"
+set "OWLDEX_SHA256=d6dfab7bf007d720940705b2765b279616c87b904b048b8016bf789fb14a1e88"
 
 rem Hooks only run in a project that has owldex installed.
 if /i not "%~1"=="hook" goto platform

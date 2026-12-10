@@ -39,7 +39,7 @@ pub struct Declaration {
     pub source: Source,
 }
 
-/// 対象 worktree の `docs/owldex.toml` から宣言を読む。ファイルがなければ空。
+/// `root`（worktree の直下）の `docs/owldex.toml` から宣言を読む。ファイルがなければ空。
 pub fn read_declarations(root: &Path) -> Result<Vec<Declaration>, Error> {
     let path = root.join("docs").join("owldex.toml");
     let text = match std::fs::read_to_string(&path) {

@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, path::PathBuf};
 use owldex_search::{Index, Query, search_worktrees};
 use serde_json::{Value, json};
 
-use super::State;
+use super::{State, Worktree};
 use crate::report;
 
 /// 検索の `worktree:` で、メインの worktree を指す名前。
@@ -50,8 +50,8 @@ fn search_properties() -> serde_json::Map<String, Value> {
     p
 }
 
-/// ツールの一覧。本体のツールと、有効なプラグインのコマンド。
-pub fn list(wt: &super::Worktree) -> Vec<Value> {
+/// ツールの一覧。本体のツールと、`wt` の worktree で有効なプラグインのコマンド。
+pub fn list(wt: &Worktree) -> Vec<Value> {
     let mut not = search_properties();
     not.remove("worktree");
     let mut search = search_properties();
@@ -154,8 +154,8 @@ pub fn instructions(_state: &State) -> String {
     crate::guide::MCP_INSTRUCTIONS.to_string()
 }
 
-/// リソースの一覧と中身。
-pub fn resources(wt: &super::Worktree) -> Vec<Value> {
+/// リソースの一覧と中身。`wt` の worktree で有効なプラグインの案内を含める。
+pub fn resources(wt: &Worktree) -> Vec<Value> {
     crate::guide::resources(wt.host.iter().flat_map(|h| h.manifests()))
 }
 

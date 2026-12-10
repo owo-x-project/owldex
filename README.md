@@ -1,6 +1,6 @@
 # owldex
 
-owldex は、リポジトリの正本（今の事実を書いた仕様）を `docs/specs/` に AsciiDoc で置き、検査、検索、専用の UI での閲覧と差分の確認をできるようにする Claude Code のプラグインです。
+owldex は、リポジトリの正本（合意したあるべき姿を書いた仕様）を `docs/specs/` に AsciiDoc で置き、検査、検索、専用の UI での閲覧と差分の確認をできるようにする Claude Code のプラグインです。
 AI は普段の作業と同じく grep と Edit で正本を読み書きし、owldex は書いた直後に規約と参照の誤りを知らせます。
 人は UI から正本を調べ、worktree ごとの違いを見比べられます。
 

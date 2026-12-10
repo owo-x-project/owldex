@@ -681,7 +681,11 @@ impl Ctx<'_> {
             .ok()
             .filter(|_| self.snap.files.contains(current))
             .unwrap_or_default();
+        // submodule の中は、コミットの版と比べない（git の履歴から submodule の版をたどらない）。
         let lines = match target {
+            Some(Target::Ref(_)) if repo::in_submodule(&self.snap.root, current) => {
+                diff::plain_lines(&text)
+            }
             Some(t) => diff::lines(&self.old_text(t, current).0.unwrap_or_default(), &text),
             None => diff::plain_lines(&text),
         };

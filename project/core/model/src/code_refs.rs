@@ -286,29 +286,11 @@ fn strip_opener(s: &str) -> Option<&str> {
 }
 
 /// `root` の worktree で git が無視していないファイル。`root` の直下からのパス。
+/// submodule の中は、その submodule で git が無視していないファイルを含める。
 /// git の管理の外なら、`.git` を除くすべて。
 pub fn tracked_files(root: &Path) -> Result<BTreeSet<String>, Error> {
-    let output = std::process::Command::new("git")
-        .args([
-            "ls-files",
-            "-z",
-            "--cached",
-            "--others",
-            "--exclude-standard",
-        ])
-        .current_dir(root)
-        .output();
-    if let Ok(out) = output
-        && out.status.success()
-    {
-        return Ok(out
-            .stdout
-            .split(|b| *b == 0)
-            .filter(|p| !p.is_empty())
-            .filter_map(|p| std::str::from_utf8(p).ok())
-            .filter(|p| root.join(p).is_file())
-            .map(str::to_string)
-            .collect());
+    if let Some(files) = git_files(root) {
+        return Ok(files);
     }
     let io = |path: &Path| {
         let path = path.to_path_buf();
@@ -338,4 +320,43 @@ pub fn tracked_files(root: &Path) -> Result<BTreeSet<String>, Error> {
         }
     }
     Ok(files)
+}
+
+/// `git ls-files --cached --others --exclude-standard` の一覧。git の管理の外なら `None`。
+/// `--recurse-submodules` は `--others` と一緒に使えないので、submodule ごとにその中で同じコマンドを動かし、
+/// submodule の場所を前に付けて足す。中身を取得していない submodule は空として扱う。
+// owldex-impl: workspace.submodules
+fn git_files(root: &Path) -> Option<BTreeSet<String>> {
+    let out = std::process::Command::new("git")
+        .args([
+            "ls-files",
+            "-z",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+        ])
+        .current_dir(root)
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()
+        .filter(|out| out.status.success())?;
+    let mut files = BTreeSet::new();
+    for p in out
+        .stdout
+        .split(|b| *b == 0)
+        .filter_map(|p| std::str::from_utf8(p).ok())
+        .filter(|p| !p.is_empty())
+    {
+        let full = root.join(p);
+        if full.is_file() {
+            files.insert(p.to_string());
+        } else if !p.ends_with('/') && full.is_dir() && full.join(".git").exists() {
+            // 末尾に `/` のないディレクトリは、索引にある submodule。
+            // 末尾に `/` のあるもの（管理されていない入れ子のリポジトリ）には入らない。
+            if let Some(inner) = git_files(&full) {
+                files.extend(inner.into_iter().map(|f| format!("{p}/{f}")));
+            }
+        }
+    }
+    Some(files)
 }

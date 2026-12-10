@@ -317,14 +317,22 @@ fn count(icon: &str, n: usize, tip: &str, url: Option<String>, on: bool) -> Node
     Node::Element(el)
 }
 
-/// 表を、横にスクロールできる枠で包む。
+/// 表を、横にスクロールできる枠で包む。差分の印は、枠に切り取られないよう枠に移す。
 fn wrap_tables(nodes: &mut [Node]) {
+    const MARKS: [&str; 3] = ["diff-ins", "diff-del", "diff-mod"];
     for n in nodes.iter_mut() {
         let Node::Element(e) = n else { continue };
         wrap_tables(&mut e.children);
         if e.name == "table" && e.has_class("tableblock") {
             let mut div = Element::new("div");
             div.set_attr("class", "table-wrap");
+            let classes = e.attr("class").unwrap_or_default().to_string();
+            let (marks, rest): (Vec<&str>, Vec<&str>) =
+                classes.split_whitespace().partition(|c| MARKS.contains(c));
+            for mark in marks {
+                div.add_class(mark);
+            }
+            e.set_attr("class", &rest.join(" "));
             div.children
                 .push(Node::Element(std::mem::replace(e, Element::new("table"))));
             *e = div;
@@ -458,5 +466,22 @@ mod tests {
         );
         assert!(out.contains("href=\"?code=impl:ui.diff\""), "{out}");
         assert!(!out.contains("code=test:ui.diff"), "{out}");
+    }
+
+    #[test]
+    fn 表を枠で包み_差分の印を枠に移す() {
+        let mut nodes = html::parse(
+            "<table class=\"tableblock frame-all diff-mod\"><tr><td>a</td></tr></table>",
+        );
+        let c = BTreeMap::new();
+        let p = BTreeMap::new();
+        decorate(&mut nodes, &decor(&c, &p));
+        let out = html::to_html(&nodes);
+        assert!(
+            out.starts_with(
+                "<div class=\"table-wrap diff-mod\"><table class=\"tableblock frame-all\">"
+            ),
+            "{out}"
+        );
     }
 }

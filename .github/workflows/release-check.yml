@@ -79,6 +79,7 @@ jobs:
         shell: pwsh
         run: |
           $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -notmatch '\\Git\\' }) -join ';'
+          if (Get-Command git.exe -ErrorAction SilentlyContinue) { throw "git が見つかる" }
           if (Get-Command sh -ErrorAction SilentlyContinue) { throw "sh が見つかる" }
           if (Get-Command curl.exe -ErrorAction SilentlyContinue | Where-Object { $_.Source -match '\\Git\\' }) { throw "Git の curl が見つかる" }
           $hook = (Get-Content "$env:CLAUDE_PLUGIN_ROOT/hooks/hooks.json" -Raw | ConvertFrom-Json).hooks.SessionStart[0].hooks[0].command
@@ -87,15 +88,27 @@ jobs:
           Invoke-Expression $hook
 
       - name: 実行ファイルと公式のプラグインを取得できている
+        env:
+          NO_GIT_BASH: ${{ matrix.no_git_bash || false }}
         run: |
           exe=owldex
           [ "$RUNNER_OS" = Windows ] && exe=owldex.exe
           ls -la "$CLAUDE_PLUGIN_DATA/$VERSION"
           test -f "$CLAUDE_PLUGIN_DATA/$VERSION/$exe"
-          ls -la "$CLAUDE_PROJECT_DIR/.owldex/plugins"
+          if [ "$NO_GIT_BASH" = true ]; then
+            # フックから git を起動できないため、作業ツリーのキャッシュを使う。
+            dir="$CLAUDE_PROJECT_DIR/.owldex/plugins"
+            test ! -e "$CLAUDE_PROJECT_DIR/.git/owldex/plugins"
+          else
+            dir="$CLAUDE_PROJECT_DIR/.git/owldex/plugins"
+            test ! -e "$CLAUDE_PROJECT_DIR/.owldex"
+          fi
+          ls -la "$dir"
           for p in plan decisions estimate diagram pdf events batch; do
-            test -f "$CLAUDE_PROJECT_DIR/.owldex/plugins/$p.wasm"
-            jq -e --arg version "$VERSION" '.source.version == $version' "$CLAUDE_PROJECT_DIR/.owldex/plugins/$p.manifest.json"
+            wasm=("$dir/$p".*.wasm)
+            test "${#wasm[@]}" -eq 1
+            test -f "${wasm[0]}"
+            jq -e --arg version "$VERSION" '.source.version == $version' "${wasm[0]%.wasm}.manifest.json"
           done
       - name: MCP サーバーの宣言のコマンドがツールの一覧を返す
         run: |

@@ -108,8 +108,8 @@ xref:../conventions/index.adoc#conventions.code-reference[コードからは `ow
 
 === 調べるファイル
 
-`docs/` の外にあって、git が無視していないすべてのファイルを調べる。
-ファイルの一覧は `git ls-files --cached --others --exclude-standard` で取る。
+`docs/` の外にあって、git が無視していないすべてのファイルを調べる。submodule の中のファイルも含める。
+ファイルの一覧の取り方は xref:../workspace/design.adoc[常駐と worktree の設計] の「git の使い方」にある。
 先頭の 8 KiB に NUL のバイトがあるファイルと、UTF-8 として読めないファイルは飛ばす。
 
 === 見分け方

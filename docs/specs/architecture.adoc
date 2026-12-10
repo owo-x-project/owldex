@@ -68,7 +68,11 @@ image::owldex.component.d2[owldex の構成要素と依存]
 
 |`.owldex/`
 |しない
-|worktree ごとの書き出し結果、一時ファイル、プラグインの wasm
+|worktree ごとの書き出し結果と一時ファイル
+
+|`<git の共通ディレクトリ>/owldex/`
+|しない（`.git` の中）
+|すべての worktree で共有するプラグインの wasm。git の共通ディレクトリは、リポジトリの `.git` で、どの worktree から見ても同じ場所になる
 
 |`<OS の一時ディレクトリ>/owldex-<SHA-256>/`
 |しない

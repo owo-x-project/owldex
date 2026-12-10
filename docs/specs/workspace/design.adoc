@@ -107,7 +107,11 @@ git が無視するディレクトリ（ビルドの出力や依存のパッケ�
 . 見張っているディレクトリの中に新しいファイルやディレクトリができたら、`git check-ignore` で無視されるかを確かめる。無視されるものは扱わない。無視されないディレクトリは見張りに足し、その中を読む。
 . 見張っているディレクトリが消えたら、見張りから外す。
 
-ディレクトリの中を読むときは、`.git` を持つディレクトリ（入れ子のリポジトリや worktree）には入らない。
+ディレクトリの中を読むときは、`.git` を持つディレクトリ（入れ子のリポジトリや worktree）には入らない。ただし、索引にある submodule には入る。
+submodule の中のパスを git が無視するかは、その submodule の中で確かめる。
+ファイルの一覧も submodule の中を含めて取る（次の「git の使い方」を参照）ので、コードからの参照、検索、UI、プラグインが読める範囲も submodule の中に及ぶ。
+これで xref:requirements.adoc#workspace.submodules[submodule の中も worktree の一部として扱うこと] を満たす。
+見張りは 1 つずつ足さず、その時に足すディレクトリをまとめて 1 回で足す（外すときも同じ）。macOS の FSEvents は見張るディレクトリを変えるたびに監視の流れを作り直すので、1 つずつ足すと、ディレクトリの多いリポジトリでは見張りを始めるまでに数十秒かかる。
 変更を見落としたと `notify` が知らせたときは、導入済みの worktree を読み直す。
 
 変わったファイルは、次のように扱う。
@@ -117,7 +121,7 @@ git が無視するディレクトリ（ビルドの出力や依存のパッケ�
 |ファイル |扱い
 
 |`docs/owldex.toml`
-|対象のプラグインを読み直す。設定がなくなったら、その worktree の監視と接続を終了する。つないでいる MCP サーバーのツールの一覧、指示文、リソースの一覧は変えない（xref:../claude-code/design.adoc[Claude Code との統合の設計] を参照）
+|その worktree のプラグインを読み直し、その worktree をすべて検査し直す。設定がなくなったら、その worktree の監視と接続を終了する。つないでいる MCP サーバーのツールの一覧、指示文、リソースの一覧は変えない（xref:../claude-code/design.adoc[Claude Code との統合の設計] を参照）
 
 |`docs/` の配下のほかのファイル
 |文書モデルの中でそのファイルを読み直すか消し、検査し直す（xref:../check/index.adoc#check.speed[すぐに結果を返す] を参照）
@@ -148,10 +152,13 @@ git が無視するディレクトリ（ビルドの出力や依存のパッケ�
 |`git rev-parse --path-format=absolute --show-toplevel --git-common-dir`
 
 |プラグインが読めるファイル、見張るディレクトリ、コードからの参照を拾うファイル（git が無視していないファイル）
-|`git ls-files --cached --others --exclude-standard`
+|`git ls-files --cached --others --exclude-standard`。一覧に出た submodule ごとに、その中で同じコマンドを動かして足す（`--recurse-submodules` は `--others` と一緒に使えない）
+
+|新しくできた `.git` を持つディレクトリが submodule か
+|`git ls-files --stage -- <パス>`
 
 |新しくできたファイルやディレクトリを扱うか
-|`git check-ignore --stdin`
+|`git check-ignore --stdin`。submodule の中のパスは、その submodule の中で動かす
 
 |worktree の一覧
 |`git worktree list --porcelain`

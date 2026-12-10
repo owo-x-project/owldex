@@ -8,7 +8,7 @@ mechanism = 1
 ["lightweight"]
 note = "軽さの方針。作業は古い版の片付けや常駐の止め方の要件で数える"
 
-["facts-only"]
+["intended-state"]
 note = "正本の書き方の方針。AI に教える文は正本の書き方の要件で数える"
 
 ["human-and-ai"]

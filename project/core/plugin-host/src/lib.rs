@@ -22,6 +22,7 @@ use wasmtime::{
     component::{Component, HasSelf, Linker},
 };
 
+pub use cache::{cache_file, plugin_dir};
 pub use declaration::{
     Declaration, OFFICIAL_PLUGINS, Source, parse as parse_declarations, read_declarations,
 };
@@ -297,9 +298,35 @@ impl Fragment {
 }
 
 impl PluginHost {
-    /// 対象の worktree の宣言とキャッシュからプラグインを読み込む。
+    /// `root`（`docs/` を持つ worktree の直下）の `docs/owldex.toml` が宣言するプラグインを、
+    /// git の共通ディレクトリの `owldex/plugins/` から読み込む。パスの宣言は `root` から読む。
+    // owldex-impl: plugin-host.per-worktree
     pub fn load(root: &Path) -> Result<Self, Error> {
-        Self::load_declared(root, &read_declarations(root)?)
+        let declarations = read_declarations(root)?;
+        Self::load_declared(root, &declarations)
+    }
+
+    /// `root` の `docs/owldex.toml` が宣言するプラグインを見分ける値。同じ値の worktree は、
+    /// 読み込んだプラグインを共有できる。公式と URL は取得元から、パスは宣言の先の wasm の中身から作る。
+    /// 同じプロセスの中だけで比べる値で、ファイルには書かない。
+    pub fn identity(root: &Path) -> Result<Vec<(String, u64)>, Error> {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        read_declarations(root)?
+            .into_iter()
+            .map(|decl| {
+                let mut h = DefaultHasher::new();
+                match &decl.source {
+                    Source::Path(p) => {
+                        let path = root.join(p);
+                        std::fs::read(&path)
+                            .map_err(|e| Error::io(&path, e))?
+                            .hash(&mut h);
+                    }
+                    source => format!("{source:?}").hash(&mut h),
+                }
+                Ok((decl.name, h.finish()))
+            })
+            .collect()
     }
 
     /// 現在の入力と準備済みの wasm だけを読み、ファイルへ書き込まない。
@@ -319,7 +346,8 @@ impl PluginHost {
         Ok(host)
     }
 
-    /// 宣言されたプラグインの取得とコンパイルを済ませる。
+    /// `root` の `docs/owldex.toml` が宣言するプラグインの取得とコンパイルを済ませる。
+    /// 1 つが失敗しても残りを続け、誤りをすべて返す。起動時のフックが使う。
     pub fn prepare(root: &Path) -> Vec<Error> {
         Self::prepare_with_manifests(root).1
     }
@@ -351,11 +379,7 @@ impl PluginHost {
                 Err(error) => errors.push(error),
             }
         }
-        if errors.is_empty()
-            && let Err(error) = store.remove_undeclared(declarations)
-        {
-            errors.push(error);
-        }
+        store.remove_unused();
         (manifests, errors)
     }
 
@@ -389,10 +413,10 @@ impl PluginHost {
         })
     }
 
-    /// 宣言を指定して、対象の worktree から読み込む。
-    pub fn load_declared(main: &Path, declarations: &[Declaration]) -> Result<Self, Error> {
+    /// 宣言を指定して読み込む。`root` は宣言を読んだ worktree の直下で、パスの宣言はここから読む。
+    pub fn load_declared(root: &Path, declarations: &[Declaration]) -> Result<Self, Error> {
         let mut this = Self::empty()?;
-        let store = cache::Store::new(main);
+        let store = cache::Store::new(root);
         let mut plugins = vec![];
         for decl in declarations {
             let (manifest, component) = store.prepare(&this, decl)?;
@@ -402,7 +426,7 @@ impl PluginHost {
             });
         }
         this.plugins = Arc::new(plugins);
-        store.remove_undeclared(declarations)?;
+        store.remove_unused();
         check_conflicts(this.manifests())?;
         Ok(this)
     }
@@ -984,38 +1008,6 @@ fn check_conflicts<'a>(manifests: impl Iterator<Item = &'a Manifest>) -> Result<
         }
     }
     Ok(())
-}
-
-/// メインの worktree の直下。`root` が worktree の直下でなければ（git の管理の外か、
-/// worktree の中の入れ子のディレクトリなら）、`root` そのものとする。
-pub fn main_worktree(root: &Path) -> PathBuf {
-    let output = std::process::Command::new("git")
-        .args([
-            "rev-parse",
-            "--path-format=absolute",
-            "--show-toplevel",
-            "--git-common-dir",
-        ])
-        .current_dir(root)
-        .output();
-    if let Ok(out) = output
-        && out.status.success()
-        && let Ok(text) = String::from_utf8(out.stdout)
-        && let [top, common] = text.lines().collect::<Vec<_>>()[..]
-        && same_dir(root, Path::new(top))
-        && let Some(main) = Path::new(common).parent()
-        && Path::new(common).file_name().is_some_and(|n| n == ".git")
-    {
-        return main.to_path_buf();
-    }
-    root.to_path_buf()
-}
-
-fn same_dir(a: &Path, b: &Path) -> bool {
-    match (a.canonicalize(), b.canonicalize()) {
-        (Ok(a), Ok(b)) => a == b,
-        _ => false,
-    }
 }
 
 #[cfg(test)]

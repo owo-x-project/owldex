@@ -139,7 +139,8 @@ jobs:
 
   delivery:
     needs: [create, publish]
-    if: github.event_name == 'workflow_dispatch' && needs.publish.result == 'success'
+    # ビルドを再利用して飛ばした回も、公開できたら配布情報を書く。
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.publish.result == 'success' }}
     runs-on: ubuntu-24.04
     outputs:
       branch: ${{ steps.write.outputs.branch }}
@@ -183,6 +184,7 @@ jobs:
 
   check-delivery:
     needs: delivery
+    if: ${{ !cancelled() && needs.delivery.result == 'success' }}
     permissions:
       contents: read
     uses: ./.github/workflows/release-check.yml
@@ -192,6 +194,7 @@ jobs:
 
   finish-delivery:
     needs: [create, delivery, check-delivery]
+    if: ${{ !cancelled() && needs.delivery.result == 'success' && needs.check-delivery.result == 'success' }}
     runs-on: ubuntu-24.04
     env:
       SOURCE_SHA: ${{ needs.create.outputs.sha }}

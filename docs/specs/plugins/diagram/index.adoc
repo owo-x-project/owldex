@@ -122,8 +122,53 @@ D2 のファイルが暗いテーマ（`dark-theme`、古い名前は `dark-them
 +
 PNG と PDF には書き出さない。
 
+[[plugins.diagram.samples]]よくある形の図のサンプルを AI に渡す::
+よくある形の構成図を、AI がそのまま写して直せるサンプルとして、MCP のリソースで渡す。
+サンプルはインデクスに載せず、図の書き方の案内の中の一覧から読ませる。
++
+[cols="1,2"]
+|===
+|リソース |描くもの
+
+|`owldex://guide/diagram/sample-aws-web`
+|AWS の Web 3 層（入口、アプリ、データを、2 つの AZ に冗長に置く）
+
+|`owldex://guide/diagram/sample-aws-serverless`
+|AWS のサーバーレス（API、関数、キュー、データベース）
+
+|`owldex://guide/diagram/sample-gcp-web`
+|GCP の Web 3 層
+
+|`owldex://guide/diagram/sample-gcp-serverless`
+|GCP のサーバーレス
+
+|`owldex://guide/diagram/sample-azure-web`
+|Azure の Web 3 層
+
+|`owldex://guide/diagram/sample-azure-serverless`
+|Azure のサーバーレス
+
+|`owldex://guide/diagram/sample-system`
+|クラウドに依らないシステムの境界（`context` と `component`）
+|===
++
+1 つのサンプルには、何の図でどこを直して使うかの説明、枠のクラスを書いた取り込み用の D2 のファイル、図の本体、使うアイコンの一覧を、置き先のパスを見出しにして並べる。
+システムの境界のサンプルは、既定の見た目で描くので、枠のクラスのファイルを持たない。
++
+クラウドのサンプルの見た目は、既定の見た目を変えずに、枠のクラスで描く。
++
+--
+* 境界（クラウド、リージョン、ネットワーク、サブネットなど）は、囲みの入れ子で表し、枠の色だけを直に書く。塗りは書かず、明暗で切り替わるテーマの色に任せる
+* 枠の色は、AWS は AWS の構成図の作法の色に合わせ、暗い表示で見えなくなる色は灰色寄りの色に替える。GCP と Azure は枠の色の作法を公開していないので、各社の基調の色から選ぶ。どれも明暗のどちらの背景でも読める明るさにする
+* サービスは、枠と塗りを透明にした箱に置き、アイコンを上、名前を下にする
+--
++
+アイコンは owldex に同梱しない。サンプルは、利用者のリポジトリの `docs/shared/icons/<クラウド>/` に置いたアイコンを相対パスで指し、各社の公式の配布物のどこから取り出すかと、取得元と版を同じ場所の `README.md` に書くことを示す。
+関連する要件: xref:#plugins.diagram.look[テーマを選んでいない図を構成図の見た目で描く]。
+
 [[plugins.diagram.ai-guide]]AI に図の書き方を案内する::
 AI 向けの案内として、次の要約とインデクスを渡し、書き方の中身は `writing.txt` とする。
+サンプルの中身は、`samples/` の下の、リソースの名前と同じ名前のテキストのファイルとする。
 +
 [source,go]
 ----

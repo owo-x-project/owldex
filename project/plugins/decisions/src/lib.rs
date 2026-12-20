@@ -20,20 +20,26 @@ use std::collections::{BTreeMap, BTreeSet};
 struct Decisions;
 
 // tag::instructions[]
-const SUMMARY: &str = "検討して採らなかった案を `docs/decisions/` に記録する。";
+const SUMMARY: &str = "検討して採らなかった案を `docs/decisions/` に記録する。記録は、前に採らなかった理由が今回にも当てはまるかを確かめる手がかりにする。";
 
 fn instructions() -> manifest::Instructions {
     manifest::Instructions {
         summary: SUMMARY.to_string(),
-        guides: vec![manifest::Guide {
-            when: "案を採らないと決めたとき".to_string(),
-            name: "writing".to_string(),
-            content: WRITING.to_string(),
-        }],
-        reads: vec![manifest::Read {
-            when: "正本の方針を変える案を出すとき".to_string(),
-            target: "docs/decisions/ のうち関わる記録".to_string(),
-        }],
+        guides: vec![
+            manifest::Guide {
+                when: "案を採らないと決めたとき".to_string(),
+                name: "writing".to_string(),
+                content: WRITING.to_string(),
+                indexed: true,
+            },
+            manifest::Guide {
+                when: "案を比べる・選ぶとき".to_string(),
+                name: "reading".to_string(),
+                content: READING.to_string(),
+                indexed: true,
+            },
+        ],
+        reads: vec![],
     }
 }
 
@@ -51,7 +57,7 @@ const WRITING: &str = r#"検討して採らなかった案は、次の 2 つを�
   - `id`: リポジトリ全体で一意な名前。小文字の英字、数字、ハイフンで書く
   - `about`: 何についての取捨選択か。`docs/specs/` からの相対パスで、必要なら `#<ID>` を付ける
   - `rejected`: 採らなかった案
-  - `reason`: 理由になった外の事実を、具体的に短く書く
+  - `reason`: 理由になった外の事実を、具体的に短く書く。道具の版や測った条件など、変われば結論も変わりうる条件も書く
 - 採らなかった案を後で採ったら、その記録を消し、採った結論を正本に書く
 
 例
@@ -59,6 +65,14 @@ const WRITING: &str = r#"検討して採らなかった案は、次の 2 つを�
 ```json
 {"id": "no-card-number-storage", "about": "commerce/checkout/design.adoc#commerce.checkout.card-payment", "rejected": "カード番号を自分のデータベースに保存する", "reason": "保存すると PCI DSS への準拠が要り、使っている決済代行の規約もトークンでの保持を求めている"}
 ```"#;
+
+const READING: &str = r#"案を比べる・選ぶときは、`docs/decisions/` のうち関わる記録を読む。記録は案を外す根拠ではなく、前に採らなかった理由が今回にも当てはまるかを確かめる手がかりとして使う
+
+確かめ方
+- 記録にある案も候補から外さない。理由が今回の条件にも当てはまるかを、道具の版、外の制約、測った値、今回の目的で確かめる
+- 当てはまると確かめたら、確かめた事実を添えて採らない。「前に採らなかったから」は理由にしない
+- 当てはまらないか、確かめられないなら、候補に残し、前と何が違うかをユーザーに示す
+- 理由がユーザーの好みなら、AI が判断せず、今回にも当てはまるかをユーザーに聞く"#;
 // end::instructions[]
 
 impl manifest::Guest for Decisions {
@@ -218,4 +232,22 @@ impl rules::Specs for HostSpecs {
 mod export {
     use super::Decisions;
     crate::bindings::export!(Decisions with_types_in crate::bindings);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // owldex-test: plugins.decisions.ai-guide
+    #[test]
+    fn guides_have_no_final_punctuation() {
+        let i = instructions();
+        assert!(!i.summary.trim().is_empty());
+        for g in &i.guides {
+            assert!(!g.when.ends_with(['。', '、']));
+            for line in g.content.lines() {
+                assert!(!line.ends_with(['。', '、']), "{}: {line}", g.name);
+            }
+        }
+    }
 }

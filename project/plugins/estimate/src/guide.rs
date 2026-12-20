@@ -13,11 +13,13 @@ pub fn instructions() -> manifest::Instructions {
                 when: "見積もりの内訳を書く・直すとき".to_string(),
                 name: "breakdown".to_string(),
                 content: BREAKDOWN.to_string(),
+                indexed: true,
             },
             manifest::Guide {
                 when: "工数の表を作る・直すとき".to_string(),
                 name: "rates".to_string(),
                 content: RATES.to_string(),
+                indexed: true,
             },
         ],
         reads: vec![],

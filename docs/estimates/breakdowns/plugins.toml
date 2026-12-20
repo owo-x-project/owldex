@@ -195,3 +195,7 @@ guide = 0
 ["plugins.diagram.ai-guide"]
 note = "要約、インデクス、図の書き方の案内"
 guide = 1
+
+["plugins.diagram.samples"]
+note = "AWS・GCP・Azure の Web 3 層とサーバーレス、システムの境界の 7 つのサンプルの案内"
+guide = 7

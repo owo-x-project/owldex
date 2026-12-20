@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const PLANS_DIR: &str = "docs/plans";
 
 /// 検査の規則の名前と説明。manifest でもこの一覧を申告する。
-pub const RULES: [(&str, &str); 8] = [
+pub const RULES: [(&str, &str); 9] = [
     (
         "file-name",
         "docs/plans/<担当>/phase-<番号>-<種類>-<内容>[--after-<担当>-<番号>[+…]].md の形にする",
@@ -18,6 +18,10 @@ pub const RULES: [(&str, &str); 8] = [
         "--after- に同じ担当のフェーズを書かない",
     ),
     ("after-cycle", "待ちが循環しない"),
+    (
+        "branch-point",
+        "main 以外の担当の 01 に、分かれ目を --after- で書く",
+    ),
     ("missing-heading", "フェーズの本文に必須の見出しがある"),
     ("carryover-section", "持ち越しを溜める節を置かない"),
     (
@@ -35,6 +39,14 @@ pub trait Specs {
     fn has_document(&self, path: &str) -> bool;
     /// その文書に ID があるか。
     fn has_id(&self, path: &str, id: &str) -> bool;
+}
+
+/// 既定の担当。
+pub const MAIN: &str = "main";
+
+/// 担当の最初の番号（`01`）か。枝番は含めない。
+fn is_first_number(number: &str) -> bool {
+    number.trim_start_matches('0') == "1"
 }
 
 /// フェーズの種類。
@@ -487,6 +499,8 @@ pub fn check(files: &[(String, Option<String>)], specs: &dyn Specs) -> Vec<Findi
     };
     for list in phases.values() {
         for (path, phase) in list {
+            // 分かれ目は、閉じても外さずに残してよい。
+            let branch = phase.assignee != MAIN && is_first_number(&phase.number);
             for (who, num) in &phase.after {
                 if *who == phase.assignee {
                     out.push(Finding::at(
@@ -497,12 +511,33 @@ pub fn check(files: &[(String, Option<String>)], specs: &dyn Specs) -> Vec<Findi
                             "`--after-{who}-{num}` は同じ担当を指す。同じ担当の前のフェーズは書かない"
                         ),
                     ));
-                } else if !exists(who, num) {
+                } else if !exists(who, num) && !branch {
                     out.push(Finding::at(
                         path,
                         1,
                         "after-target",
                         format!("`--after-{who}-{num}` の指すフェーズがない"),
+                    ));
+                }
+            }
+        }
+    }
+
+    // 分かれ目の書き漏れ。`main` にまだ閉じていないフェーズがあるのに、ほかの担当の 01 が何も待たない。
+    if phases.get(MAIN).is_some_and(|l| !l.is_empty()) {
+        for (assignee, list) in &phases {
+            if assignee == MAIN {
+                continue;
+            }
+            for (path, phase) in list {
+                if is_first_number(&phase.number) && phase.after.is_empty() {
+                    out.push(Finding::at(
+                        path,
+                        1,
+                        "branch-point",
+                        format!(
+                            "担当 `{assignee}` の 01 に分かれ目の `--after-` がない。分かれ目のフェーズを `--after-<担当>-<番号>` で書く。並列にしないなら担当を `main` にまとめる"
+                        ),
                     ));
                 }
             }

@@ -375,19 +375,20 @@ interface manifest {
         name: string,
         /// 中身
         content: string,
+        /// インデクスに載せるか。載せないものもリソースとして出し、同じプラグインのほかの書き方の中から指す
+        indexed: bool,
     }
 
     /// リソースでないものを読ませるインデクスの組
     record read {
-        /// 何をするときに読むか（例: 正本の方針を変える案を出すとき）
+        /// 何をするときに読むか（例: 支払いの処理を直すとき）
         when: string,
-        /// 読むもの（例: docs/decisions/ のうち関わる記録）
+        /// 読むもの（例: docs/runbooks/payment.md）
         target: string,
     }
 
     /// AI 向けの案内。要約と、何をするときに何を読むかを、MCP サーバーの指示文に載せる。
-    /// インデクスは書き方の組、リソースでないものの組の順に並べる。
-    /// 見出し、要約、インデクスを合わせて 300 文字を超えたら誤りにする
+    /// インデクスは書き方の組、リソースでないものの組の順に並べる
     record instructions {
         summary: string,
         guides: list<guide>,

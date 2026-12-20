@@ -56,6 +56,8 @@ pub struct Guide {
     pub when: String,
     pub name: String,
     pub content: String,
+    /// インデクスに載せるか。載せないものもリソースとして出す
+    pub indexed: bool,
 }
 
 /// リソースでないものを読ませるインデクスの組。
@@ -200,6 +202,7 @@ impl Manifest {
                         when: g.when,
                         name: g.name,
                         content: g.content,
+                        indexed: g.indexed,
                     })
                     .collect(),
                 reads: i
@@ -215,7 +218,7 @@ impl Manifest {
         }
     }
 
-    /// インデクスの行。書き方の組、リソースでないものの組の順。案内がなければ空。
+    /// インデクスの行。インデクスに載せる書き方の組、リソースでないものの組の順。案内がなければ空。
     pub fn index(&self) -> Vec<String> {
         let Some(i) = &self.instructions else {
             return vec![];
@@ -223,6 +226,7 @@ impl Manifest {
         let guides = i
             .guides
             .iter()
+            .filter(|g| g.indexed)
             .map(|g| index_line(&g.when, &guide_uri(Some(&self.name), &g.name)));
         let reads = i.reads.iter().map(|r| read_line(&r.when, &r.target));
         guides.chain(reads).collect()
@@ -286,6 +290,7 @@ mod tests {
                         when: when.to_string(),
                         name: name.to_string(),
                         content: "中身".to_string(),
+                        indexed: true,
                     })
                     .collect(),
                 reads: vec![],
@@ -315,6 +320,20 @@ mod tests {
                 "- 書くときは、owldex://guide/p/writing を読んでから進める",
                 "- 案を出すときは、docs/x/ の記録を読んでから進める",
             ]
+        );
+    }
+
+    // owldex-test: plugin-host.ai-instructions
+    #[test]
+    fn インデクスに載せない書き方はインデクスに出さない() {
+        let mut m = with(
+            "要約",
+            &[("書くとき", "writing"), ("例を写すとき", "sample")],
+        );
+        m.instructions.as_mut().unwrap().guides[1].indexed = false;
+        assert_eq!(
+            m.index(),
+            vec!["- 書くときは、owldex://guide/p/writing を読んでから進める"]
         );
     }
 

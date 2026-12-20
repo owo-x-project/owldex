@@ -7,6 +7,7 @@ import (
 
 	"wit_component/d2doc"
 	m "wit_component/owldex_plugin_manifest"
+	"wit_component/samples"
 
 	witTypes "go.bytecodealliance.org/pkg/wit/types"
 )
@@ -37,14 +38,20 @@ func untag(s string) string {
 }
 
 func instructions() m.Instructions {
+	guides := []m.Guide{{
+		When:    "正本の構成・振る舞いを書くときと、図を描く・直すとき",
+		Name:    "writing",
+		Content: writing,
+		Indexed: true,
+	}}
+	// サンプルはインデクスに載せず、書き方の案内の一覧から読ませる
+	for _, s := range samples.All() {
+		guides = append(guides, m.Guide{When: s.When, Name: s.Name, Content: s.Content, Indexed: false})
+	}
 	return m.Instructions{
 		Summary: summary,
-		Guides: []m.Guide{{
-			When:    "正本の構成・振る舞いを書くときと、図を描く・直すとき",
-			Name:    "writing",
-			Content: writing,
-		}},
-		Reads: []m.Read{},
+		Guides:  guides,
+		Reads:   []m.Read{},
 	}
 }
 

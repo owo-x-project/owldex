@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use crate::overview::Entry;
+use crate::rules::MAIN;
 
 /// 箱の幅。
 const BOX_W: f64 = 248.0;
@@ -140,10 +141,13 @@ pub fn svg(groups: &BTreeMap<String, Vec<Entry>>) -> String {
             }
         }
     }
-    // 担当の列を描き始める高さ。最初のフェーズがほかの担当を待つなら、その分かれ目の箱の高さから描く。
-    // 分かれ目が複数あれば、最も下のものにする。分かれ目がないか、もう閉じていれば一番上から描く。
+    // 担当の列を描き始める高さ。`main` 以外の担当の最初のフェーズがほかの担当を待つなら、その分かれ目の箱の
+    // 高さから描く。分かれ目が複数あれば、最も下のものにする。分かれ目がないか、もう閉じていれば一番上から描く。
     let starts: Vec<f64> = (0..lanes.len())
         .map(|lane| {
+            if lanes[lane].0 == MAIN {
+                return MARGIN;
+            }
             waits[lane]
                 .first()
                 .into_iter()
@@ -327,6 +331,14 @@ mod tests {
         // 名前は、列の最初の箱より上に収まる。
         assert!(lane_y(&svg, "web") + HEAD_H <= box_y(&svg, "web の 01"));
         assert_eq!(svg.matches("<line ").count(), 4, "{svg}");
+
+        // main は、最初のフェーズがほかの担当を待っても上から描く。
+        let mut groups = BTreeMap::new();
+        groups.insert("main".to_string(), vec![entry("main", "05", &["web-02"])]);
+        groups.insert("web".to_string(), vec![entry("web", "02", &[])]);
+        let merged = super::svg(&groups);
+        assert_eq!(lane_y(&merged, "main"), MARGIN);
+        assert_eq!(lane_y(&merged, "web"), MARGIN);
     }
 
     #[test]

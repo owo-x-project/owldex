@@ -246,4 +246,42 @@ mod hook_tests {
         assert!(context.encode_utf16().count() <= 9000);
         assert!(instructions([&manifest].into_iter()).contains("あ".repeat(11000).as_str()));
     }
+
+    // owldex-test: plugin-host.ai-instructions
+    #[test]
+    fn インデクスに載せない書き方もリソースに出す() {
+        let guide = |name: &str, indexed| owldex_plugin_host::Guide {
+            when: format!("{name}を読むとき"),
+            name: name.into(),
+            content: format!("{name}の中身"),
+            indexed,
+        };
+        let manifest = Manifest {
+            name: "p".into(),
+            version: "0.1.0".into(),
+            directory: None,
+            attached_forms: vec![],
+            attributes: vec![],
+            check_scope: Default::default(),
+            rules: vec![],
+            block_macros: vec![],
+            export_formats: vec![],
+            commands: vec![],
+            ui: Default::default(),
+            instructions: Some(owldex_plugin_host::Instructions {
+                summary: "要約".into(),
+                guides: vec![guide("writing", true), guide("sample", false)],
+                reads: vec![],
+            }),
+            interfaces: vec![],
+        };
+        let text = instructions([&manifest].into_iter());
+        assert!(text.contains("owldex://guide/p/writing"));
+        assert!(!text.contains("owldex://guide/p/sample"));
+        let uris: Vec<_> = resources([&manifest].into_iter())
+            .iter()
+            .map(|r| r["uri"].as_str().unwrap().to_string())
+            .collect();
+        assert!(uris.contains(&"owldex://guide/p/sample".to_string()));
+    }
 }

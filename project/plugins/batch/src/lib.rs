@@ -58,7 +58,7 @@ impl manifest::Guest for Plugin {
             },
             instructions: Some(manifest::Instructions {
                 summary: SUMMARY.into(),
-                guides: vec![manifest::Guide { when: WHEN.into(), name: "writing".into(), content: GUIDE.into() }],
+                guides: vec![manifest::Guide { when: WHEN.into(), name: "writing".into(), content: GUIDE.into(), indexed: true }],
                 reads: vec![],
             }),
         }

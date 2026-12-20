@@ -30,6 +30,7 @@ fn instructions() -> manifest::Instructions {
             when: "作業計画を書く・直すときと、フェーズに着手する・閉じるとき".to_string(),
             name: "writing".to_string(),
             content: WRITING.to_string(),
+            indexed: true,
         }],
         reads: vec![],
     }

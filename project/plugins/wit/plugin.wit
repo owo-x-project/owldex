@@ -375,6 +375,8 @@ interface manifest {
         name: string,
         /// 中身
         content: string,
+        /// インデクスに載せるか。載せないものもリソースとして出し、同じプラグインのほかの書き方の中から指す
+        indexed: bool,
     }
 
     /// リソースでないものを読ませるインデクスの組

@@ -30,11 +30,13 @@ fn instructions() -> manifest::Instructions {
                 when: "案を採らないと決めたとき".to_string(),
                 name: "writing".to_string(),
                 content: WRITING.to_string(),
+                indexed: true,
             },
             manifest::Guide {
                 when: "案を比べる・選ぶとき".to_string(),
                 name: "reading".to_string(),
                 content: READING.to_string(),
+                indexed: true,
             },
         ],
         reads: vec![],

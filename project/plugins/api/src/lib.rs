@@ -103,6 +103,7 @@ impl manifest::Guest for Plugin {
                     when: WHEN.into(),
                     name: "writing".into(),
                     content: include_str!("writing.txt").into(),
+                    indexed: true,
                 }],
                 reads: vec![],
             }),

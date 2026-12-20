@@ -13,11 +13,13 @@ pub fn instructions() -> manifest::Instructions {
                 when: "メッセージ通信を設計・実装・変更するとき".into(),
                 name: "messaging".into(),
                 content: format!("{MESSAGING}\n\n{COMMON}"),
+                indexed: true,
             },
             manifest::Guide {
                 when: "JavaScript などの内部イベントを設計・実装・変更するとき".into(),
                 name: "internal".into(),
                 content: format!("{INTERNAL}\n\n{COMMON}"),
+                indexed: true,
             },
         ],
         reads: vec![],

@@ -140,6 +140,20 @@ pub fn svg(groups: &BTreeMap<String, Vec<Entry>>) -> String {
             }
         }
     }
+    // 担当の列を描き始める高さ。最初のフェーズがほかの担当を待つなら、その分かれ目の箱の高さから描く。
+    // 分かれ目が複数あれば、最も下のものにする。分かれ目がないか、もう閉じていれば一番上から描く。
+    let starts: Vec<f64> = (0..lanes.len())
+        .map(|lane| {
+            waits[lane]
+                .first()
+                .into_iter()
+                .flatten()
+                .filter(|&&(l, _)| l != lane)
+                .map(|&(l, r)| &placed[l][r])
+                .max_by(|a, b| (a.y + a.h).total_cmp(&(b.y + b.h)))
+                .map_or(MARGIN, |p| p.y)
+        })
+        .collect();
     let w =
         MARGIN * 2.0 + lanes.len() as f64 * BOX_W + lanes.len().saturating_sub(1) as f64 * LANE_GAP;
     let h = placed
@@ -157,13 +171,22 @@ pub fn svg(groups: &BTreeMap<String, Vec<Entry>>) -> String {
     out.push_str(
         r#"<defs><marker id="plan-flow-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--muted, #888)"/></marker></defs>"#,
     );
+    // 担当の名前と縦の線。線は列の中ほどに、名前の下から最後の箱の下まで引く。
     for (i, (who, _)) in lanes.iter().enumerate() {
         let x = MARGIN + i as f64 * (BOX_W + LANE_GAP);
+        let start = starts[i];
+        let end = placed[i].last().map_or(start + HEAD_H, |p| p.y + p.h);
         let _ = write!(
             out,
-            r#"<text x="{x}" y="{}" font-weight="600" fill="var(--fg, #222)">{}</text>"#,
-            MARGIN + 16.0,
+            r#"<text class="plan-flow-lane" x="{x}" y="{}" font-weight="600" fill="var(--fg, #222)">{}</text>"#,
+            start + 16.0,
             escape(who)
+        );
+        let cx = x + BOX_W / 2.0;
+        let _ = write!(
+            out,
+            r#"<line x1="{cx}" y1="{}" x2="{cx}" y2="{end}" stroke="var(--faint, #ccc)" stroke-width="1" stroke-dasharray="4 4"/>"#,
+            start + HEAD_H - 6.0
         );
     }
     // 矢印を先に描き、箱で端を隠さない。
@@ -257,13 +280,53 @@ mod tests {
         assert_eq!(svg.matches("着手できる").count(), 1, "{svg}");
         assert!(svg.contains("main の 01"), "{svg}");
         // sub の 01 は main の 02 より下に置く。
-        let y = |title: &str| -> f64 {
-            let at = svg.find(&format!("<title>{title}</title>")).unwrap();
-            let rest = &svg[at..];
-            let y = &rest[rest.find("y=\"").unwrap() + 3..];
-            y[..y.find('"').unwrap()].parse().unwrap()
-        };
-        assert!(y("sub の 01") > y("main の 02"));
+        assert!(box_y(&svg, "sub の 01") > box_y(&svg, "main の 02"));
+    }
+
+    /// 置いた箱の上端の高さ。
+    fn box_y(svg: &str, title: &str) -> f64 {
+        let at = svg.find(&format!("<title>{title}</title>")).unwrap();
+        attr(&svg[at..], "y")
+    }
+
+    /// 担当の名前を描き始める高さ（文字の基線から行の上まで戻したもの）。
+    fn lane_y(svg: &str, who: &str) -> f64 {
+        let end = svg.find(&format!(">{who}</text>")).unwrap();
+        let start = svg[..end].rfind("<text").unwrap();
+        attr(&svg[start..], "y") - 16.0
+    }
+
+    fn attr(s: &str, name: &str) -> f64 {
+        let key = format!(" {name}=\"");
+        let v = &s[s.find(&key).unwrap() + key.len()..];
+        v[..v.find('"').unwrap()].parse().unwrap()
+    }
+
+    #[test]
+    fn 担当の列を分かれ目の箱の高さから描き_分かれ目がなければ上から描く() {
+        let mut groups = BTreeMap::new();
+        groups.insert(
+            "main".to_string(),
+            vec![
+                entry("main", "01", &[]),
+                entry("main", "02", &["01"]),
+                entry("main", "03", &["02", "web-01"]),
+            ],
+        );
+        // web は main-02 から分かれ、main-03 で合流する。
+        groups.insert("web".to_string(), vec![entry("web", "01", &["main-02"])]);
+        // 分かれ目のない担当と、分かれ目がもう閉じた担当は上から描く。
+        groups.insert("docs".to_string(), vec![entry("docs", "01", &[])]);
+        groups.insert("api".to_string(), vec![entry("api", "01", &["main-00"])]);
+        let svg = svg(&groups);
+        assert_eq!(lane_y(&svg, "web"), box_y(&svg, "main の 02"));
+        assert!(lane_y(&svg, "web") > lane_y(&svg, "main"));
+        assert_eq!(lane_y(&svg, "main"), MARGIN);
+        assert_eq!(lane_y(&svg, "docs"), MARGIN);
+        assert_eq!(lane_y(&svg, "api"), MARGIN);
+        // 名前は、列の最初の箱より上に収まる。
+        assert!(lane_y(&svg, "web") + HEAD_H <= box_y(&svg, "web の 01"));
+        assert_eq!(svg.matches("<line ").count(), 4, "{svg}");
     }
 
     #[test]

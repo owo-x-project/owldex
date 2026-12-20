@@ -116,7 +116,7 @@ fn after_の指す先がないものと同じ担当を指すものを示す() {
     let found = check(&files(&[
         ("main/phase-01-auto-a--after-side-09.md", FULL),
         ("main/phase-02-auto-b--after-main-01.md", FULL),
-        ("side/phase-01-auto-c.md", FULL),
+        ("side/phase-02-auto-c.md", FULL),
     ]));
     assert_eq!(
         rules(&found),
@@ -137,12 +137,12 @@ fn after_の指す先がないものと同じ担当を指すものを示す() {
 // owldex-test: plugins.plan.derived-status
 #[test]
 fn 同じ担当の順と_after_を合わせた循環を示す() {
-    // main-02 は side-01 を待ち、side-01 の後の side-02 は main-01 を待つだけなので循環しない。
+    // main-02 は side-02 を待ち、side-02 の後の side-03 は main-01 を待つだけなので循環しない。
     let ok = check(&files(&[
         ("main/phase-01-auto-a.md", FULL),
-        ("main/phase-02-auto-b--after-side-01.md", FULL),
-        ("side/phase-01-auto-c.md", FULL),
-        ("side/phase-02-auto-d--after-main-01.md", FULL),
+        ("main/phase-02-auto-b--after-side-02.md", FULL),
+        ("side/phase-02-auto-c.md", FULL),
+        ("side/phase-03-auto-d--after-main-01.md", FULL),
     ]));
     assert_eq!(ok, vec![]);
 
@@ -174,6 +174,63 @@ fn 同じ担当の順と_after_を合わせた循環を示す() {
                 "after-cycle"
             ),
         ]
+    );
+}
+
+// owldex-test: plugins.plan.check
+// owldex-test: plugins.plan.layout
+#[test]
+fn main_以外の担当の_01_の分かれ目の書き漏れを示す() {
+    let found = check(&files(&[
+        ("main/phase-03-auto-a.md", FULL),
+        ("side/phase-01-auto-b.md", FULL),
+        ("web/phase-01a-auto-c.md", FULL),
+    ]));
+    assert_eq!(
+        rules(&found),
+        vec![(
+            "docs/plans/side/phase-01-auto-b.md".to_string(),
+            "branch-point"
+        )]
+    );
+
+    // main がすべて閉じていれば、分かれ目はない。
+    assert_eq!(check(&files(&[("side/phase-01-auto-b.md", FULL)])), vec![]);
+}
+
+// owldex-test: plugins.plan.check
+// owldex-test: plugins.plan.layout
+#[test]
+fn 分かれ目が閉じても担当が進んでも_main_が続く間に問題を示さない() {
+    // main-03 から分かれ、main-05 で合流する。
+    let mut plan = vec![
+        ("main/phase-03-auto-a.md", FULL),
+        ("main/phase-04-auto-b.md", FULL),
+        ("main/phase-05-auto-c--after-side-02.md", FULL),
+        ("side/phase-01-auto-d--after-main-03.md", FULL),
+        ("side/phase-02-auto-e.md", FULL),
+    ];
+    assert_eq!(check(&files(&plan)), vec![]);
+
+    // 分かれ目の main-03 を閉じても、side-01 の `--after-` は残してよい。
+    plan.remove(0);
+    assert_eq!(check(&files(&plan)), vec![]);
+
+    // side-01 を閉じると、side-02 は分かれ目を書かなくてよい。
+    plan.retain(|(p, _)| !p.starts_with("side/phase-01"));
+    assert_eq!(check(&files(&plan)), vec![]);
+
+    // 01 のほかの `--after-` の先がなければ、今のとおり示す。
+    let found = check(&files(&[
+        ("main/phase-04-auto-b.md", FULL),
+        ("side/phase-02-auto-e--after-main-03.md", FULL),
+    ]));
+    assert_eq!(
+        rules(&found),
+        vec![(
+            "docs/plans/side/phase-02-auto-e--after-main-03.md".to_string(),
+            "after-target"
+        )]
     );
 }
 

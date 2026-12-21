@@ -90,6 +90,8 @@ jobs:
           $hook = $hook.Replace('${CLAUDE_PLUGIN_ROOT}', $env:CLAUDE_PLUGIN_ROOT)
           Set-Location $env:CLAUDE_PROJECT_DIR
           Invoke-Expression $hook
+          # フックの命令は bin に cd するので、検査のコマンドはプロジェクトに戻って起動する。
+          Set-Location $env:CLAUDE_PROJECT_DIR
           # 公式のプラグインは、セッションの中では常駐プロセスが裏で取得する。ここでは検査のコマンドで取得させる。
           & "$env:CLAUDE_PLUGIN_ROOT/bin/owldex.cmd" check
           $global:LASTEXITCODE = 0

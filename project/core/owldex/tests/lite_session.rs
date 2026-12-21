@@ -41,8 +41,11 @@ fn assert_session(plugin_dir: &str, skill: &str) {
     let (code, out) = run(&format!("{plugin_dir}/scripts/session-start.sh"), &[]);
     assert_eq!(code, 0, "{out}");
     assert!(out.contains(&format!("`{skill}`")), "{out}");
-    let check = fs::canonicalize(project().join(plugin_dir).join("scripts/check.sh")).unwrap();
-    assert!(out.contains(check.to_str().unwrap()), "{out}");
+    // Windows の Git Bash は `/d/a/...` の形で出すので、プロジェクトからのパスの部分で比べる。
+    assert!(
+        out.contains(&format!("/{plugin_dir}/scripts/check.sh\"")),
+        "{out}"
+    );
 }
 
 // owldex-test: lite.session
@@ -58,8 +61,7 @@ fn 本体の軽い版はセッションの始めに_skill_と検査の場所を�
 fn 作業計画の軽い版はセッションの始めに_skill_と検査の場所を案内する() {
     assert_session("plugins/plan/lite", "owldex-lite-plan:plan");
     let (_, out) = run("plugins/plan/lite/scripts/session-start.sh", &[]);
-    let ls = fs::canonicalize(project().join("plugins/plan/lite/scripts/ls.sh")).unwrap();
-    assert!(out.contains(ls.to_str().unwrap()), "{out}");
+    assert!(out.contains("/plugins/plan/lite/scripts/ls.sh"), "{out}");
 }
 
 // owldex-test: lite.session

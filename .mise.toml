@@ -148,7 +148,6 @@ done
 sed -i "s/^version=\".*\"$/version=\"$v\"/" bin/owldex
 sed -i "s/^set \"OWLDEX_VERSION=[^\"]*\"/set \"OWLDEX_VERSION=$v\"/" bin/owldex.cmd
 sed -i "s/^  \"version\": \".*\",$/  \"version\": \"$v\",/" .claude-plugin/plugin.json
-sed -i "s|\${CLAUDE_PLUGIN_DATA}/[^/]*/owldex|\${CLAUDE_PLUGIN_DATA}/$v/owldex|" .mcp.json
 sed -i "s/\(\"OWLDEX_RELEASE_VERSION\": \"\)[^\"]*\(\"\)/\1$v\2/" .mcp.json
 git diff --stat -- .
 '''

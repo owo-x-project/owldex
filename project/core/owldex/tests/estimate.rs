@@ -20,7 +20,7 @@ fn estimate_show_は見積もり表を返し_against_で比べる_worktree_を�
     );
     assert!(!instructions.contains("[estimate]"), "{instructions}");
 
-    let out = mcp.text("estimate_show", json!({}));
+    let out = mcp.plugin_text("estimate", "show", json!({}));
     // 表の前に 3 つの合計を置く。残りは a.one の画面 3 × 3.5 × 1.2。
     // a.three は実装ありで、全体では要件だけの係数 1.5、補正した全体では 1.0 で数える。
     assert!(
@@ -40,7 +40,7 @@ fn estimate_show_は見積もり表を返し_against_で比べる_worktree_を�
         "{out}"
     );
 
-    let out = mcp.text("estimate_show", json!({ "against": "main" }));
+    let out = mcp.plugin_text("estimate", "show", json!({ "against": "main" }));
     assert!(
         out.starts_with("差分の見積もり（`main` と比べる、単位: 人日）"),
         "{out}"
@@ -57,7 +57,7 @@ fn estimate_show_は見積もり表を返し_against_で比べる_worktree_を�
         "{out}"
     );
 
-    let (out, is_error) = mcp.call("estimate_show", json!({ "against": "nothing" }));
+    let (out, is_error) = mcp.plugin("estimate", "show", json!({ "against": "nothing" }));
     assert!(is_error);
     assert!(out.contains("worktree `nothing` がない"), "{out}");
     mcp.close();

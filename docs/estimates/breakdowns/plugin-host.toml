@@ -14,6 +14,10 @@ small-mechanism = 1
 note = "宣言された公式のプラグインを版から取得する"
 mechanism = 1
 
+["plugin-host.runtime-change"]
+note = "用意できたプラグインだけを読み込み、まだのものを裏で取得して、済んだら読み直す"
+small-mechanism = 1
+
 ["plugin-host.custom"]
 note = "パスと URL の宣言から読み込む"
 small-mechanism = 1

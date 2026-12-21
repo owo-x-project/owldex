@@ -470,6 +470,18 @@ impl Mcp {
     }
 
     pub fn start_with_release(project: &Path, release: &str) -> (Self, serde_json::Value) {
+        let (mut mcp, init) = Self::start_cold_with_release(project, release);
+        // つなぐときは常駐プロセスを待たないので、一度ツールを呼んで、常駐プロセスが動くのを待つ。
+        let _ = mcp.call("check", serde_json::json!({}));
+        (mcp, init)
+    }
+
+    /// `initialize` だけを済ませ、常駐プロセスが動くのを待たない。
+    pub fn start_cold(project: &Path) -> (Self, serde_json::Value) {
+        Self::start_cold_with_release(project, env!("CARGO_PKG_VERSION"))
+    }
+
+    fn start_cold_with_release(project: &Path, release: &str) -> (Self, serde_json::Value) {
         use std::io::BufRead;
         let mut child = Command::new(env!("CARGO_BIN_EXE_owldex"))
             .arg("mcp")
@@ -568,6 +580,26 @@ impl Mcp {
     pub fn text(&mut self, tool: &str, args: serde_json::Value) -> String {
         let (text, is_error) = self.call(tool, args);
         assert!(!is_error, "{tool}: {text}");
+        text
+    }
+
+    /// プラグインのコマンドを `plugin` のツールで呼び、結果の文字列と、誤りかを返す。
+    pub fn plugin(
+        &mut self,
+        plugin: &str,
+        command: &str,
+        args: serde_json::Value,
+    ) -> (String, bool) {
+        self.call(
+            "plugin",
+            serde_json::json!({ "plugin": plugin, "command": command, "arguments": args }),
+        )
+    }
+
+    /// プラグインのコマンドを呼び、誤りでない結果の文字列を返す。
+    pub fn plugin_text(&mut self, plugin: &str, command: &str, args: serde_json::Value) -> String {
+        let (text, is_error) = self.plugin(plugin, command, args);
+        assert!(!is_error, "{plugin} {command}: {text}");
         text
     }
 

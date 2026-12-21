@@ -48,6 +48,11 @@ pub fn post_json(
     serde_json::from_slice(&buf).context("常駐プロセスの応答を読めない")
 }
 
+/// 常駐プロセスに届かなかった誤りか。届かなかったなら、頼みは処理されていない。
+pub fn unreachable(e: &anyhow::Error) -> bool {
+    e.to_string() == "常駐プロセスにつなげない"
+}
+
 /// SSE の流れ。開いている間を、常駐プロセスへの接続とする。
 pub struct EventStream {
     body: BufReader<Box<dyn Read + Send>>,
@@ -60,9 +65,11 @@ impl EventStream {
             stream,
             "GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nAccept: text/event-stream\r\n\r\n"
         )?;
-        // 応答を受けたあとは、次の知らせまでいつまでも待つ。
-        let (status, body) =
-            read_response_then(BufReader::new(stream), |s| s.set_read_timeout(None))?;
+        // 常駐プロセスは何もなくても 15 秒ごとに空の知らせを送る。その数倍のあいだ何も届かなければ、
+        // 固まったか接続が途切れたとみなし、流れを閉じる。
+        let (status, body) = read_response_then(BufReader::new(stream), |s| {
+            s.set_read_timeout(Some(Duration::from_secs(60)))
+        })?;
         if status != 200 {
             bail!("常駐プロセスが {status} を返した");
         }

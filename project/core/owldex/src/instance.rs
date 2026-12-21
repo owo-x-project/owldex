@@ -191,6 +191,8 @@ fn spawn(root: &Path, common: &Path) -> Result<()> {
     let mut cmd = Command::new(exe);
     cmd.arg("daemon")
         .arg(root)
+        // 自分と同じ配布の版で動かす。置いてある版のまま動くときも、環境変数の版を引き継がない。
+        .env("OWLDEX_RELEASE_VERSION", version())
         // worktree を消すときの邪魔にならないよう、共通ディレクトリで動かす。
         .current_dir(common)
         .stdin(Stdio::null())

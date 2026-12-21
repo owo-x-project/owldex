@@ -769,6 +769,19 @@ pre:has(> .layer) > code { position: relative; z-index: 1; }
 .std-diagram-view { transform-origin: 0 0; }
 .std-diagram-view > svg { display: block; max-width: 100%; height: auto; }
 
+/* 全画面のモーダル。図の部品を popover で最前面に出し、画面の端に少し余白を残して覆う。 */
+.std-diagram-close { display: none; }
+.std-diagram:popover-open {
+  position: fixed; inset: 16px; width: auto; height: auto; max-height: none;
+  margin: 0; padding: 0; border: 0; color: var(--fg);
+  display: flex; align-items: center; touch-action: none;
+}
+.std-diagram:popover-open::backdrop { background: rgba(0, 0, 0, .55); }
+.std-diagram:popover-open > .std-diagram-view { width: 100%; }
+.std-diagram:popover-open > .std-diagram-view > svg { max-width: none; margin-inline: auto; }
+.std-diagram:popover-open .std-diagram-full { display: none; }
+.std-diagram:popover-open .std-diagram-close { display: flex; }
+
 /* 図そのものを開くページは、見出しと操作欄の下をプレビューに使う。 */
 #main:has(> :is(.plugin-page, .file) > .std-diagram) { padding-bottom: 24px; }
 .doc:is(.plugin-page, .file):has(> .std-diagram) {

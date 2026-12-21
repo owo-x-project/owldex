@@ -51,6 +51,10 @@ pub const FIT: &str = icon!(
     "16",
     "<path d=\"M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5\"></path>"
 );
+pub const EXPAND: &str = icon!(
+    "16",
+    "<path d=\"M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7\"></path>"
+);
 pub const MOVE: &str = icon!(
     "14",
     "<path d=\"M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3\"></path>"

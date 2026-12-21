@@ -242,6 +242,7 @@ fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
 // owldex-impl: ui.standard-diagram
 /// 図。プラグインの返した SVG をそのまま埋め込み、拡大と移動は `app.js` が中の層に施す。
 /// 右上に、拡大と移動ができると分かるよう、縮小、倍率、拡大、元に戻すのボタンと、移動の印を置く。
+/// その右に、図を全画面のモーダルで開くボタンと、開いている間だけ見せる閉じるボタンを置く。
 pub fn diagram(svg: &str) -> Markup {
     html! {
         div .std-diagram title="Ctrl か ⌘ を押しながらホイールで拡大、ドラッグで移動、ダブルクリックで元に戻す。タッチでは 2 本の指で移動し、つまんで拡大する" {
@@ -252,6 +253,8 @@ pub fn diagram(svg: &str) -> Markup {
                 span .std-diagram-scale aria-live="polite" { "100%" }
                 button .ib type="button" data-zoom="in" aria-label="拡大" title="拡大（Ctrl か ⌘ を押しながらホイールでも）" { (PreEscaped(icons::PLUS)) }
                 button .ib type="button" data-zoom="reset" aria-label="元に戻す" title="元に戻す（ダブルクリックでも）" { (PreEscaped(icons::FIT)) }
+                button .ib .std-diagram-full type="button" aria-label="全画面で開く" title="全画面で開く" { (PreEscaped(icons::EXPAND)) }
+                button .ib .std-diagram-close type="button" aria-label="閉じる" title="閉じる（Esc でも）" { (PreEscaped(icons::CLOSE)) }
             }
         }
     }

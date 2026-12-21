@@ -1,0 +1,60 @@
+= 軽い版
+:description: owldex を外したプロジェクトで使う、POSIX の sh と awk だけで動く Claude Code プラグイン
+:toc: left
+
+owldex を外したプロジェクトで、正本と管理データを書き続けるための Claude Code プラグイン。
+本体と公式プラグインのそれぞれに、書き方を案内する Skill と、編集の直後に形と参照を確かめるフックを持つ。
+owldex の実行ファイルとプラグインの wasm は使わない。
+外したときにどの軽い版を有効にするかは、xref:../detach/index.adoc#detach.lite[外すと軽い版に切り替える] が決める。
+
+== 要件
+
+[[lite.split]]本体と公式プラグインごとに分ける::
+軽い版は、本体の分と、公式プラグインごとの分を、別々の Claude Code プラグインとして owldex の marketplace から配る。
++
+[cols="1,3"]
+|===
+|名前 |受け持ち
+
+|`owldex-lite`
+|正本の書き方と、要件を実装するコードとテストからの指し方。`docs/` の AsciiDoc の文書の検査
+
+|`owldex-lite-<公式プラグインの名前>`
+|その公式プラグインの置き場と付随ファイルの書き方。下の表の検査
+|===
++
+`pdf` は書き出しだけを受け持ち、外したあとに案内することがないので、軽い版を持たない。
+外部プラグインの軽い版は owldex では用意せず、動くことも保証しない。
+
+[[lite.posix]]POSIX の sh と awk だけで動く::
+フックと検査のスクリプトは、POSIX の sh と awk と、POSIX のコマンドだけで動く。
+Windows では、Claude Code がフックを動かすのに使う Git Bash を前提とする。
+
+[[lite.skills]]本体と公式プラグインの書き方を Skill で案内する::
+軽い版の Skill は、本体と公式プラグインが AI に渡す書き方と同じ決まりを案内する。
+owldex の MCP、コマンド、UI、書き出しを使う手順は入れず、`rg` などの道具で同じことをする手順に替える。
++
+--
+* 図（`owldex-lite-diagram`）は、外したときに SVG にした `docs/shared/` の図を直接直すことと、新しい図を SVG で描いて `image::` で指すことだけを案内する
+* 見積もり（`owldex-lite-estimate`）は、内訳と工数の表を直すことだけを案内し、工数を計算しない
+--
+
+[[lite.check]]編集の直後に形と参照を確かめる::
+Edit と Write で受け持ちの場所のファイルを直した直後に、次のことを確かめ、問題があれば AI に返して直させる。
++
+[cols="1,3"]
+|===
+|プラグイン |確かめること
+
+|`owldex-lite`
+|`docs/` の AsciiDoc の文書で、要件の ID がリポジトリ全体で重ならないこと、同じ文書の中で ID が重ならないこと、`xref:`、`image::`、`include::` の先のファイルと ID があること
+
+|`owldex-lite-plan`
+|xref:../plugins/plan/index.adoc#plugins.plan.check[ファイル名と見出しを検査する] のうち、`file-name`、`duplicate-number`、`after-target`、`after-same-assignee`、`missing-heading`、`carryover-section`
+
+|`owldex-lite-decisions`
+|xref:../plugins/decisions/index.adoc#plugins.decisions.check[`about` の先と `id` の重なりを検査する] と、1 行が `id`、`about`、`rejected`、`reason` の 4 つの文字列だけを持つ JSON のオブジェクトであること
+|===
++
+ほかの公式プラグインの軽い版は、定義の中身を確かめない。
+区切りのブロックとコードのスパンの中の例は数えない。

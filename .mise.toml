@@ -154,8 +154,12 @@ done
 sed -i "s/^version=\".*\"$/version=\"$v\"/" bin/owldex
 sed -i "s/^set \"OWLDEX_VERSION=[^\"]*\"/set \"OWLDEX_VERSION=$v\"/" bin/owldex.cmd
 sed -i "s/^  \"version\": \".*\",$/  \"version\": \"$v\",/" .claude-plugin/plugin.json
+# 軽い版は実行ファイルを持たないので、版の番号だけを書き込む。
+for lite in ../claude-code-lite ../plugins/*/lite; do
+  sed -i "s/^  \"version\": \".*\",$/  \"version\": \"$v\",/" "$lite/.claude-plugin/plugin.json"
+done
 sed -i "s/\(\"OWLDEX_RELEASE_VERSION\": \"\)[^\"]*\(\"\)/\1$v\2/" .mcp.json
-git diff --stat -- .
+git diff --stat -- . ../claude-code-lite ../plugins/*/lite
 '''
 
 [tasks.licenses]

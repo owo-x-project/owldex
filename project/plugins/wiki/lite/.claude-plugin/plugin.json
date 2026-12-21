@@ -1,0 +1,10 @@
+{
+  "name": "owldex-lite-wiki",
+  "version": "0.6.0",
+  "description": "owldex を外したプロジェクトで、wiki の書き方を案内する",
+  "author": {
+    "name": "owoDra"
+  },
+  "repository": "https://github.com/owo-x-project/owldex",
+  "license": "MIT OR Apache-2.0"
+}

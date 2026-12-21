@@ -64,10 +64,7 @@ fn 図を変換して導入物を外し_編集した静的な図を再導入後�
     assert!(!root.join(".owldex/plugins").exists());
     assert!(!root.join("docs/owldex.toml").exists());
     assert!(!root.join(".mcp.json").exists());
-    assert!(
-        root.join(".claude/skills/maintain-specifications/SKILL.md")
-            .is_file()
-    );
+    assert!(!root.join(".claude/skills").exists());
 
     let edited = svg.replace("</svg>", "<!-- 更新した図 --></svg>");
     fs::write(&svg_path, &edited).unwrap();
@@ -106,11 +103,101 @@ fn 書き出せない図があると参照も導入物も変えない() {
     assert_eq!(fs::read(&node).unwrap(), before);
     assert!(root.join("docs/owldex.toml").is_file());
     assert!(root.join("diagram.wasm").is_file());
-    assert!(
-        !root
-            .join(".claude/skills/maintain-specifications/SKILL.md")
-            .exists()
+    assert!(!root.join(".claude/settings.json").exists());
+}
+
+/// 描けない図を外した、取り外せるリポジトリ。
+fn detachable_repo(name: &str) -> std::path::PathBuf {
+    let root = diagram_repo(name);
+    let node = root.join("docs/specs/a/index.adoc");
+    let text = fs::read_to_string(&node)
+        .unwrap()
+        .replace("image::bad.flow.d2[描けない流れ]", "");
+    fs::write(&node, text).unwrap();
+    fs::remove_file(root.join("docs/specs/a/bad.flow.d2")).unwrap();
+    root
+}
+
+fn settings(root: &Path) -> serde_json::Value {
+    serde_json::from_slice(&fs::read(root.join(".claude/settings.json")).unwrap()).unwrap()
+}
+
+// owldex-test: detach.lite
+// owldex-test: detach.attach
+// owldex-test: detach.preview
+#[test]
+fn 取り外すと軽い版に切り替え_付け直すと戻す() {
+    let root = detachable_repo("detach-lite");
+    fs::create_dir_all(root.join(".claude")).unwrap();
+    let before = serde_json::json!({
+        "permissions": {"allow": ["Bash(ls)"]},
+        "enabledPlugins": {"owldex@owldex": true, "other@elsewhere": true},
+        "extraKnownMarketplaces": {"owldex": {"source": {"source": "directory", "path": "../owldex"}}},
+    });
+    fs::write(
+        root.join(".claude/settings.json"),
+        serde_json::to_vec_pretty(&before).unwrap(),
+    )
+    .unwrap();
+    fs::write(
+        root.join(".claude/settings.local.json"),
+        r#"{"enabledPlugins":{"owldex@owldex":true}}"#,
+    )
+    .unwrap();
+
+    let preview = ok(owldex(&root, &["detach", "--dry-run"]));
+    assert!(preview.contains("更新: .claude/settings.json"), "{preview}");
+    assert_eq!(settings(&root), before);
+
+    ok(owldex(&root, &["detach"]));
+    let detached = settings(&root);
+    assert_eq!(
+        detached["enabledPlugins"],
+        serde_json::json!({
+            "owldex@owldex": false,
+            "other@elsewhere": true,
+            "owldex-lite@owldex": true,
+            "owldex-lite-diagram@owldex": true,
+        })
     );
+    // 自分で宣言した marketplace の取得元は書き換えない。
+    assert_eq!(
+        detached["extraKnownMarketplaces"],
+        before["extraKnownMarketplaces"]
+    );
+    assert_eq!(detached["permissions"], before["permissions"]);
+    assert!(!root.join(".claude/settings.local.json").exists());
+    // 外したあとにもう一度外しても、軽い版の設定は変えない。
+    ok(owldex(&root, &["detach"]));
+    assert_eq!(settings(&root), detached);
+
+    let preview = ok(owldex(&root, &["attach", "--dry-run"]));
+    assert!(preview.contains("更新: .claude/settings.json"), "{preview}");
+    assert_eq!(settings(&root), detached);
+
+    ok(owldex(&root, &["attach"]));
+    let attached = settings(&root);
+    assert_eq!(
+        attached["enabledPlugins"],
+        serde_json::json!({"other@elsewhere": true})
+    );
+    assert_eq!(
+        attached["extraKnownMarketplaces"],
+        before["extraKnownMarketplaces"]
+    );
+}
+
+// owldex-test: detach.lite
+#[test]
+fn 設定がなければ作り_marketplace_を宣言する() {
+    let root = detachable_repo("detach-lite-new");
+    ok(owldex(&root, &["detach"]));
+    let detached = settings(&root);
+    assert_eq!(
+        detached["extraKnownMarketplaces"]["owldex"]["source"],
+        serde_json::json!({"source": "github", "repo": "owo-x-project/owldex"})
+    );
+    assert_eq!(detached["enabledPlugins"]["owldex@owldex"], false);
 }
 
 // owldex-test: detach.integration

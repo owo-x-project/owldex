@@ -22,7 +22,7 @@ xref:requirements.adoc#development.incremental-release[変更のない成果物�
 xref:requirements.adoc#development.release-complete[成果物が揃ってから公開する] を満たすため、GitHub Actions の「本体と公式プラグインのリリース」は、main で配布の版を受け取ると、対象のコミットを固定して `v<版>` タグを作り、次の順に進める。既存のタグは動かさない。
 
 . 変更のある対象をビルドし、変更のない対象は以前のリリースからチェックサムを確かめて再利用する。通常 CI で成功したテストはリリースで繰り返さない。下書きに本体の全ターゲット、公式プラグインの wasm とライセンス一覧を揃え、検証して公開する。Linux の 2 ターゲットは x86_64 の Ubuntu ランナーで Zig を使ってビルドし、Windows 向けは同じ種類のランナーで cargo-xwin を使って MSVC 向けにクロスコンパイルする。Windows の C ランタイムは静的にリンクする。macOS の 2 ターゲットは Apple SDK を利用できる Apple シリコンのランナーでビルドする。配布する実行ファイルのターゲットと名前、取得方法は変えない。
-. 同じ実行の中で `mise run release-write <版>` により、実行ファイルのチェックサムと配布の版を起動スクリプト、`plugin.json`、`.mcp.json` に書き込み、`release/v<版>` ブランチにコミットする。
+. 同じ実行の中で `mise run release-write <版>` により、実行ファイルのチェックサムと配布の版を起動スクリプト、`plugin.json`、`.mcp.json` に書き込み、軽い版の `plugin.json` にも同じ版を書き込んで、`release/v<版>` ブランチにコミットする。
 . Linux、macOS、Windows（Git Bash の有無を含む）の 6 環境で、実際の配布物を取得して起動を確認する。全件成功し、main が対象コミットから動いていなければ、確認済みの配布情報を fast-forward で main に入れる。
 
 main が更新された場合や書き込みが拒否された場合は自動反映を中止する。`v<版>` タグの push でも同じワークフローが動き、成果物の公開までを行う。

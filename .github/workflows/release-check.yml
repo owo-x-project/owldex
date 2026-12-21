@@ -138,3 +138,32 @@ jobs:
             | OWLDEX_RELEASE_VERSION="$mcp_version" "$command" "${args[@]}")
           echo "$reply"
           echo "$reply" | jq -e 'select(.id == 2) | .result.tools | map(.name) | index("check") != null'
+      - name: 軽い版を入れ、編集の直後のフックが問題を返す
+        # 軽い版は Windows では Git Bash を前提とする。
+        if: ${{ !matrix.no_git_bash }}
+        run: |
+          lite="$RUNNER_TEMP/lite"
+          mkdir -p "$lite/docs/specs" "$lite/docs/plans/main" "$lite/docs/decisions"
+          printf '= 軽い版\n:toc: left\n\nxref:none.adoc[ない]\n' > "$lite/docs/specs/index.adoc"
+          printf '# x\n' > "$lite/docs/plans/main/phase-01-later-bad.md"
+          printf 'not json\n' > "$lite/docs/decisions/index.jsonl"
+          for name in owldex-lite $(jq -r '.plugins[].name | select(startswith("owldex-lite-"))' .claude-plugin/marketplace.json | tr -d '\r'); do
+            claude plugin install "$name@owldex"
+            root="$CLAUDE_CONFIG_DIR/plugins/cache/owldex/$name/$VERSION"
+            test -f "$root/.claude-plugin/plugin.json"
+            [ -f "$root/hooks/hooks.json" ] || continue
+            hook=$(jq -r '.hooks.PostToolUse[0].hooks[0].command' "$root/hooks/hooks.json" | tr -d '\r')
+            # shellcheck disable=SC2016
+            hook="${hook//'${CLAUDE_PLUGIN_ROOT}'/$root}"
+            case "$name" in
+              owldex-lite) file=docs/specs/index.adoc ;;
+              owldex-lite-plan) file=docs/plans/main/phase-01-later-bad.md ;;
+              owldex-lite-decisions) file=docs/decisions/index.jsonl ;;
+            esac
+            input=$(jq -cn --arg path "$lite/$file" '{tool_name: "Edit", tool_input: {file_path: $path}}')
+            status=0
+            printf '%s' "$input" | (cd "$lite" && CLAUDE_PROJECT_DIR="$lite" sh -c "$hook") 2> "$RUNNER_TEMP/lite.err" || status=$?
+            cat "$RUNNER_TEMP/lite.err"
+            test "$status" -eq 2
+            grep -q 'error\[' "$RUNNER_TEMP/lite.err"
+          done

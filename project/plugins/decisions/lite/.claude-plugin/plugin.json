@@ -1,0 +1,10 @@
+{
+  "name": "owldex-lite-decisions",
+  "version": "0.6.0",
+  "description": "owldex を外したプロジェクトで、取捨選択の記録の書き方を案内し、記録の形を確かめる",
+  "author": {
+    "name": "owoDra"
+  },
+  "repository": "https://github.com/owo-x-project/owldex",
+  "license": "MIT OR Apache-2.0"
+}

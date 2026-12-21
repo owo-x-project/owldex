@@ -103,10 +103,10 @@ fn 正本と置き場をまとめて探し_置き場で絞れ_一覧を返す() 
     mcp.close();
 }
 
-// owldex-test: detach.handoff
+// owldex-test: detach.lite
 // owldex-test: detach.attach
 #[test]
-fn 取り外すと_wiki_の書き方を_skill_に入れ_再導入で候補に出す() {
+fn 取り外すと_wiki_の軽い版を有効にし_再導入で候補に出す() {
     let root = wiki_repo("detach");
     let out = owldex(&root, &["detach"]);
     assert!(
@@ -114,14 +114,10 @@ fn 取り外すと_wiki_の書き方を_skill_に入れ_再導入で候補に出
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    let skill =
-        fs::read_to_string(root.join(".claude/skills/maintain-specifications/SKILL.md")).unwrap();
-    assert!(skill.contains("## `docs/wiki/` の扱い"), "{skill}");
-    assert!(
-        skill.contains("### wiki の文書の置き場所と名前を決めるとき"),
-        "{skill}"
-    );
-    assert!(skill.contains("rg '^:description:' docs/wiki"), "{skill}");
+    let settings: serde_json::Value =
+        serde_json::from_slice(&fs::read(root.join(".claude/settings.json")).unwrap()).unwrap();
+    assert_eq!(settings["enabledPlugins"]["owldex-lite-wiki@owldex"], true);
+    assert!(!root.join(".claude/skills").exists());
     // wiki の文書はそのまま残る。
     assert!(root.join("docs/wiki/aws/rotate-key.adoc").is_file());
     git(&root, &["add", "-A"]);
@@ -196,7 +192,7 @@ fn 正本を編集した直後のフックは_それを指す置き場の文書�
 // owldex-test: detach.handoff
 // owldex-test: detach.views
 #[test]
-fn 取り外すと_wiki_の図も静的なファイルにし_既存の_skill_には節をまとめて足す() {
+fn 取り外すと_wiki_の図も静的なファイルにする() {
     let root = common::diagram_repo("detach-wiki");
     let spec = root.join("docs/specs/a/index.adoc");
     let text = fs::read_to_string(&spec)
@@ -224,12 +220,6 @@ fn 取り外すと_wiki_の図も静的なファイルにし_既存の_skill_に
         "= 注文を流す\n:description: 注文を流す手順\n:toc: left\n:wiki-type: task\n\n== 手順\n\nimage::order.flow.d2[注文の流れ]\n",
     )
     .unwrap();
-    // 前に取り外したときの Skill が残っている。
-    let skill_path = root.join(".claude/skills/maintain-specifications/SKILL.md");
-    fs::create_dir_all(skill_path.parent().unwrap()).unwrap();
-    let old_skill = "---\nname: maintain-specifications\n\
-description: 正本や関連する定義・記録を探す、読む、編集する作業に使う。\n---\n\n- 人が足した行。\n";
-    fs::write(&skill_path, old_skill).unwrap();
     git(&root, &["add", "-A"]);
     git(&root, &["commit", "-q", "-m", "wiki"]);
     assert_eq!(check_lines(&root), Vec::<String>::new());
@@ -251,31 +241,6 @@ description: 正本や関連する定義・記録を探す、読む、編集す�
             .is_file()
     );
     assert!(!root.join("docs/wiki/release/order.flow.d2").exists());
-
-    let skill = fs::read_to_string(&skill_path).unwrap();
-    assert!(skill.starts_with(old_skill), "{skill}");
-    // 節は空行を保ったまま足し、MCP を使う行と owldex のガイドへの参照を残さない。
-    assert!(
-        skill.contains("\n## `docs/wiki/` の扱い\n\n繰り返し使う手順"),
-        "{skill}"
-    );
-    assert!(
-        skill.contains("\n\n### wiki の文書の頭を書くとき\n\n"),
-        "{skill}"
-    );
-    assert!(!skill.contains("MCP の"), "{skill}");
-    assert!(!skill.contains("owldex://"), "{skill}");
-    assert!(
-        skill.contains(
-            "置き場所と名前は下の「wiki の文書の置き場所と名前を決めるとき」を読んで決める"
-        ),
-        "{skill}"
-    );
-    // 箇条書きは最初の節の前に入る。
-    let bullet = skill
-        .find("- `docs/wiki/` は AsciiDoc の文書の置き場")
-        .unwrap();
-    assert!(bullet < skill.find("\n## ").unwrap(), "{skill}");
 }
 
 // owldex-test: check.fix

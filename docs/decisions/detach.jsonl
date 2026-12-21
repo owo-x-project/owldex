@@ -1,0 +1,1 @@
+{"id": "detach-generated-skill", "about": "detach/index.adoc#detach.handoff", "rejected": "取り外すときに、本体と有効なプラグインの書き方を寄せ集めて、プロジェクトの .claude/skills/ に 1 つの Skill を作る", "reason": "プラグインの組み合わせごとに機械的につないだ文章になり、誰も手を入れない薄い Skill になった。人が手を入れた軽い版を marketplace から配り、取り外しでは有効にするプラグインを切り替えるだけにする方が、案内も検査も保てるとユーザーと決めた"}

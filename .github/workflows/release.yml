@@ -160,7 +160,7 @@ jobs:
           set -euo pipefail
           branch="release/$RELEASE_TAG"
           mise run release-write "${RELEASE_TAG#v}"
-          git add project/claude-code
+          git add project/claude-code project/claude-code-lite project/plugins/*/lite
           if git diff --cached --quiet; then
             echo "配布情報が更新されていない" >&2
             exit 1

@@ -16,6 +16,20 @@ fn ok(output: Output) -> String {
     stdout(&output)
 }
 
+/// 取り外しで残した D2 があるので、付け直しは図のプラグインを選ぶ。手元でビルドした wasm を宣言して付け直す。
+fn attach_local(root: &Path, args: &[&str]) -> Output {
+    fs::copy(common::diagram_wasm(), root.join("diagram.wasm")).unwrap();
+    let config = std::env::temp_dir().join(format!(
+        "owldex-attach-{}-{}.toml",
+        root.file_name().unwrap().to_string_lossy(),
+        std::process::id()
+    ));
+    fs::write(&config, "[plugins.diagram]\npath = \"diagram.wasm\"\n").unwrap();
+    let mut all = vec!["attach", "--config", config.to_str().unwrap()];
+    all.extend_from_slice(args);
+    owldex(root, &all)
+}
+
 fn git_index(root: &Path) -> Vec<u8> {
     fs::read(root.join(".git/index")).unwrap()
 }
@@ -69,7 +83,7 @@ fn 図を変換して導入物を外し_編集した静的な図を再導入後�
     let edited = svg.replace("</svg>", "<!-- 更新した図 --></svg>");
     fs::write(&svg_path, &edited).unwrap();
     ok(owldex(&root, &["detach"]));
-    ok(owldex(&root, &["attach"]));
+    ok(attach_local(&root, &[]));
     assert_eq!(fs::read_to_string(&node).unwrap(), content);
     assert_eq!(fs::read_to_string(&svg_path).unwrap(), edited);
     assert_eq!(git_index(&root), index);
@@ -171,11 +185,11 @@ fn 取り外すと軽い版に切り替え_付け直すと戻す() {
     ok(owldex(&root, &["detach"]));
     assert_eq!(settings(&root), detached);
 
-    let preview = ok(owldex(&root, &["attach", "--dry-run"]));
+    let preview = ok(attach_local(&root, &["--dry-run"]));
     assert!(preview.contains("更新: .claude/settings.json"), "{preview}");
     assert_eq!(settings(&root), detached);
 
-    ok(owldex(&root, &["attach"]));
+    ok(attach_local(&root, &[]));
     let attached = settings(&root);
     assert_eq!(
         attached["enabledPlugins"],

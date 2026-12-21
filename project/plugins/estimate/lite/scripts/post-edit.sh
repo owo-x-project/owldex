@@ -11,7 +11,9 @@ case "$path" in
   */docs/estimates/* | docs/estimates/* | */docs/specs/*.adoc | docs/specs/*.adoc) ;;
   *) exit 0 ;;
 esac
-out=$(sh "$here/check.sh" "$root")
+# 内訳の下書きを促す warning は、直したファイルの分だけを返す。毎回リポジトリ全体の分を返すと、ほかの問題が埋もれる。
+rel=$(printf '%s' "$path" | sed 's|.*/docs/|docs/|')
+out=$(sh "$here/check.sh" "$root" | awk -v rel="$rel" 'index($0, ": warning[") == 0 || index($0, rel ":") == 1')
 [ -z "$out" ] && exit 0
 printf '%s\n%s\n' "見積もりの検査で問題が見つかった。直す（warning は内訳の下書きを促すもの）:" "$out" >&2
 exit 2

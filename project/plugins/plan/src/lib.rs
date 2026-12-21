@@ -101,6 +101,7 @@ impl manifest::Guest for Plan {
             name: "plan".to_string(),
             version: env!("CARGO_PKG_VERSION").to_string(),
             directory: Some("plans".to_string()),
+            documents: false,
             attached_forms: vec![],
             attributes: vec![],
             check_scope: manifest::CheckScope::OWN_DIRECTORY | manifest::CheckScope::SPEC_DOCUMENTS,

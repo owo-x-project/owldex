@@ -2,7 +2,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use owldex_model::{Node, Pos, ReferenceKind, Workspace, code_refs::CodeRefs, join};
+use owldex_model::{
+    Document, Node, Pos, ReferenceKind, Workspace, code_refs::CodeRefs, join, split_place,
+};
 
 use crate::{
     Finding, Registry, SPEC_FILES,
@@ -16,6 +18,7 @@ pub const MISSING_INDEX_LINK: &str = "missing-index-link";
 pub const INDEX_LINK_ORDER: &str = "index-link-order";
 pub const BROKEN_CODE_REFERENCE: &str = "broken-code-reference";
 pub const INCLUDE_TAG: &str = "include-tag";
+pub const PLACE_REFERENCE: &str = "place-reference";
 
 /// コードの `owldex-test:` と `owldex-impl:` のコメントが指す要件があるか。
 pub fn check_code(ws: &Workspace, code: &CodeRefs, out: &mut Vec<Finding>) {
@@ -35,60 +38,26 @@ pub fn check_code(ws: &Workspace, code: &CodeRefs, out: &mut Vec<Finding>) {
 pub fn check(ws: &Workspace, registry: &Registry, out: &mut Vec<Finding>) {
     let requirement_homes = requirement_homes(ws);
     for doc in &ws.documents {
-        let path = spec_path(&doc.path);
+        check_references(ws, doc, &requirement_homes, out);
         for r in &doc.references {
-            if r.kind == ReferenceKind::Include && !include_by_tag(doc, r.pos.line) {
+            if let Target::Outside(p) = target_of(doc, r)
+                && let Some((place, _)) = split_place(&p)
+                && ws.place(place).is_some()
+            {
                 out.push(Finding::error(
-                    path.clone(),
+                    spec_path(&doc.path),
                     r.pos,
-                    INCLUDE_TAG,
-                    "include は、コードの中のタグで囲んだ範囲を `tag=` で指す".to_string(),
+                    PLACE_REFERENCE,
+                    format!(
+                        "正本から文書の置き場の `{}` を指さない。正本は置き場がなくても読めるように書く",
+                        spec_path(&p)
+                    ),
                 ));
-            }
-            let target = target_of(doc, r);
-            if !exists(ws, &target) {
-                let shown = match &target {
-                    Target::Spec { path, .. } | Target::Outside(path) => path.clone(),
-                    _ => r.target.clone(),
-                };
-                let mut message = format!("参照の先 `{shown}` がない");
-                if let Target::Spec {
-                    anchor: Some(a), ..
-                } = &target
-                    && let Some(home) = moved_home(&requirement_homes, a)
-                {
-                    message = format!("{message}。`{a}` は `{home}` にある");
-                }
-                out.push(Finding::error(
-                    path.clone(),
-                    r.pos,
-                    BROKEN_REFERENCE,
-                    message,
-                ));
-                continue;
-            }
-            let (target_doc, anchor) = match &target {
-                Target::SameDocument(a) => (Some(doc), a.as_str()),
-                Target::Spec {
-                    path: p,
-                    anchor: Some(a),
-                } => (ws.document(p), a.as_str()),
-                _ => continue,
-            };
-            let Some(target_doc) = target_doc else {
-                continue;
-            };
-            if !target_doc.has_anchor(anchor) {
-                let mut message = format!(
-                    "アンカー `{anchor}` が `{}` にない",
-                    spec_path(&target_doc.path)
-                );
-                if let Some(home) = moved_home(&requirement_homes, anchor) {
-                    message = format!("{message}。`{home}` にある");
-                }
-                out.push(Finding::error(path.clone(), r.pos, BROKEN_ANCHOR, message));
             }
         }
+    }
+    for doc in ws.place_documents() {
+        check_references(ws, doc, &requirement_homes, out);
     }
 
     for node in &ws.nodes {
@@ -184,6 +153,76 @@ pub fn check(ws: &Workspace, registry: &Registry, out: &mut Vec<Finding>) {
                     "どの正本からも参照されていない付随ファイル".to_string(),
                 ));
             }
+        }
+    }
+}
+
+/// 1 つの文書の参照の先とアンカー、include のタグを確かめる。
+fn check_references(
+    ws: &Workspace,
+    doc: &Document,
+    requirement_homes: &BTreeMap<String, Vec<String>>,
+    out: &mut Vec<Finding>,
+) {
+    let path = spec_path(&doc.path);
+    for r in &doc.references {
+        if r.kind == ReferenceKind::Include && !include_by_tag(doc, r.pos.line) {
+            out.push(Finding::error(
+                path.clone(),
+                r.pos,
+                INCLUDE_TAG,
+                "include は、コードの中のタグで囲んだ範囲を `tag=` で指す".to_string(),
+            ));
+        }
+        let target = target_of(doc, r);
+        if !exists(ws, &target) {
+            let shown = match &target {
+                Target::Spec { path, .. } => path.clone(),
+                Target::Outside(path) if split_place(path).is_some() => spec_path(path),
+                Target::Outside(path) => path.clone(),
+                _ => r.target.clone(),
+            };
+            let mut message = format!("参照の先 `{shown}` がない");
+            if let Target::Spec {
+                anchor: Some(a), ..
+            } = &target
+                && let Some(home) = moved_home(requirement_homes, a)
+            {
+                message = format!("{message}。`{a}` は `{home}` にある");
+            }
+            out.push(Finding::error(
+                path.clone(),
+                r.pos,
+                BROKEN_REFERENCE,
+                message,
+            ));
+            continue;
+        }
+        let (target_doc, anchor) = match &target {
+            Target::SameDocument(a) => (Some(doc), a.as_str()),
+            Target::Spec {
+                path: p,
+                anchor: Some(a),
+            } => (ws.document(p), a.as_str()),
+            // 置き場の文書のアンカー。
+            Target::Outside(p) if r.kind == ReferenceKind::Xref => match r.split_target().1 {
+                Some(a) => (ws.document(p), a),
+                None => continue,
+            },
+            _ => continue,
+        };
+        let Some(target_doc) = target_doc else {
+            continue;
+        };
+        if !target_doc.has_anchor(anchor) {
+            let mut message = format!(
+                "アンカー `{anchor}` が `{}` にない",
+                spec_path(&target_doc.path)
+            );
+            if let Some(home) = moved_home(requirement_homes, anchor) {
+                message = format!("{message}。`{home}` にある");
+            }
+            out.push(Finding::error(path.clone(), r.pos, BROKEN_ANCHOR, message));
         }
     }
 }

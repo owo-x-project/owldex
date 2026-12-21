@@ -157,9 +157,13 @@ fn run() -> Result<ExitCode> {
             let code = Arc::new(CodeRefs::scan(&root)?);
             let (mut findings, fixed, ws) = if fix {
                 let outcome = owldex_check::fix(&root, &code, &registry)?;
-                (outcome.remaining, outcome.fixed, Workspace::load(&root)?)
+                (
+                    outcome.remaining,
+                    outcome.fixed,
+                    Workspace::load_with_places(&root, &registry.places)?,
+                )
             } else {
-                let ws = Workspace::load(&root)?;
+                let ws = Workspace::load_with_places(&root, &registry.places)?;
                 (owldex_check::check(&ws, &code, &registry), vec![], ws)
             };
             findings.extend(
@@ -199,7 +203,8 @@ fn run() -> Result<ExitCode> {
             // プラグインを読めないときに移したあとで止まらないよう、移す前に読む。
             let host = PluginHost::load(&root)?;
             let code = CodeRefs::scan(&root)?;
-            let outcome = owldex_check::move_path(&root, &code, &from, &to)?;
+            let outcome =
+                owldex_check::move_path(&root, &code, &from, &to, &report::document_places(&host))?;
             let findings = findings_for(&root, &host, &outcome.changed())?;
             let mut out = std::io::stdout().lock();
             writeln!(out, "moved: {} -> {}", outcome.from, outcome.to)?;
@@ -227,7 +232,10 @@ fn run() -> Result<ExitCode> {
             let host = PluginHost::load(&root)?;
             let files = owldex_model::code_refs::tracked_files(&root)?;
             let code = Arc::new(CodeRefs::scan(&root)?);
-            let ws = Arc::new(Workspace::load(&root)?);
+            let ws = Arc::new(Workspace::load_with_places(
+                &root,
+                &report::document_places(&host),
+            )?);
             let produced = host.export(
                 &root,
                 files,

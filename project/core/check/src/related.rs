@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use owldex_model::{Workspace, code_refs::CodeRefs, parent};
+use owldex_model::{Workspace, code_refs::CodeRefs, parent, split_place, worktree_path};
 
 use crate::{
     Finding,
@@ -38,13 +38,19 @@ pub fn related(
         prefixes.insert(node.replace('/', "."));
     }
 
-    for doc in &ws.documents {
+    // 正本の文書と文書の置き場の文書のうち、変わった文書を指すもの。
+    for doc in ws.documents.iter().chain(ws.place_documents()) {
         let points_at_changed = doc.references.iter().any(|r| match target_of(doc, r) {
             Target::Spec { path, .. } => changed.contains(spec_path(&path).as_str()),
+            Target::Outside(path)
+                if split_place(&path).is_some_and(|(place, _)| ws.place(place).is_some()) =>
+            {
+                changed.contains(worktree_path(&path).as_str())
+            }
             _ => false,
         });
         if points_at_changed {
-            paths.insert(spec_path(&doc.path));
+            paths.insert(worktree_path(&doc.path));
         }
     }
 

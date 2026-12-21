@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::Error;
 
 /// 公式のプラグインの名前。公式のプラグインは同じ配布のリリースに載せる。
-pub const OFFICIAL_PLUGINS: [&str; 9] = [
+pub const OFFICIAL_PLUGINS: [&str; 10] = [
     "api",
     "batch",
     "database",
@@ -17,6 +17,7 @@ pub const OFFICIAL_PLUGINS: [&str; 9] = [
     "events",
     "pdf",
     "plan",
+    "wiki",
 ];
 
 /// プラグインの取得元。置き場の記録には `{"url": ...}` のように宣言と同じ欄の名前で書き、

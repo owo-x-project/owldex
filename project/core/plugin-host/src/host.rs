@@ -104,7 +104,7 @@ impl Source {
         let mut trees = self.trees.lock().unwrap_or_else(|e| e.into_inner());
         trees
             .entry(index)
-            .or_insert_with(|| Arc::new(tree::build(&self.ws.documents[index], &self.macros)))
+            .or_insert_with(|| Arc::new(tree::build(doc_at(&self.ws, index), &self.macros)))
             .clone()
     }
 
@@ -358,10 +358,17 @@ fn span(start: Pos, end: Pos) -> types::Span {
 
 /// `docs/specs/` からの相対パスを、worktree の直下からのパスにする。
 fn spec_path(path: &str) -> String {
-    if path.is_empty() {
-        "docs/specs".to_string()
-    } else {
-        format!("docs/specs/{path}")
+    owldex_model::worktree_path(path)
+}
+
+/// 文書の取っ手の番号の文書。正本の文書の後に、置き場の文書を続けて数える。
+fn doc_at(ws: &Workspace, index: usize) -> &owldex_model::Document {
+    match ws.documents.get(index) {
+        Some(d) => d,
+        None => ws
+            .place_documents()
+            .nth(index - ws.documents.len())
+            .expect("渡した文書の番号"),
     }
 }
 
@@ -418,7 +425,7 @@ impl State {
 
     fn document(&self, r: &Resource<DocumentRep>) -> &owldex_model::Document {
         let rep = self.table.get(r).expect("渡した document の取っ手");
-        &self.ctx.current.ws.documents[rep.index]
+        doc_at(&self.ctx.current.ws, rep.index)
     }
 
     fn worktree(&self, r: &Resource<WorktreeRep>) -> Arc<Source> {
@@ -578,14 +585,16 @@ impl host::Host for State {
 
     fn find_document(&mut self, path: String) -> Option<Resource<DocumentRep>> {
         let rel = self.ctx.current.normalize(&path)?;
-        let rel = rel.strip_prefix("docs/specs/")?;
-        let index = self
-            .ctx
-            .current
-            .ws
-            .documents
-            .binary_search_by(|d| d.path.as_str().cmp(rel))
-            .ok()?;
+        let ws = &self.ctx.current.ws;
+        let index = if let Some(rel) = rel.strip_prefix("docs/specs/") {
+            ws.documents
+                .binary_search_by(|d| d.path.as_str().cmp(rel))
+                .ok()?
+        } else {
+            // 置き場の文書。`docs/<置き場>/…` を `../<置き場>/…` にして探す。
+            let doc_path = format!("../{}", rel.strip_prefix("docs/")?);
+            ws.documents.len() + ws.place_documents().position(|d| d.path == doc_path)?
+        };
         Some(self.new_document(index))
     }
 }

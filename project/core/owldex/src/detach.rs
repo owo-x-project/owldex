@@ -109,6 +109,7 @@ fn inferred_plugins(root: &Path, ws: &Workspace) -> BTreeSet<String> {
         ("plan", "plans"),
         ("decisions", "decisions"),
         ("estimate", "estimates"),
+        ("wiki", "wiki"),
     ] {
         if root.join("docs").join(dir).is_dir() {
             found.insert(name.to_string());
@@ -154,7 +155,10 @@ pub fn detach(root: &Path, dry_run: bool) -> Result<()> {
     let mut plan = Plan::default();
     plan.remove_file(root, CONFIG)?;
     let host = PluginHost::load_existing(root)?;
-    let ws = Arc::new(Workspace::load(root)?);
+    let ws = Arc::new(Workspace::load_with_places(
+        root,
+        &crate::report::document_places(&host),
+    )?);
     let files = Arc::new(tracked_files(root)?);
     let code = Arc::new(CodeRefs::scan_files(root, files.iter().map(String::as_str)));
     let mut views = Views {
@@ -165,7 +169,7 @@ pub fn detach(root: &Path, dry_run: bool) -> Result<()> {
         code,
         exports: BTreeMap::new(),
     };
-    for doc in &ws.documents {
+    for doc in ws.documents.iter().chain(ws.place_documents()) {
         views.convert(doc, &mut plan)?;
     }
     plan.add_skill(root, &host)?;
@@ -273,17 +277,29 @@ impl Plan {
             before.starts_with(SKILL_HEADER),
             "既存の Skill と名前が衝突する: {SKILL}"
         );
+        let body = text.strip_prefix(SKILL_HEADER).unwrap_or_default();
+        let (bullets, sections) = body.split_at(body.find("\n## ").unwrap_or(body.len()));
         let mut updated = before.to_string();
-        for line in text.strip_prefix(SKILL_HEADER).unwrap_or_default().lines() {
-            if !before.lines().any(|old| old == line) {
-                if !updated.ends_with('\n') {
-                    updated.push('\n');
-                }
-                updated.push_str(line);
-                updated.push('\n');
+        if !updated.ends_with('\n') {
+            updated.push('\n');
+        }
+        // 箇条書きは、ない行だけを箇条書きの末尾（最初の節の前）に足す。
+        let missing: String = bullets
+            .lines()
+            .filter(|line| !line.is_empty() && !before.lines().any(|old| old == *line))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        let at = updated.find("\n\n## ").map_or(updated.len(), |i| i + 1);
+        updated.insert_str(at, &missing);
+        // 節は、見出しがなければ空行も含めてまとめて足す。あれば人が直したものとして触らない。
+        for section in sections.split("\n## ").filter(|s| !s.trim().is_empty()) {
+            let heading = format!("## {}", section.lines().next().unwrap_or_default());
+            if !before.lines().any(|old| old == heading) {
+                updated.push_str(&format!("\n## {}\n", section.trim_end_matches('\n')));
             }
         }
-        if updated != before {
+        // 足すものがなければ、末尾の改行だけを変えない。
+        if updated.trim_end_matches('\n') != before.trim_end_matches('\n') {
             self.writes.insert(
                 SKILL.into(),
                 Change {
@@ -343,7 +359,8 @@ impl Plan {
         let doc_paths: BTreeSet<_> = ws
             .documents
             .iter()
-            .map(|d| format!("docs/specs/{}", d.path))
+            .chain(ws.place_documents())
+            .map(|d| owldex_model::worktree_path(&d.path))
             .collect();
         for path in files.union(&doc_paths) {
             let text = match self.writes.get(path) {
@@ -602,7 +619,7 @@ impl Views<'_> {
             .iter()
             .flat_map(|m| m.block_macros.iter().cloned())
             .collect();
-        let document = format!("docs/specs/{}", doc.path);
+        let document = owldex_model::worktree_path(&doc.path);
         let model = tree::build(doc, &macros);
         let lines: Vec<_> = doc.source.split('\n').collect();
         let mut edits = BTreeMap::new();
@@ -665,10 +682,18 @@ impl Views<'_> {
             let output_prefix = if let Some(source) = source.as_deref().filter(|_| image) {
                 format!(
                     "docs/shared/{}",
-                    source.strip_prefix("docs/specs/").unwrap_or(source)
+                    source
+                        .strip_prefix("docs/specs/")
+                        .or_else(|| source.strip_prefix("docs/"))
+                        .unwrap_or(source)
                 )
             } else {
-                let doc_stem = doc.path.trim_end_matches(".adoc");
+                // 置き場の文書は `<置き場>/…` の下に置き、正本の文書と重ならないようにする。
+                let doc_stem = document
+                    .strip_prefix("docs/specs/")
+                    .or_else(|| document.strip_prefix("docs/"))
+                    .unwrap_or(&document)
+                    .trim_end_matches(".adoc");
                 format!("docs/shared/{doc_stem}/{macro_name}-{}", index + 1)
             };
             let aggregate = !image
@@ -689,6 +714,9 @@ impl Views<'_> {
             } else if image
                 && plugin.name == "diagram"
                 && plugin.export_formats.iter().any(|f| f.name == "svg")
+                && source
+                    .as_deref()
+                    .is_some_and(|s| s.starts_with("docs/specs/"))
             {
                 let path = source
                     .as_deref()
@@ -835,11 +863,29 @@ fn skill(host: &PluginHost) -> String {
 - `docs/shared/` の静的な図は画像ファイルを編集する。静的な一覧と、そこから参照される定義は内容が変わったときに確認する。
 "#,
     );
+    let mut places = String::new();
     for m in host.manifests() {
+        // 文書の置き場の書き方は、取り外したあとも同じように使えるよう、そのまま入れる。
+        if m.documents
+            && let (Some(directory), Some(instructions)) = (&m.directory, &m.instructions)
+        {
+            places.push_str(&format!(
+                "\n## `docs/{directory}/` の扱い\n\n{}\n",
+                instructions.summary
+            ));
+            for g in &instructions.guides {
+                places.push_str(&format!(
+                    "\n### {}\n\n{}\n",
+                    g.when,
+                    detached_guide(&m.name, &instructions.guides, &g.content)
+                ));
+            }
+        }
         match m.directory.as_deref() {
             Some("plans") => text.push_str("- `docs/plans/` はフェーズごとの Markdown。担当、番号、ファイル名の `--after-` から着手順と依存先を確認する。\n"),
             Some("decisions") => text.push_str("- `docs/decisions/` の JSONL に判断記録を 1 行ずつ書く。関連する正本への参照を保つ。\n"),
             Some("estimates") => text.push_str("- `docs/estimates/` の TOML で見積もりの前提と内訳を更新する。既存の項目名と要件参照を保つ。\n"),
+            Some(directory) if m.documents => text.push_str(&format!("- `docs/{directory}/` は AsciiDoc の文書の置き場。下の「`docs/{directory}/` の扱い」に従う。一覧は `rg '^:description:' docs/{directory}` で作る。\n")),
             Some(directory) => text.push_str(&format!("- `docs/{directory}/` の管理データは既存の形式と参照を保って編集する。\n")),
             None => {}
         }
@@ -856,7 +902,26 @@ fn skill(host: &PluginHost) -> String {
             ));
         }
     }
+    text.push_str(&places);
     text
+}
+
+/// 取り外したあとの Skill に入れる書き方。MCP を使う行を除き、ほかの書き方への参照を Skill の見出しにする。
+fn detached_guide(plugin: &str, guides: &[owldex_plugin_host::Guide], content: &str) -> String {
+    content
+        .lines()
+        .filter(|line| !line.contains("MCP の"))
+        .map(|line| {
+            guides.iter().fold(line.to_string(), |line, g| {
+                let uri = format!("`owldex://guide/{plugin}/{}`", g.name);
+                let heading = format!("下の「{}」", g.when);
+                // 和文の中のコードの前後の空白は、見出しにしたら要らない。
+                line.replace(&format!(" {uri} "), &heading)
+                    .replace(&uri, &heading)
+            })
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn file_name(path: &str) -> &str {

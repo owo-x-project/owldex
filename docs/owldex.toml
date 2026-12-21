@@ -22,5 +22,8 @@ path = "project/plugins/batch/target/wasm32-wasip2/release/owldex_plugin_batch.w
 [plugins.api]
 path = "project/plugins/api/target/wasm32-wasip2/release/owldex_plugin_api.wasm"
 
+[plugins.wiki]
+path = "project/plugins/wiki/target/wasm32-wasip2/release/owldex_plugin_wiki.wasm"
+
 [plugins.database]
 path = "project/plugins/database/target/wasm32-wasip2/release/owldex_plugin_database.wasm"

@@ -19,11 +19,13 @@ pub enum Target {
 }
 
 /// `base` のディレクトリから `rel` をたどったパスを、正規の形にする。
-/// `docs/specs/` より上に出たら `Err` に、`..` を含んだ形で返す。
+/// `base` は `docs/specs/` からの相対パスで、置き場の文書の `../<置き場>/…` でもよい。
+/// `docs/specs/` の外に出たら `Err` に、`docs/specs/` からの `..` を含んだ形で返す。
 pub fn normalize(base_dir: &str, rel: &str) -> Result<String, String> {
-    let mut parts: Vec<&str> = base_dir.split('/').filter(|p| !p.is_empty()).collect();
+    // `docs/` からのパスでたどり、最後に `docs/specs/` からのパスに戻す。
+    let mut parts: Vec<&str> = vec!["specs"];
     let mut up = 0usize;
-    for seg in rel.split('/') {
+    for seg in base_dir.split('/').chain(rel.split('/')) {
         match seg {
             "" | "." => {}
             ".." => {
@@ -34,12 +36,10 @@ pub fn normalize(base_dir: &str, rel: &str) -> Result<String, String> {
             s => parts.push(s),
         }
     }
-    let joined = parts.join("/");
-    if up > 0 {
-        Err(format!("{}{joined}", "../".repeat(up)))
-    } else {
-        Ok(joined)
+    if up == 0 && parts.first() == Some(&"specs") {
+        return Ok(parts[1..].join("/"));
     }
+    Err(format!("{}{}", "../".repeat(up + 1), parts.join("/")))
 }
 
 pub fn target_of(doc: &Document, r: &Reference) -> Target {
@@ -69,13 +69,17 @@ pub fn target_of(doc: &Document, r: &Reference) -> Target {
     }
 }
 
-/// `from` の文書から `to` を指す相対パス。
+/// `from` の文書から `to` を指す相対パス。どちらも `docs/specs/` からのパスで、
+/// 置き場の文書の `../<置き場>/…` でもよい。
 pub fn relative(from_doc: &str, to: &str) -> String {
-    let from: Vec<&str> = parent(from_doc)
+    // `docs/` からのパスにそろえて比べる。
+    let from_docs = docs_relative(from_doc);
+    let to_docs = docs_relative(to);
+    let from: Vec<&str> = parent(&from_docs)
         .split('/')
         .filter(|p| !p.is_empty())
         .collect();
-    let to_parts: Vec<&str> = to.split('/').collect();
+    let to_parts: Vec<&str> = to_docs.split('/').collect();
     let common = from
         .iter()
         .zip(&to_parts)
@@ -84,6 +88,14 @@ pub fn relative(from_doc: &str, to: &str) -> String {
     let mut out = vec![".."; from.len() - common];
     out.extend(&to_parts[common..]);
     out.join("/")
+}
+
+/// `docs/specs/` からのパスを `docs/` からのパスにする。
+fn docs_relative(path: &str) -> String {
+    match path.strip_prefix("../") {
+        Some(rest) => rest.to_string(),
+        None => crate::join("specs", path),
+    }
 }
 
 /// 参照の先のファイルがあるか。
@@ -107,6 +119,27 @@ mod tests {
         );
         assert_eq!(normalize("", "x.adoc"), Ok("x.adoc".into()));
         assert_eq!(normalize("a", "../../x"), Err("../x".into()));
+        assert_eq!(normalize("", "../../x"), Err("../../x".into()));
+    }
+
+    #[test]
+    fn 置き場の文書から正本と置き場をたどる() {
+        assert_eq!(
+            normalize("../wiki/aws", "../../specs/a/index.adoc"),
+            Ok("a/index.adoc".into())
+        );
+        assert_eq!(
+            normalize("../wiki/aws", "b.adoc"),
+            Err("../wiki/aws/b.adoc".into())
+        );
+        assert_eq!(
+            normalize("../wiki", "../../project/x.rs"),
+            Err("../../project/x.rs".into())
+        );
+        assert_eq!(
+            normalize("a", "../../wiki/b.adoc"),
+            Err("../wiki/b.adoc".into())
+        );
     }
 
     #[test]
@@ -121,5 +154,17 @@ mod tests {
             "../requirements.adoc"
         );
         assert_eq!(relative("a/index.adoc", "a/design.adoc"), "design.adoc");
+        assert_eq!(
+            relative("../wiki/aws/x.adoc", "b/index.adoc"),
+            "../../specs/b/index.adoc"
+        );
+        assert_eq!(
+            relative("../wiki/aws/x.adoc", "../wiki/y.adoc"),
+            "../y.adoc"
+        );
+        assert_eq!(
+            relative("docs/specs/a/index.adoc", "project/x.rs"),
+            "../../../project/x.rs"
+        );
     }
 }

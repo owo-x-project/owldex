@@ -31,8 +31,15 @@ fn search_properties() -> serde_json::Map<String, Value> {
             "kind",
             "結果の単位。requirement、section、document のどれか。省略するとすべて",
         ),
-        ("under", "docs/specs/ からのパスの前方一致（例: ui/）"),
+        (
+            "under",
+            "正本は docs/specs/ から、文書の置き場は置き場から数えたパスの前方一致（例: ui/）。docs/wiki/aws/ のように書けばその置き場の中だけ",
+        ),
         ("refs", "この要件の ID か文書のパスを参照している"),
+        (
+            "in",
+            "specs（正本）か、文書の置き場の名前（例: wiki）。省略すると正本とすべての置き場",
+        ),
         (
             "has",
             "test か impl。テストか実装のコードから参照されている要件",
@@ -73,7 +80,7 @@ pub fn list() -> Vec<Value> {
         }),
         json!({
             "name": "search",
-            "description": "語、場所、参照、テストや実装からの参照の条件すべてに合う正本の要件、節、文書を探し、除く条件は not に書く",
+            "description": "語、場所、参照、テストや実装からの参照の条件すべてに合う、正本と文書の置き場（wiki など）の要件、節、文書を探し、除く条件は not に書く",
             "inputSchema": { "type": "object", "properties": search, "additionalProperties": false },
         }),
         json!({
@@ -211,8 +218,8 @@ fn search(state: &State, worktree: &str, args: Value) -> Result<String, String> 
             line.push_str(&format!("[{wt}] "));
         }
         line.push_str(&format!(
-            "docs/specs/{}:{}:{}: {}",
-            u.path,
+            "{}:{}:{}: {}",
+            owldex_model::worktree_path(&u.path),
             u.start.line,
             u.start.col,
             u.kind.name()
@@ -246,7 +253,14 @@ fn refs(state: &State, worktree: &str, args: &Value) -> Result<String, String> {
     let mut lines: Vec<String> = found
         .specs
         .iter()
-        .map(|l| format!("docs/specs/{}:{}:{}: spec", l.path, l.pos.line, l.pos.col))
+        .map(|l| {
+            format!(
+                "{}:{}:{}: spec",
+                owldex_model::worktree_path(&l.path),
+                l.pos.line,
+                l.pos.col
+            )
+        })
         .collect();
     lines.extend(found.code.iter().map(|r| {
         format!(
@@ -333,8 +347,8 @@ fn mv(state: &mut State, worktree: &str, args: &Value) -> Result<(String, Change
         .worktrees
         .get_mut(worktree)
         .expect("呼ぶ前に確かめた worktree");
-    let outcome =
-        owldex_check::move_path(&wt.root, &wt.code, &from, &to).map_err(|e| e.to_string())?;
+    let outcome = owldex_check::move_path(&wt.root, &wt.code, &from, &to, &wt.registry.places)
+        .map_err(|e| e.to_string())?;
     let changed = outcome.changed();
     // 見張りを待たずに、移した元と、移した先と、書き換えたファイルを読み直す。
     let mut reread = changed.clone();

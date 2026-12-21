@@ -59,6 +59,8 @@ pub struct Decor<'a> {
     pub terms: &'a super::prose::Terms,
     /// 最上位のノードごとの、名前と色相。ルートは空の名前。
     pub nodes: &'a BTreeMap<String, (String, u16)>,
+    /// 文書の置き場の名前。置き場の文書へのリンクだけを `…/places/` の URL にする。
+    pub places: &'a [String],
 }
 
 /// 目次の 1 項目。
@@ -155,6 +157,26 @@ fn rewrite_href(e: &mut Element, attr: &str, d: &Decor, raw: bool) {
     let resolved = match normalize(parent(d.spec_path), path) {
         Ok(resolved) => resolved,
         Err(outside) => {
+            if let Some((place, rel)) = owldex_model::split_place(&outside)
+                && d.places.iter().any(|p| p == place)
+            {
+                let query = if raw {
+                    "?raw=1"
+                } else if rel.ends_with(".adoc") {
+                    d.keep_query
+                } else {
+                    ""
+                };
+                e.set_attr(
+                    attr,
+                    &format!(
+                        "{}/places/{place}/{rel}{query}{}",
+                        d.prefix,
+                        anchor.map_or_else(String::new, |a| format!("#{a}"))
+                    ),
+                );
+                return;
+            }
             if let Some(shared) = outside.strip_prefix("../shared/") {
                 e.set_attr(
                     attr,
@@ -384,6 +406,7 @@ mod tests {
             open_code: None,
             terms: &[],
             nodes: Box::leak(Box::new(BTreeMap::new())),
+            places: &[],
         }
     }
 

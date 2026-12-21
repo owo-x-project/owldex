@@ -41,6 +41,7 @@ pub fn d2_registry() -> Registry {
             extension: "d2".into(),
         }],
         attributes: vec![],
+        places: vec![],
     }
 }
 

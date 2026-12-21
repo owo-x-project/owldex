@@ -111,7 +111,24 @@ impl Worktree {
                 self.host_error = None;
             }
         }
+        self.load_places();
         self.recheck(None);
+    }
+
+    /// 有効なプラグインが宣言した文書の置き場を文書モデルに読み、変わったら検索の索引を作り直す。
+    fn load_places(&mut self) {
+        let places = self.registry.places.clone();
+        let current: Vec<&str> = self.ws.places.iter().map(|p| p.name.as_str()).collect();
+        if current == places.iter().map(String::as_str).collect::<Vec<_>>() {
+            return;
+        }
+        let ws = Arc::make_mut(&mut self.ws);
+        if ws.set_places(&places).is_err() {
+            ws.places.clear();
+        }
+        let mut index = Index::build(ws);
+        index.set_code_refs(&self.code);
+        self.index = Arc::new(index);
     }
 
     /// 本体と、呼んだプラグインの問題をすべて。
@@ -184,10 +201,11 @@ impl Worktree {
                 }
                 Err(_) => {
                     // 読んでいる間にファイルが消えたなど。すべて読み直す。
-                    *ws = Workspace::load(&self.root).unwrap_or_else(|_| Workspace {
-                        root: self.root.clone(),
-                        ..Default::default()
-                    });
+                    *ws = Workspace::load_with_places(&self.root, &self.registry.places)
+                        .unwrap_or_else(|_| Workspace {
+                            root: self.root.clone(),
+                            ..Default::default()
+                        });
                     let mut index = Index::build(ws);
                     index.set_code_refs(&self.code);
                     self.index = Arc::new(index);

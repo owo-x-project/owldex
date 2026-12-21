@@ -19,6 +19,7 @@ impl manifest::Guest for Probe {
             name: "probe".to_string(),
             version: "0.0.1".to_string(),
             directory: Some("probe".to_string()),
+            documents: false,
             attached_forms: vec![manifest::AttachedForm {
                 kind: "flow".to_string(),
                 extension: "d2".to_string(),

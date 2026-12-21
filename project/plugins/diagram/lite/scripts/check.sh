@@ -18,6 +18,12 @@ kinds='context component deployment sequence flow state'
 # 入っていても動かない d2（版の決まっていない shim など）は、ないものとして扱う。
 has_d2=0
 d2 --version >/dev/null 2>&1 && has_d2=1
+# ファイルの時刻は clone や checkout で書いた順になるので比べない。git の作業中の変更で、D2 を直して SVG を直していないことを見る。
+has_git=0
+git rev-parse --is-inside-work-tree >/dev/null 2>&1 && has_git=1
+changed() {
+  [ -n "$(git status --porcelain -- "$1" 2>/dev/null)" ]
+}
 for d2 in $(find docs/specs -name '*.d2' -type f | LC_ALL=C sort); do
   name=${d2##*/}
   diagram=0
@@ -31,8 +37,8 @@ for d2 in $(find docs/specs -name '*.d2' -type f | LC_ALL=C sort); do
   svg="docs/shared/${rel%.d2}.svg"
   if [ ! -f "$svg" ]; then
     report "$d2:1: error[missing-svg]: SVG の \`$svg\` がない。\`d2\` で作る"
-  elif [ -n "$(find "$d2" -newer "$svg")" ]; then
-    report "$d2:1: error[stale-svg]: D2 が SVG の \`$svg\` より新しい。\`d2\` で作り直す"
+  elif [ "$has_git" = 1 ] && changed "$d2" && ! changed "$svg"; then
+    report "$d2:1: error[stale-svg]: D2 を直したが、SVG の \`$svg\` を作り直していない。\`d2\` で作り直す"
   fi
   if [ "$has_d2" = 1 ]; then
     if ! msg=$(d2 validate "$d2" 2>&1); then

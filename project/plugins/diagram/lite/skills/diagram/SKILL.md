@@ -83,5 +83,5 @@ checkout.api -> psp: 与信を取る
 D2、SVG、正本を書いた直後に、次の検査の結果が返るので、見つかった問題を直す。
 
 - すべての `architecture.adoc` が `component` の図を、ルートの `architecture.adoc` が `context` の図を示していること
-- `docs/specs/` の `<名前>.<図の種類>.d2` に SVG があり、SVG が D2 より古くないこと
+- `docs/specs/` の `<名前>.<図の種類>.d2` に SVG があること。git の作業中の変更で、D2 を直したのに SVG を直していないことがないこと
 - `d2` が入っていれば、D2 のファイルが `d2 validate` を通ること

@@ -5,8 +5,6 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    thread::sleep,
-    time::Duration,
 };
 
 fn project() -> PathBuf {
@@ -25,12 +23,37 @@ fn repo(name: &str, files: &[(&str, &str)]) -> PathBuf {
     root
 }
 
-/// 検査を動かし、終了コードと出力の行を返す。`d2` は見つからないものとして動かす。
+/// 動かない `d2` を先に見つかる場所に置いた PATH。手元に入っている `d2` を使わずに確かめる。
+fn path_without_d2(root: &Path) -> String {
+    let bin = root.join(".bin");
+    fs::create_dir_all(&bin).unwrap();
+    fs::write(bin.join("d2"), "#!/bin/sh\nexit 127\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(bin.join("d2"), fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let path = std::env::var("PATH").unwrap_or_default();
+    let sep = if cfg!(windows) { ";" } else { ":" };
+    format!("{}{sep}{path}", bin.display())
+}
+
+fn git(root: &Path, args: &[&str]) {
+    let status = Command::new("git")
+        .args(args)
+        .current_dir(root)
+        .stdout(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success(), "git {args:?}");
+}
+
+/// 検査を動かし、終了コードと出力の行を返す。
 fn check(root: &Path) -> (i32, Vec<String>) {
     let out = Command::new("sh")
         .arg(project().join("plugins/diagram/lite/scripts/check.sh"))
         .arg(root)
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", path_without_d2(root))
         .output()
         .unwrap();
     let text = String::from_utf8(out.stdout).unwrap();
@@ -44,7 +67,7 @@ fn hook(root: &Path, file: &str) -> i32 {
     let mut child = Command::new("sh")
         .arg(project().join("plugins/diagram/lite/scripts/post-edit.sh"))
         .env("CLAUDE_PROJECT_DIR", root)
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", path_without_d2(root))
         .stdin(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
@@ -81,14 +104,29 @@ fn 図の軽い版は要る図と_svg_の古さを示す() {
             ("docs/specs/sys.component.d2", "a -> b\n"),
             ("docs/shared/sys.component.svg", "<svg/>"),
             ("docs/specs/a/a.component.d2", "a -> b\n"),
+            ("docs/shared/a/a.component.svg", "<svg/>"),
             ("docs/specs/a/notes.d2", "a\n"),
+            (".gitignore", "/.bin/\n"),
             ("docs/specs/c/c.flow.d2", "a -> b\n"),
         ],
     );
-    // D2 を SVG より後に書く。
-    fs::create_dir_all(root.join("docs/shared/a")).unwrap();
-    fs::write(root.join("docs/shared/a/a.component.svg"), "<svg/>").unwrap();
-    sleep(Duration::from_millis(1100));
+    // clone した直後のように時刻が D2 の方が新しくても、変更がなければ示さない。
+    git(&root, &["init", "-q"]);
+    git(&root, &["add", "-A"]);
+    git(
+        &root,
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "commit",
+            "-qm",
+            "x",
+        ],
+    );
+    fs::write(root.join("docs/specs/sys.component.d2"), "a -> b\n").unwrap();
+    // D2 を直して SVG を直していない。
     fs::write(root.join("docs/specs/a/a.component.d2"), "a -> c\n").unwrap();
 
     let (code, lines) = check(&root);
@@ -98,7 +136,7 @@ fn 図の軽い版は要る図と_svg_の古さを示す() {
         [
             "docs/specs/architecture.adoc:1: error[missing-diagram]: システムと外部（利用者、外部のサービス）との関係を描く context の図を、`<名前>.context.d2` に書き、SVG にして image:: で指す",
             "docs/specs/b/architecture.adoc:1: error[missing-diagram]: 構成要素とその依存の関係を描く component の図を、`<名前>.component.d2` に書き、SVG にして image:: で指す",
-            "docs/specs/a/a.component.d2:1: error[stale-svg]: D2 が SVG の `docs/shared/a/a.component.svg` より新しい。`d2` で作り直す",
+            "docs/specs/a/a.component.d2:1: error[stale-svg]: D2 を直したが、SVG の `docs/shared/a/a.component.svg` を作り直していない。`d2` で作り直す",
             "docs/specs/c/c.flow.d2:1: error[missing-svg]: SVG の `docs/shared/c/c.flow.svg` がない。`d2` で作る",
         ]
     );

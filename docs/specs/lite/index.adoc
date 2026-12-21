@@ -74,7 +74,7 @@ Edit と Write で受け持ちの場所のファイルを直した直後に、�
 
 |`owldex-lite-diagram`
 |すべての `architecture.adoc` が `component` の図を、ルートの `architecture.adoc` が `context` の図を示していること。
-`docs/specs/` の `<名前>.<図の種類>.d2` ごとに `docs/shared/` の SVG があり、D2 より古くないこと。
+`docs/specs/` の `<名前>.<図の種類>.d2` ごとに `docs/shared/` の SVG があること。git の作業中の変更で、D2 を直して SVG を直していないことがないこと（ファイルの時刻は clone で変わるので比べない）。
 `d2` が動けば、D2 のファイルが `d2 validate` を通ること
 
 |`owldex-lite-api`

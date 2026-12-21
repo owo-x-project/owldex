@@ -95,6 +95,8 @@ pub struct AttachedForm {
 pub struct Registry {
     pub attached_forms: Vec<AttachedForm>,
     pub attributes: Vec<String>,
+    /// 文書の置き場の名前（`docs/` の直下のディレクトリの名前）。
+    pub places: Vec<String>,
 }
 
 impl Registry {
@@ -111,11 +113,7 @@ impl Registry {
 
 /// 検査に使う、`docs/specs/` の中のパスをリポジトリの直下からのパスにする。
 pub(crate) fn spec_path(path: &str) -> String {
-    if path.is_empty() {
-        "docs/specs".to_string()
-    } else {
-        format!("docs/specs/{path}")
-    }
+    owldex_model::worktree_path(path)
 }
 
 /// 読んだ `docs/` と、同じ worktree のコードからの参照を検査する。
@@ -136,7 +134,7 @@ pub fn check(ws: &Workspace, code: &CodeRefs, registry: &Registry) -> Vec<Findin
 
 /// `root` の下の `docs/` とコードを読んで検査する。
 pub fn check_dir(root: &Path, registry: &Registry) -> Result<Vec<Finding>, owldex_model::Error> {
-    let ws = Workspace::load(root)?;
+    let ws = Workspace::load_with_places(root, &registry.places)?;
     let code = CodeRefs::scan(root)?;
     Ok(check(&ws, &code, registry))
 }

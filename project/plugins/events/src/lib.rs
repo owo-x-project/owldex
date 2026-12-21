@@ -35,6 +35,7 @@ impl manifest::Guest for Plugin {
             name: "events".into(),
             version: env!("CARGO_PKG_VERSION").into(),
             directory: None,
+            documents: false,
             attached_forms: [
                 ("asyncapi", "yaml"),
                 ("asyncapi", "json"),

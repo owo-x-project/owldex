@@ -6,7 +6,7 @@ use owldex_model::{
     Document, Pos, Workspace,
     code_refs::{CodeRef, CodeRefs},
     paths::{Target, target_of},
-    tree,
+    split_place, tree,
 };
 
 use crate::{
@@ -114,13 +114,18 @@ pub struct Index {
     code_files: BTreeMap<String, Vec<CodeRef>>,
     /// 逆引きの表の、コードからの参照の分。要件の ID ごと。
     code_by_id: BTreeMap<String, BTreeSet<CodeRef>>,
+    /// 文書の置き場の名前。置き場の文書への参照だけを逆引きの表に入れる。
+    places: BTreeSet<String>,
 }
 
 impl Index {
     /// 文書モデルから作る。コードからの参照は `set_code_refs` で後から渡す。
     pub fn build(ws: &Workspace) -> Self {
-        let mut index = Self::default();
-        for doc in &ws.documents {
+        let mut index = Self {
+            places: ws.places.iter().map(|p| p.name.clone()).collect(),
+            ..Self::default()
+        };
+        for doc in ws.documents.iter().chain(ws.place_documents()) {
             index.update_document(doc);
         }
         index
@@ -129,8 +134,13 @@ impl Index {
     /// 1 つの文書の分だけ作り直す。
     pub fn update_document(&mut self, doc: &Document) {
         self.remove_document(&doc.path);
-        let requirements = tree::build(doc, &[]).requirements;
-        let entry = doc_entry(doc, &requirements);
+        // 置き場の文書は正本ではないので、要件を持たない。
+        let requirements = if split_place(&doc.path).is_some() {
+            vec![]
+        } else {
+            tree::build(doc, &[]).requirements
+        };
+        let entry = doc_entry(doc, &requirements, &self.places);
         for r in &requirements {
             let list = self.requirements.entry(r.id.clone()).or_default();
             list.push(RequirementEntry {
@@ -302,9 +312,15 @@ impl Index {
             .collect();
 
         let mut hits: Vec<(usize, Hit)> = vec![];
+        // owldex-impl: search.places
         for (path, entry) in &self.docs {
+            let (place, within) = match split_place(path) {
+                Some((place, rel)) => (place, rel),
+                None => ("specs", path.as_str()),
+            };
             let path_ok = query.conditions.iter().all(|c| match &c.term {
-                Term::Under(p) => path.starts_with(p.as_str()) != c.negated,
+                Term::Under(p) => under(path, within, p) != c.negated,
+                Term::In(name) => (place == name) != c.negated,
                 _ => true,
             });
             if !path_ok {
@@ -334,7 +350,9 @@ impl Index {
                                 .get(id)
                                 .is_some_and(|s| s.iter().any(|r| r.kind == *kind))
                         }),
-                        Term::Text(_) | Term::Under(_) | Term::Worktree(_) => return true,
+                        Term::Text(_) | Term::Under(_) | Term::In(_) | Term::Worktree(_) => {
+                            return true;
+                        }
                     };
                     holds != c.negated
                 });
@@ -367,6 +385,15 @@ impl Index {
         }
         hits
     }
+}
+
+/// `under:` の値 `p` に合うか。`p` が `../<置き場>/…`（worktree の直下から `docs/<置き場>/…` と書いたもの）なら
+/// その置き場の中だけを見る。ほかは、正本なら `docs/specs/` から、置き場の文書なら置き場から数えたパスで見る。
+fn under(path: &str, within: &str, p: &str) -> bool {
+    if p.starts_with("../") {
+        return path.starts_with(p);
+    }
+    within.starts_with(p)
 }
 
 /// 複数の worktree の索引から、`worktree:` の条件で選んだものを探す。
@@ -409,6 +436,7 @@ struct RefTarget {
 impl RefTarget {
     fn new(index: &Index, target: &str) -> Self {
         let target = strip_specs(target);
+        let target: &str = &target;
         if target.contains('/') || target.ends_with(".adoc") {
             let ids = index
                 .docs
@@ -538,7 +566,11 @@ fn is_cjk(c: char) -> bool {
         | '\u{20000}'..='\u{3134f}')
 }
 
-fn doc_entry(doc: &Document, requirements: &[tree::Requirement]) -> DocEntry {
+fn doc_entry(
+    doc: &Document,
+    requirements: &[tree::Requirement],
+    places: &BTreeSet<String>,
+) -> DocEntry {
     let source = doc.source.clone();
     let mut line_starts = vec![0];
     line_starts.extend(source.match_indices('\n').map(|(i, _)| i + 1));
@@ -617,6 +649,15 @@ fn doc_entry(doc: &Document, requirements: &[tree::Requirement]) -> DocEntry {
                 path: doc.path.clone(),
                 anchor: Some(anchor),
             },
+            // 置き場の文書への参照も逆引きできるようにする。
+            Target::Outside(path)
+                if split_place(&path).is_some_and(|(place, _)| places.contains(place)) =>
+            {
+                Key {
+                    path,
+                    anchor: r.split_target().1.map(str::to_string),
+                }
+            }
             Target::Outside(_) | Target::External => continue,
         };
         entry.refs.push((entry.byte(r.pos), r.pos, key));

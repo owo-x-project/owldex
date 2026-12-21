@@ -67,6 +67,7 @@ claude plugin update owldex@owldex
 | `pdf` | 正本を PDF に書き出す |
 | `batch` | 定期処理と非同期ジョブの契約を YAML で管理する |
 | `database` | DBML によるテーブル一覧、詳細、ER 図とノード別書き出し |
+| `wiki` | 繰り返し使う手順と、あるべき姿に関わらない知識を `docs/wiki/` に AsciiDoc で置く |
 
 見積もりのプラグインは、使わないなら宣言しないでください。宣言すると、すべての要件に内訳の提案が出ます。
 

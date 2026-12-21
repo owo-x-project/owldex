@@ -66,7 +66,7 @@ jobs:
           mkdir -p "$CLAUDE_PROJECT_DIR/docs/specs"
           printf '= 配布確認\n' > "$CLAUDE_PROJECT_DIR/docs/specs/index.adoc"
           git init -q "$CLAUDE_PROJECT_DIR"
-          printf '[plugins.%s]\n\n' plan decisions estimate diagram pdf events batch > "$CLAUDE_PROJECT_DIR/docs/owldex.toml"
+          printf '[plugins.%s]\n\n' plan decisions estimate diagram pdf events batch wiki > "$CLAUDE_PROJECT_DIR/docs/owldex.toml"
 
       - name: 起動時のフックを sh か Git Bash で起動する
         if: ${{ !matrix.no_git_bash }}
@@ -116,7 +116,7 @@ jobs:
             test ! -e "$CLAUDE_PROJECT_DIR/.owldex"
           fi
           ls -la "$dir"
-          for p in plan decisions estimate diagram pdf events batch; do
+          for p in plan decisions estimate diagram pdf events batch wiki; do
             wasm=("$dir/$p".*.wasm)
             test "${#wasm[@]}" -eq 1
             test -f "${wasm[0]}"

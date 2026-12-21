@@ -28,6 +28,7 @@ impl manifest::Guest for Pdf {
             name: "pdf".to_string(),
             version: env!("CARGO_PKG_VERSION").to_string(),
             directory: None,
+            documents: false,
             attached_forms: vec![],
             attributes: vec![],
             check_scope: manifest::CheckScope::empty(),

@@ -33,6 +33,7 @@ impl manifest::Guest for Plugin {
             name: "batch".into(),
             version: env!("CARGO_PKG_VERSION").into(),
             directory: None,
+            documents: false,
             attached_forms: vec![manifest::AttachedForm { kind: "batch".into(), extension: "yaml".into() }],
             attributes: vec![],
             check_scope: manifest::CheckScope::ATTACHED_FILES | manifest::CheckScope::SPEC_DOCUMENTS,

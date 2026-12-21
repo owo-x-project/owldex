@@ -38,7 +38,20 @@ pub fn registry(host: &PluginHost) -> Registry {
             }));
         registry.attributes.extend(m.attributes.iter().cloned());
     }
+    registry.places = document_places(host);
     registry
+}
+
+/// 有効なプラグインが宣言した文書の置き場の名前。
+pub fn document_places(host: &PluginHost) -> Vec<String> {
+    let mut places: Vec<String> = host
+        .manifests()
+        .filter(|m| m.documents)
+        .filter_map(|m| m.directory.clone())
+        .collect();
+    places.sort();
+    places.dedup();
+    places
 }
 
 /// `<パス>:<行>:<桁>: <重さ>[<規則>]: <説明>` の 1 行。
@@ -78,7 +91,7 @@ pub fn hook_findings(
 pub fn findings_for(root: &Path, host: &PluginHost, changed: &[String]) -> Result<Vec<Finding>> {
     let registry = registry(host);
     let code = Arc::new(CodeRefs::scan(root)?);
-    let ws = Workspace::load(root)?;
+    let ws = Workspace::load_with_places(root, &registry.places)?;
     let all = owldex_check::check(&ws, &code, &registry);
     let mut findings = owldex_check::related(&ws, &code, &all, changed);
     findings.extend(

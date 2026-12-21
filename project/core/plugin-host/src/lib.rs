@@ -1062,6 +1062,7 @@ mod tests {
             name: name.to_string(),
             version: "0.1.0".to_string(),
             directory: None,
+            documents: false,
             attached_forms: vec![],
             attributes: vec![],
             check_scope: CheckScope::default(),

@@ -49,7 +49,8 @@ const GUIDES: [Guide; 3] = [
 const CONVENTIONS: &str = r#"正本は `docs/specs/` に AsciiDoc で書く。合意したあるべき姿（仕様）だけを書く。コードがまだ追いついていなくても合意した仕様は書き、予定・状態・未決定の案・変更経緯は混ぜない。作業計画や不採用案は、それぞれの記録に分け、一時的な作業記録は残さない
 
 置き方
-- 責務と独自の要件を持つまとまりをノードにする。製品として知るべき仕様と、開発・保守のためだけに必要な仕様（開発環境、CI、制作手順など）は必ず別のノードに分ける。長くなっただけでは切らない
+- 責務と独自の要件を持つまとまりをノードにする。製品として知るべき仕様と、開発・保守のためだけに必要な仕様（開発環境、CI、制作で満たす決まりなど）は必ず別のノードに分ける。長くなっただけでは切らない
+- 繰り返し使う手順そのものは正本に書かず、正本には手順が満たす条件だけを書く。wiki のプラグインが有効なら、手順は wiki に置く
 - 上位ノードには全体像と責務の境界を書き、詳細は責務を持つノードに委ねる
 - ノードには `index.adoc` を必ず置き、必要なものだけ `requirements.adoc`、`architecture.adoc`、`design.adoc` を置く
   - `index.adoc`: そのノードが何か、範囲、用語、同じノードの文書と子のノードへのリンク
@@ -283,6 +284,7 @@ mod hook_tests {
             name: "long".into(),
             version: "0.1.0".into(),
             directory: None,
+            documents: false,
             attached_forms: vec![],
             attributes: vec![],
             check_scope: Default::default(),
@@ -317,6 +319,7 @@ mod hook_tests {
             name: "p".into(),
             version: "0.1.0".into(),
             directory: None,
+            documents: false,
             attached_forms: vec![],
             attributes: vec![],
             check_scope: Default::default(),

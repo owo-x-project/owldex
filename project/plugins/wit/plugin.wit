@@ -400,6 +400,9 @@ interface manifest {
         version: string,
         /// docs/ の直下に持つディレクトリの名前
         directory: option<string>,
+        /// directory を文書の置き場にするか。本体が、その下の .adoc の文書を正本と同じ形で読み、
+        /// 検索、UI の表示、参照の検査、取り外しの変換の対象にする
+        documents: bool,
         attached-forms: list<attached-form>,
         attributes: list<string>,
         check-scope: check-scope,

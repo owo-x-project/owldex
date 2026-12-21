@@ -60,7 +60,7 @@ fn ノードを移すと_下のものと_要件の_id_と_参照と_コードの
     );
     assert_eq!(findings(&root, &d2_registry()), Vec::<String>::new());
 
-    let outcome = move_path(&root, &code, "docs/specs/a", "docs/specs/b/a").unwrap();
+    let outcome = move_path(&root, &code, "docs/specs/a", "docs/specs/b/a", &[]).unwrap();
 
     assert_eq!(outcome.from, "docs/specs/a");
     assert_eq!(outcome.to, "docs/specs/b/a");
@@ -176,6 +176,7 @@ fn 文書だけをほかのノードに移すと_参照のパスと両方の親�
         &code,
         "docs/specs/d/design.adoc",
         "docs/specs/e/design.adoc",
+        &[],
     )
     .unwrap();
 
@@ -257,7 +258,7 @@ fn 移す先が既にあるとき_親のノードがないとき_docs_specs_の�
         ("docs/specs/a", "docs/specs/a/c/a", "それ自身の中"),
         ("docs/specs/zzz", "docs/specs/b/zzz", "ない"),
     ] {
-        match move_path(&root, &code, from, to) {
+        match move_path(&root, &code, from, to, &[]) {
             Err(MoveError::Refused(m)) => assert!(m.contains(message), "{from} -> {to}: {m}"),
             other => panic!("{from} -> {to} を断らなかった: {other:?}"),
         }
@@ -318,6 +319,7 @@ fn このリポジトリの写しのノードを移しても_本体の規則の�
         &code,
         "docs/specs/check",
         "docs/specs/workspace/check",
+        &[],
     )
     .unwrap();
     assert!(outcome.rewritten.contains(&"src/t.rs".to_string()));
@@ -335,6 +337,7 @@ fn このリポジトリの写しのノードを移しても_本体の規則の�
         &code,
         "docs/specs/workspace/check",
         "docs/specs/check",
+        &[],
     )
     .unwrap();
     assert!(errors(&root).len() <= before.len());

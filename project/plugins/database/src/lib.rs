@@ -35,6 +35,7 @@ impl manifest::Guest for Plugin {
             name: "database".into(),
             version: env!("CARGO_PKG_VERSION").into(),
             directory: None,
+            documents: false,
             attached_forms: ["dbml"]
                 .into_iter()
                 .map(|extension| manifest::AttachedForm {

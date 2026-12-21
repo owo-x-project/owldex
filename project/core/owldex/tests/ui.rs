@@ -1167,3 +1167,76 @@ fn reference_pages_render_http_contracts_and_share_the_database_route() {
     assert_eq!(status, 307);
     assert!(headers.contains("location: /pages/database/index?db-view=er&scope=platform"));
 }
+
+// owldex-test: ui.spec-tree
+// owldex-test: plugins.wiki.page
+// owldex-test: search.places
+#[test]
+fn 置き場の文書を正本と同じ形で開き_目次と一覧と検索から移れる() {
+    let main = common::wiki_repo("ui");
+    let ui = Ui::start(&main);
+
+    let page = ui.page("/places/wiki/aws/rotate-key.adoc");
+    assert!(page.contains("<h1>キーを入れ替える</h1>"), "{page}");
+    // 正本への xref と、同じ置き場の文書への xref を UI の URL にする。
+    assert!(
+        page.contains("href=\"/specs/a/index.adoc#a.one\""),
+        "{page}"
+    );
+    assert!(
+        page.contains("href=\"/places/wiki/aws/limits.adoc#quota\""),
+        "{page}"
+    );
+    // 正本の目次の下に、置き場の目次を並べる。
+    assert!(page.contains("href=\"/places/wiki/\""), "{page}");
+    assert!(page.contains("呼び出しの上限"), "{page}");
+
+    let listing = ui.page("/places/wiki/aws/");
+    assert!(
+        listing.contains(
+            "href=\"/places/wiki/aws/limits.adoc\">呼び出しの上限</a> — API の呼び出しの上限"
+        ),
+        "{listing}"
+    );
+
+    let list = ui.page("/pages/wiki/list");
+    assert!(
+        list.contains("href=\"../../places/wiki/aws/limits.adoc\""),
+        "{list}"
+    );
+    assert!(list.contains("古い"), "{list}");
+
+    let found = ui.page("/search?q=in:wiki+%E4%B8%8A%E9%99%90");
+    assert!(found.contains("/places/wiki/aws/limits.adoc"), "{found}");
+    assert!(!found.contains("/specs/a/index.adoc"), "{found}");
+}
+
+// owldex-test: ui.spec-tree
+#[test]
+fn 置き場の文書の横の図を正本と同じく描く() {
+    let main = diagram_repo("ui-wiki-diagram");
+    std::fs::copy(common::wiki_wasm(), main.join("wiki.wasm")).unwrap();
+    let toml = main.join("docs/owldex.toml");
+    let decl = std::fs::read_to_string(&toml).unwrap();
+    std::fs::write(
+        &toml,
+        format!("{decl}\n[plugins.wiki]\npath = \"wiki.wasm\"\n"),
+    )
+    .unwrap();
+    std::fs::create_dir_all(main.join("docs/wiki/release")).unwrap();
+    std::fs::copy(
+        main.join("docs/specs/a/order.flow.d2"),
+        main.join("docs/wiki/release/order.flow.d2"),
+    )
+    .unwrap();
+    std::fs::write(
+        main.join("docs/wiki/release/order.adoc"),
+        "= 注文を流す\n:description: 注文を流す手順\n:toc: left\n:wiki-type: task\n\n== 手順\n\nimage::order.flow.d2[注文の流れ]\n",
+    )
+    .unwrap();
+    git(&main, &["add", "-A"]);
+    git(&main, &["commit", "-q", "-m", "wiki"]);
+    let ui = Ui::start(&main);
+    let page = ui.page("/places/wiki/release/order.adoc");
+    assert!(page.contains("<svg"), "{page}");
+}

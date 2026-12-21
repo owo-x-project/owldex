@@ -50,9 +50,9 @@ claude plugin update owldex@owldex
 
 ## 導入を外す・やり直す
 
-`owldex detach --dry-run` で変更内容を確認し、`owldex detach` でプロジェクトから導入物を外します。正本と定義は元の場所に残り、変換した図表は `docs/shared/` から参照します。以後の編集には通常の Skill を使えます。
+`owldex detach --dry-run` で変更内容を確認し、`owldex detach` でプロジェクトから導入物を外します。正本と定義は元の場所に残り、変換した図表は `docs/shared/` から参照します。プロジェクトの `.claude/settings.json` は owldex を止めて軽い版（`owldex-lite` と、使っていた公式プラグインごとの `owldex-lite-<名前>`）を有効にする形になり、軽い版を入れると、POSIX の sh と awk だけで書き方の案内と編集の直後の検査が動きます。Windows では Git Bash が要ります。
 
-導入をやり直すときは `owldex attach` を実行します。外部プラグインの宣言を渡す場合は `owldex attach --config <ファイル>` を使います。取り外し中に編集した文書と静的な図表を引き継ぎます。
+導入をやり直すときは `owldex attach` を実行します。軽い版の指定は取り除かれます。外部プラグインの宣言を渡す場合は `owldex attach --config <ファイル>` を使います。取り外し中に編集した文書と静的な図表を引き継ぎます。
 
 ## 公式のプラグイン
 

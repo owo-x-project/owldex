@@ -4,8 +4,8 @@ use owldex_plugin_estimate::guide::{BREAKDOWN, RATES};
 
 // owldex-test: plugins.estimate.ai-role
 #[test]
-fn 内訳は_ai_が書き_計算は_estimate_show_がすると案内する() {
-    assert!(BREAKDOWN.contains("`estimate_show`"));
+fn 内訳は_ai_が書き_計算は_show_コマンドがすると案内する() {
+    assert!(BREAKDOWN.contains("estimate の `show` コマンド"));
     assert!(BREAKDOWN.contains("工数は書かず、計算もしない"));
     assert!(BREAKDOWN.contains("種類を足さずに"));
     assert!(BREAKDOWN.contains("人が頼んだときだけ変える"));

@@ -27,7 +27,7 @@ pub fn instructions() -> manifest::Instructions {
 }
 
 // owldex-impl: plugins.estimate.ai-role
-pub const BREAKDOWN: &str = r#"内訳は、要件ごとに、どの作業の種類がいくつあるかを書く。工数は書かず、計算もしない。計算は `estimate_show` がする。
+pub const BREAKDOWN: &str = r#"内訳は、要件ごとに、どの作業の種類がいくつあるかを書く。工数は書かず、計算もしない。計算は estimate の `show` コマンドがする。
 
 - 置き場は `docs/estimates/breakdowns/<最上位のノードの名前>.toml`。ルートのノードの要件は `index.toml` に書く
 - 要件の ID ごとに表を 1 つ置き、考えた理由の短いメモを `note` に必ず書き、作業の種類ごとの個数を 0 以上の整数で書く。種類の名前は `docs/estimates/rates.toml` の `[kinds.<名前>]` のもの
@@ -42,7 +42,7 @@ api = 1
 - 要件と設計を読んで下書きし、要件や設計が変わったら直す。人は git の差分でレビューする
 - 表にない種類が要るときは、種類を足さずに、足す種類と工数を人に提案する
 - 工数の表と係数は、人が頼んだときだけ変える
-- 差分の見積もりは `estimate_show` の `against` に比べる worktree の名前（メインは `main`）を渡す。正本で本文が変わった要件だけを数えるので、内訳だけ直しても数字は変わらない"#;
+- 差分の見積もりは estimate の `show` コマンドの `against` に比べる worktree の名前（メインは `main`）を渡す。正本で本文が変わった要件だけを数えるので、内訳だけ直しても数字は変わらない"#;
 
 // owldex-impl: plugins.estimate.function-point
 pub const RATES: &str = r#"工数の表は `docs/estimates/rates.toml` に書く。人が頼んだときだけ作り、直す。
@@ -123,5 +123,5 @@ eo-mid = 1
 - 外部出力（EO）と外部照会（EQ）は、計算や加工した値を出すかで分ける。出すなら EO、保存した値をそのまま出すなら EQ
 - 余裕は内訳の個数に足さず、段階ごとの係数で持つ
 - フェーズや案件が終わったら、見積もりと実績を比べ、ずれは 1 FP あたりの工数と工程ごとの割合で直す。要件ごとの内訳の個数を、実績に合わせて書き換えない
-- 工数の表を直したら、`estimate_show` で全体の数字がどう変わったかを人に示す"#;
+- 工数の表を直したら、estimate の `show` コマンドで全体の数字がどう変わったかを人に示す"#;
 // end::instructions[]

@@ -30,6 +30,8 @@ pub struct Worktree {
     pub host: Option<Arc<PluginHost>>,
     /// プラグインを読み込めなかったときの説明。
     pub host_error: Option<String>,
+    /// 宣言されていて、取得かコンパイルがまだのプラグイン。用意できるまでは、導入されていないものとして扱う。
+    pub pending: Vec<String>,
     /// 本体の検査が知る、プラグインの規則と置き場。
     pub registry: Registry,
     core: Arc<Vec<Finding>>,
@@ -64,6 +66,7 @@ impl Worktree {
             index: Arc::new(index),
             host: None,
             host_error: None,
+            pending: vec![],
             registry: Registry::default(),
             core: Arc::new(vec![]),
             plugins: Arc::new(BTreeMap::new()),
@@ -74,21 +77,28 @@ impl Worktree {
         this
     }
 
-    /// この worktree の `docs/owldex.toml` が宣言するプラグインを読み直し、すべて検査し直す。
+    /// この worktree の `docs/owldex.toml` が宣言するプラグインのうち、用意できているものを読み直し、すべて検査し直す。
+    /// 取得かコンパイルがまだのプラグインは読み込まず、裏で用意させる。用意できたら見張りのスレッドがまた呼ぶ。
     /// 宣言と wasm の中身がほかの worktree と同じなら、読み込んだプラグインを共有する。
     /// 導入していない worktree ではプラグインを読まない。導入と取り外しの間は、終わるまで待つ。
     // owldex-impl: plugin-host.per-worktree
+    // owldex-impl: plugin-host.runtime-change
     pub fn reload_plugins(&mut self) {
         let loaded = match crate::detach::installed_lock(&self.root) {
             Ok(Some(_lock)) => Some(shared_host(&self.root).map_err(|e| e.to_string())),
             Ok(None) => None,
             Err(e) => Some(Err(e.to_string())),
         };
+        self.pending = vec![];
         match loaded {
-            Some(Ok(host)) => {
+            Some(Ok((host, pending))) => {
                 self.registry = report::registry(&host);
                 self.host = Some(host);
-                self.host_error = None;
+                self.host_error = prepare_error(&self.root);
+                if !pending.is_empty() {
+                    prepare_in_background(&self.root);
+                }
+                self.pending = pending;
             }
             Some(Err(e)) => {
                 self.registry = Registry::default();
@@ -268,12 +278,15 @@ impl Worktree {
 
 /// `root` の宣言するプラグイン。宣言と wasm の中身が同じものを読み込んだ worktree があれば、それを共有する。
 /// プラグインは worktree ごとに 200 MB を超えるメモリを使うことがあるので、同じものを並べて持たない。
-fn shared_host(root: &Path) -> Result<Arc<PluginHost>, owldex_plugin_host::Error> {
+/// 用意できているプラグインを読み込み、まだのプラグインの名前と一緒に返す。
+/// すべて用意できていて、宣言と wasm の中身が同じ worktree があれば、読み込んだものを共有する。
+fn shared_host(root: &Path) -> Result<(Arc<PluginHost>, Vec<String>), owldex_plugin_host::Error> {
     type Hosts = Mutex<HashMap<Vec<(String, u64)>, Weak<PluginHost>>>;
     static HOSTS: OnceLock<Hosts> = OnceLock::new();
+    let load = || PluginHost::load_ready(root).map(|(h, p)| (Arc::new(h), p));
     let Ok(identity) = PluginHost::identity(root) else {
         // 読めない宣言は共有せず、読み込みの誤りを返す。
-        return PluginHost::load(root).map(Arc::new);
+        return load();
     };
     let hosts = HOSTS.get_or_init(Mutex::default);
     if let Some(host) = hosts
@@ -282,13 +295,64 @@ fn shared_host(root: &Path) -> Result<Arc<PluginHost>, owldex_plugin_host::Error
         .get(&identity)
         .and_then(Weak::upgrade)
     {
-        return Ok(host);
+        return Ok((host, vec![]));
     }
-    let host = Arc::new(PluginHost::load(root)?);
-    let mut hosts = hosts.lock().unwrap_or_else(|e| e.into_inner());
-    hosts.retain(|_, h| h.strong_count() > 0);
-    hosts.insert(identity, Arc::downgrade(&host));
-    Ok(host)
+    let (host, pending) = load()?;
+    // 用意できていないプラグインを欠いたものは、ほかの worktree と共有しない。
+    if pending.is_empty() {
+        let mut hosts = hosts.lock().unwrap_or_else(|e| e.into_inner());
+        hosts.retain(|_, h| h.strong_count() > 0);
+        hosts.insert(identity, Arc::downgrade(&host));
+    }
+    Ok((host, pending))
+}
+
+/// 試した宣言と、そのときに用意できなかったプラグインの説明。worktree の直下ごと。
+type Prepared = Mutex<HashMap<PathBuf, (Vec<(String, u64)>, Vec<String>)>>;
+
+fn prepared() -> &'static Prepared {
+    static PREPARED: OnceLock<Prepared> = OnceLock::new();
+    PREPARED.get_or_init(Mutex::default)
+}
+
+/// まだのプラグインの取得とコンパイルを、裏のスレッドで済ませる。済んだら見張りのスレッドに読み直させる。
+/// 同じ宣言では 1 回だけ試し、失敗し続けても繰り返さない。宣言が変われば試し直す。
+fn prepare_in_background(root: &Path) {
+    let Ok(identity) = PluginHost::identity(root) else {
+        return;
+    };
+    {
+        let mut prepared = prepared().lock().unwrap_or_else(|e| e.into_inner());
+        if prepared
+            .get(root)
+            .is_some_and(|(tried, _)| *tried == identity)
+        {
+            return;
+        }
+        prepared.insert(root.to_path_buf(), (identity.clone(), vec![]));
+    }
+    let root = root.to_path_buf();
+    std::thread::spawn(move || {
+        let errors = match crate::detach::installed_lock(&root) {
+            Ok(Some(_lock)) => PluginHost::prepare(&root),
+            _ => return,
+        };
+        let errors: Vec<String> = errors.iter().map(ToString::to_string).collect();
+        prepared()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(root.clone(), (identity, errors));
+        super::watch::plugins_ready(root);
+    });
+}
+
+/// 裏でプラグインを用意できなかったときの説明。今の宣言で試したものだけを返す。
+fn prepare_error(root: &Path) -> Option<String> {
+    let identity = PluginHost::identity(root).ok()?;
+    let prepared = prepared().lock().unwrap_or_else(|e| e.into_inner());
+    let (tried, errors) = prepared.get(root)?;
+    (*tried == identity && !errors.is_empty())
+        .then(|| format!("用意できない: {}", errors.join("; ")))
 }
 
 pub fn in_docs(path: &str) -> bool {

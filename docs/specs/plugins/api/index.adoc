@@ -24,7 +24,7 @@ OpenAPI 3.0.x と 3.1.x の YAML または JSON を扱う。新規設計では 3
 * `api-index::../../../project/backend/openapi.yaml[]` は文書からの相対パスで既存定義を指す
 --
 +
-MCP の api_list、api_show と書き出しで target にノードの worktree ルート相対パスを指定できる。
+MCP の `plugin` のツールで呼ぶ `list` と `show` のコマンドと、書き出しで target にノードの worktree ルート相対パスを指定できる。
 書き出し形式は api-xlsx、api-markdown、api-openapi とする。
 Excel ブックにはサービス別・メソッド別の概要、操作一覧、パラメータ・応答・認証などの操作仕様を置く。
 against を指定すると worktree 間の操作の差分を示し、元定義の書き出しでは両側を分ける。

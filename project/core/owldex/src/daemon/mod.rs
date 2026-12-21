@@ -321,7 +321,6 @@ fn router(daemon: Arc<Daemon>) -> Router {
     Router::new()
         .route("/events", get(main_events))
         .route("/w/{name}/events", get(worktree_events))
-        .route("/api/tools", post(api_tools))
         .route("/api/call", post(api_call))
         .route("/api/check", post(api_check))
         .route("/api/shutdown", post(api_shutdown))
@@ -403,11 +402,6 @@ fn notice_event(notice: Notice) -> Event {
             .data(serde_json::json!({ "worktree": worktree, "paths": paths }).to_string()),
         Notice::Worktrees => Event::default().event("worktrees").data("{}"),
     }
-}
-
-#[derive(Deserialize)]
-struct RootReq {
-    root: PathBuf,
 }
 
 #[derive(Deserialize)]
@@ -504,20 +498,6 @@ async fn api_shutdown(
         instance::remove_info(&dir, std::process::id());
     }
     Json(serde_json::json!({})).into_response()
-}
-
-async fn api_tools(AxState(daemon): AxState<Arc<Daemon>>, Json(req): Json<RootReq>) -> ApiResult {
-    blocking(daemon, move |d| {
-        with_worktree(d, &req.root, false, |state, name| {
-            let wt = &state.worktrees[name];
-            serde_json::json!({
-                "tools": tools::list(wt),
-                "instructions": tools::instructions(state),
-                "resources": tools::resources(wt),
-            })
-        })
-    })
-    .await
 }
 
 /// MCP のツールの呼び出し。

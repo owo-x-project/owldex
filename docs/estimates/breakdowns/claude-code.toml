@@ -1,5 +1,5 @@
 ["claude-code.prepare-on-start"]
-note = "起動時のフックで実行ファイルを置き、つなぎ直しを示す"
+note = "起動時のフックで実行ファイルを置く"
 small-mechanism = 1
 
 ["claude-code.check-after-edit"]
@@ -24,8 +24,14 @@ note = "有効なプラグインに応じたフックの案内とリソースを
 small-mechanism = 1
 guide = 1
 
-["claude-code.restart-on-plugin-change"]
-note = "つないだときの一覧を固定する方針で、作業はない"
+["claude-code.mcp-always-connects"]
+note = "つなぐときに常駐プロセスを待たない受付、裏での接続の保持、届かない呼び出しの頼み直し"
+small-mechanism = 2
+
+["claude-code.runtime-plugin-change"]
+note = "見せるものを固定し、プラグインのコマンドを入り口の plugin のツールから呼び、リソースの中身を読んだときに作る"
+small-mechanism = 1
+command = 1
 
 ["claude-code.human-cli"]
 note = "人が打つ webui と export のコマンド"

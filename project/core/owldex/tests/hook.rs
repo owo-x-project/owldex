@@ -18,8 +18,9 @@ fn declare(root: &std::path::Path, toml: &str) {
 }
 
 // owldex-test: plugin-host.custom
+// owldex-test: plugin-host.runtime-change
 #[test]
-fn 起動時のフックが宣言されたプラグインを先に取得し_あとの検査は通信しない() {
+fn 起動時のフックは取得を待たず_まだのプラグインを準備中として案内し_用意できたら案内に載せる() {
     let server = Server::start();
     server.route(
         "/plan.wasm",
@@ -32,31 +33,27 @@ fn 起動時のフックが宣言されたプラグインを先に取得し_あ�
     );
 
     let out = owldex(&root, &["hook", "session-start"]);
-    assert!(stdout(&out).contains("owldex://guide/plan/writing"));
     assert_eq!(out.status.code(), Some(0));
-    assert_eq!(server.hits("/plan.wasm"), 1);
-    assert!(common::cached(&root.join(".owldex/plugins"), "plan", ".cwasm").is_some());
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(json.get("systemMessage").is_none(), "{json}");
+    let context = json["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap();
+    assert!(context.contains("[plan] 準備中"), "{context}");
+    assert!(
+        !context.contains("owldex://guide/plan/writing"),
+        "{context}"
+    );
+    assert_eq!(server.hits("/plan.wasm"), 0);
 
+    // 用意できたら、次の案内に載る。
     let out = owldex(&root, &["check"]);
     assert!(stdout(&out).contains("error[plan/file-name]"));
     assert_eq!(server.hits("/plan.wasm"), 1);
-}
-
-// owldex-test: plugin-host.custom
-#[test]
-fn 起動時のフックは取得に失敗しても止めず_ユーザーへのメッセージで知らせる() {
-    let server = Server::start();
-    let root = copy_fixture("plugin-plan", "hook-fail");
-    let url = server.url("/missing.wasm");
-    declare(&root, &format!("[plugins.plan]\nurl = \"{url}\"\n"));
-
     let out = owldex(&root, &["hook", "session-start"]);
-    assert_eq!(out.status.code(), Some(0));
-    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    let message = json["systemMessage"].as_str().unwrap();
-    assert!(message.contains("プラグイン `plan`"), "{message}");
-    assert!(message.contains(&url), "{message}");
-    assert!(message.contains("状態 404 が返った"), "{message}");
+    assert!(stdout(&out).contains("owldex://guide/plan/writing"));
+    assert!(!stdout(&out).contains("準備中"));
+    assert_eq!(server.hits("/plan.wasm"), 1);
 }
 
 #[test]
@@ -334,89 +331,95 @@ fn age(path: &Path, days: u64) {
 // owldex-test: distribution.fetch-on-start
 // owldex-test: distribution.no-stale-versions
 #[test]
-fn 起動時のフックは実行ファイルを_mcp_サーバー用の置き場に置き_新しく置いたときだけつなぎ直すよう示す()
- {
+fn 起動時のフックは実行ファイルを版のつかない置き場に置き_つなぎ直しは示さない() {
     let project = copy_fixture("plugin-plan", "hook-place");
     std::fs::copy(common::plan_wasm(), project.join("plan.wasm")).unwrap();
     let data = project.join("plugin-data");
     let version = env!("CARGO_PKG_VERSION");
-    let exe = data
-        .join(version)
-        .join(format!("owldex{}", std::env::consts::EXE_SUFFIX));
-    // 使われなくなった版、使われている版、置きかけの版。
-    for old in ["0.0.1", "0.0.2", "0.0.3"] {
+    let name = format!("owldex{}", std::env::consts::EXE_SUFFIX);
+    // 使われなくなった版、使われている版、置きかけの版、起動スクリプトが置いた今の版。
+    for old in ["0.0.1", "0.0.2", "0.0.3", version] {
         std::fs::create_dir_all(data.join(old)).unwrap();
-        std::fs::write(data.join(old).join("owldex"), "").unwrap();
+        std::fs::write(data.join(old).join(&name), "").unwrap();
     }
     std::fs::write(data.join("0.0.1/last-used"), "").unwrap();
     age(&data.join("0.0.1/last-used"), 31);
     std::fs::write(data.join("0.0.2/last-used"), "").unwrap();
     age(&data.join("0.0.2/last-used"), 29);
+    std::fs::write(data.join(version).join("last-used"), "").unwrap();
+    age(&data.join(version).join("last-used"), 10);
 
     let out = session_start(&project, &data);
     assert_eq!(out.status.code(), Some(0));
     let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert!(
-        json["systemMessage"]
-            .as_str()
-            .unwrap()
-            .contains("/mcp で owldex を選んで Reconnect"),
-        "{json}"
-    );
+    assert!(json.get("systemMessage").is_none(), "{json}");
     assert_eq!(json["hookSpecificOutput"]["hookEventName"], "SessionStart");
-    assert!(
-        json["hookSpecificOutput"]["additionalContext"]
-            .as_str()
-            .unwrap()
-            .contains("/mcp で owldex を選んで Reconnect"),
-        "{json}"
-    );
+    let context = json["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap();
+    assert!(!context.contains("/mcp"), "{context}");
     assert_eq!(
-        std::fs::read(&exe).unwrap(),
+        std::fs::read(data.join(&name)).unwrap(),
         std::fs::read(env!("CARGO_BIN_EXE_owldex")).unwrap()
     );
-    assert!(data.join(version).join("last-used").is_file());
-    let mut left: Vec<String> = std::fs::read_dir(&data)
-        .unwrap()
-        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-        .collect();
-    left.sort();
-    assert_eq!(left, ["0.0.2", version]);
-    // 対象のリポジトリは入力の `cwd` から知り、プラグインの用意もそこで済ませる。
-    assert!(common::cached(&project.join(".owldex/plugins"), "plan", ".cwasm").is_some());
-
-    // 置いてあれば再接続の案内を出さず、AI 向けの案内を返す。
-    age(&data.join(version).join("last-used"), 10);
-    let out = session_start(&project, &data);
-    assert_eq!(out.status.code(), Some(0));
-    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert!(json.get("systemMessage").is_none());
-    assert!(
-        json["hookSpecificOutput"]["additionalContext"]
-            .as_str()
-            .unwrap()
-            .contains("owldex://guide/plan/writing")
+    assert_eq!(
+        std::fs::read_to_string(data.join("release")).unwrap(),
+        version
     );
     let modified = std::fs::metadata(data.join(version).join("last-used"))
         .unwrap()
         .modified()
         .unwrap();
     assert!(modified.elapsed().unwrap() < std::time::Duration::from_secs(60));
+    let mut left: Vec<String> = std::fs::read_dir(&data)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    left.sort();
+    let mut expected = vec![
+        "0.0.2".to_string(),
+        name.clone(),
+        "release".to_string(),
+        version.to_string(),
+    ];
+    expected.sort();
+    assert_eq!(left, expected);
+
+    // 置いてあれば置き直さない。
+    let before = std::fs::metadata(data.join(&name))
+        .unwrap()
+        .modified()
+        .unwrap();
+    let out = session_start(&project, &data);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        std::fs::metadata(data.join(&name))
+            .unwrap()
+            .modified()
+            .unwrap(),
+        before
+    );
 }
 
-// owldex-test: distribution.fetch-on-start
+// owldex-test: distribution.mcp-always-current
 #[test]
-fn 配布の版で_mcp_サーバー用の置き場を決める() {
+fn 置いた配布の版を記し_版が変われば置き直す() {
     let project = copy_fixture("plugin-plan", "hook-release-version");
     std::fs::copy(common::plan_wasm(), project.join("plan.wasm")).unwrap();
     let data = project.join("plugin-data");
-    let version = "1.2.3";
-    let out = session_start_with_release(&project, &data, version);
+    let name = format!("owldex{}", std::env::consts::EXE_SUFFIX);
+    let out = session_start_with_release(&project, &data, "1.2.3");
     assert!(out.status.success(), "{out:?}");
-    assert!(
-        data.join(version)
-            .join(format!("owldex{}", std::env::consts::EXE_SUFFIX))
-            .is_file()
+    assert!(data.join(&name).is_file());
+    assert_eq!(
+        std::fs::read_to_string(data.join("release")).unwrap(),
+        "1.2.3"
+    );
+    let out = session_start_with_release(&project, &data, "1.2.4");
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        std::fs::read_to_string(data.join("release")).unwrap(),
+        "1.2.4"
     );
 }
 
@@ -425,6 +428,7 @@ fn 配布の版で_mcp_サーバー用の置き場を決める() {
 fn 圧縮後とサブエージェントに取得済みの案内を返す() {
     let root = copy_fixture("plugin-plan", "hook-guidance");
     std::fs::copy(common::plan_wasm(), root.join("plan.wasm")).unwrap();
+    owldex(&root, &["check"]);
     let out = owldex(&root, &["hook", "session-start"]);
     assert!(stdout(&out).contains("owldex://guide/plan/writing"));
     let cache = common::cached(&root.join(".owldex/plugins"), "plan", ".cwasm").unwrap();
@@ -461,9 +465,8 @@ fn 圧縮後とサブエージェントに取得済みの案内を返す() {
             .unwrap();
         assert!(context.contains("owldex://guide/plan/writing"));
         assert!(context.contains("owldex://guide/conventions"));
-        let warning = json["systemMessage"].as_str().unwrap();
-        assert!(warning.contains("プラグインの案内を取得できない: missing"));
-        assert!(context.contains(warning));
+        assert!(json.get("systemMessage").is_none(), "{json}");
+        assert!(context.contains("[missing] 準備中"), "{context}");
         assert!(common::cached(&root.join(".owldex/plugins"), "missing", ".cwasm").is_none());
         assert_eq!(
             std::fs::metadata(&cache).unwrap().modified().unwrap(),

@@ -76,6 +76,8 @@ jobs:
           # shellcheck disable=SC2016
           hook="${hook//'${CLAUDE_PLUGIN_ROOT}'/$CLAUDE_PLUGIN_ROOT}"
           (cd "$CLAUDE_PROJECT_DIR" && sh -c "$hook")
+          # 公式のプラグインは、セッションの中では常駐プロセスが裏で取得する。ここでは検査のコマンドで取得させる。
+          (cd "$CLAUDE_PROJECT_DIR" && "$CLAUDE_PLUGIN_ROOT/bin/owldex" check) || true
       - name: 起動時のフックを Git のない PowerShell で起動する
         if: ${{ matrix.no_git_bash }}
         shell: pwsh
@@ -88,6 +90,9 @@ jobs:
           $hook = $hook.Replace('${CLAUDE_PLUGIN_ROOT}', $env:CLAUDE_PLUGIN_ROOT)
           Set-Location $env:CLAUDE_PROJECT_DIR
           Invoke-Expression $hook
+          # 公式のプラグインは、セッションの中では常駐プロセスが裏で取得する。ここでは検査のコマンドで取得させる。
+          & "$env:CLAUDE_PLUGIN_ROOT/bin/owldex.cmd" check
+          $global:LASTEXITCODE = 0
 
       - name: 実行ファイルと公式のプラグインを取得できている
         env:
@@ -95,8 +100,11 @@ jobs:
         run: |
           exe=owldex
           [ "$RUNNER_OS" = Windows ] && exe=owldex.exe
-          ls -la "$CLAUDE_PLUGIN_DATA/$VERSION"
+          ls -la "$CLAUDE_PLUGIN_DATA" "$CLAUDE_PLUGIN_DATA/$VERSION"
           test -f "$CLAUDE_PLUGIN_DATA/$VERSION/$exe"
+          # MCP サーバーの宣言が指す、版のつかない置き場。
+          test -f "$CLAUDE_PLUGIN_DATA/$exe"
+          test "$(tr -d '\r' < "$CLAUDE_PLUGIN_DATA/release")" = "$VERSION"
           if [ "$NO_GIT_BASH" = true ]; then
             # フックから git を起動できないため、作業ツリーのキャッシュを使う。
             dir="$CLAUDE_PROJECT_DIR/.owldex/plugins"

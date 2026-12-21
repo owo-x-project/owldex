@@ -1,4 +1,4 @@
-//! 作業計画の早見表。UI のページと `plan_ls` が同じものを使う。wasm の外でも確かめられるよう、host に頼らない。
+//! 作業計画の早見表。UI のページと `ls` コマンドが同じものを使う。wasm の外でも確かめられるよう、host に頼らない。
 
 use std::collections::BTreeMap;
 

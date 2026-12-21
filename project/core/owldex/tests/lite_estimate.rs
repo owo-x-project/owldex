@@ -188,10 +188,10 @@ fn 資料は元のプラグインと同じ中身にする() {
     for line in body
         .lines()
         .filter(|l| {
-            (l.starts_with("- ")
+            l.starts_with("- ")
                 || l.starts_with("   - ")
                 || l.starts_with('|')
-                || l.starts_with("1. "))
+                || l.starts_with("1. ")
         })
         .filter(|l| !l.contains("`show`"))
     {

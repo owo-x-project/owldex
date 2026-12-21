@@ -143,15 +143,26 @@ jobs:
         if: ${{ !matrix.no_git_bash }}
         run: |
           lite="$RUNNER_TEMP/lite"
-          mkdir -p "$lite/docs/specs" "$lite/docs/plans/main" "$lite/docs/decisions"
+          mkdir -p "$lite/docs/specs" "$lite/docs/plans/main" "$lite/docs/decisions" "$lite/docs/estimates/breakdowns" "$lite/docs/wiki"
           printf '= 軽い版\n:toc: left\n\nxref:none.adoc[ない]\n' > "$lite/docs/specs/index.adoc"
           printf '# x\n' > "$lite/docs/plans/main/phase-01-later-bad.md"
           printf 'not json\n' > "$lite/docs/decisions/index.jsonl"
+          printf '= 構成\n:toc: left\n' > "$lite/docs/specs/architecture.adoc"
+          printf 'openapi: 2.0.0\n' > "$lite/docs/specs/bad.openapi.yaml"
+          printf 'asyncapi: 2.6.0\n' > "$lite/docs/specs/bad.asyncapi.yaml"
+          printf 'Table a {\n  id int [ref: > none.id]\n}\n' > "$lite/docs/specs/bad.schema.dbml"
+          printf 'version: 2\n' > "$lite/docs/specs/bad.batch.yaml"
+          printf '["none"]\nnote = "x"\nscreen = 1\n' > "$lite/docs/estimates/breakdowns/index.toml"
+          printf '= 手順\n' > "$lite/docs/wiki/Bad.adoc"
           for name in owldex-lite $(jq -r '.plugins[].name | select(startswith("owldex-lite-"))' .claude-plugin/marketplace.json | tr -d '\r'); do
             claude plugin install "$name@owldex"
             root="$CLAUDE_CONFIG_DIR/plugins/cache/owldex/$name/$VERSION"
             test -f "$root/.claude-plugin/plugin.json"
-            [ -f "$root/hooks/hooks.json" ] || continue
+            # セッションの始めの案内が、その軽い版の Skill を指す。
+            start=$(jq -r '.hooks.SessionStart[0].hooks[0].command' "$root/hooks/hooks.json" | tr -d '\r')
+            # shellcheck disable=SC2016
+            start="${start//'${CLAUDE_PLUGIN_ROOT}'/$root}"
+            (cd "$lite" && sh -c "$start") | grep -q "\`$name:"
             hook=$(jq -r '.hooks.PostToolUse[0].hooks[0].command' "$root/hooks/hooks.json" | tr -d '\r')
             # shellcheck disable=SC2016
             hook="${hook//'${CLAUDE_PLUGIN_ROOT}'/$root}"
@@ -159,6 +170,14 @@ jobs:
               owldex-lite) file=docs/specs/index.adoc ;;
               owldex-lite-plan) file=docs/plans/main/phase-01-later-bad.md ;;
               owldex-lite-decisions) file=docs/decisions/index.jsonl ;;
+              owldex-lite-diagram) file=docs/specs/architecture.adoc ;;
+              owldex-lite-api) file=docs/specs/bad.openapi.yaml ;;
+              owldex-lite-events) file=docs/specs/bad.asyncapi.yaml ;;
+              owldex-lite-database) file=docs/specs/bad.schema.dbml ;;
+              owldex-lite-batch) file=docs/specs/bad.batch.yaml ;;
+              owldex-lite-estimate) file=docs/estimates/breakdowns/index.toml ;;
+              owldex-lite-wiki) file=docs/wiki/Bad.adoc ;;
+              *) echo "$name の誤りの例がない"; exit 1 ;;
             esac
             input=$(jq -cn --arg path "$lite/$file" '{tool_name: "Edit", tool_input: {file_path: $path}}')
             status=0

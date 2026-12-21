@@ -240,7 +240,8 @@ fn 取り外すと_wiki_の図も静的なファイルにする() {
         root.join("docs/shared/wiki/release/order.flow.svg")
             .is_file()
     );
-    assert!(!root.join("docs/wiki/release/order.flow.d2").exists());
+    // D2 は図を直すときの元として残す。
+    assert!(root.join("docs/wiki/release/order.flow.d2").is_file());
 }
 
 // owldex-test: check.fix

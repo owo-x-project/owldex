@@ -1,7 +1,7 @@
 {
   "name": "owldex-lite-decisions",
   "version": "0.7.0",
-  "description": "owldex を外したプロジェクトで、取捨選択の記録の書き方を案内し、記録の形を確かめる",
+  "description": "owldex の実行ファイルなしで、取捨選択の記録の書き方と読み方を案内し、編集の直後に記録の形と参照を確かめる",
   "author": {
     "name": "owoDra"
   },

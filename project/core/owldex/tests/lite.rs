@@ -68,11 +68,11 @@ fn 本体の軽い版は_id_の重なりと参照の行き先を示す() {
         &[
             (
                 "docs/specs/index.adoc",
-                "= ルート\n\n[[root-req]]要件::\nxref:a/index.adoc#a.ok[ok] xref:a/index.adoc#a.none[none] `xref:x.adoc[例]`\n\n----\n[[a.ok]]例\nxref:nothing.adoc[例]\n----\n\nimage::a/missing.svg[]\n",
+                "= ルート\n:toc: left\n\n[[root-req]]要件::\nxref:a/index.adoc#a.ok[ok] xref:a/index.adoc#a.none[none] `xref:x.adoc[例]`\n\n----\n[[a.ok]]例\nxref:nothing.adoc[例]\n----\n\nimage::a/missing.svg[]\n",
             ),
             (
                 "docs/specs/a/index.adoc",
-                "= A\n\n[[a.ok]]よい::\nx\n[[root-req]]重なり::\nx\n",
+                "= A\n:toc: left\n\n[[a.ok]]よい::\nx\n[[root-req]]重なり::\nx\n",
             ),
         ],
     );
@@ -81,9 +81,9 @@ fn 本体の軽い版は_id_の重なりと参照の行き先を示す() {
     assert_eq!(
         lines,
         [
-            "docs/specs/index.adoc:3: error[duplicate-id]: 要件の ID `root-req` が docs/specs/a/index.adoc:5 と重なっている",
-            "docs/specs/index.adoc:4: error[xref-target]: `docs/specs/a/index.adoc` に ID `a.none` がない",
-            "docs/specs/index.adoc:11: error[image-target]: `a/missing.svg` がない",
+            "docs/specs/index.adoc:4: error[duplicate-id]: 要件の ID `root-req` が docs/specs/a/index.adoc:6 と重なっている",
+            "docs/specs/index.adoc:5: error[xref-target]: `docs/specs/a/index.adoc` に ID `a.none` がない",
+            "docs/specs/index.adoc:12: error[image-target]: `a/missing.svg` がない",
         ]
     );
 
@@ -102,6 +102,54 @@ fn 本体の軽い版は_id_の重なりと参照の行き先を示す() {
         )
         .0,
         0
+    );
+}
+
+// owldex-test: lite.check
+#[test]
+fn 本体の軽い版は文書の頭と名前と設計とコードからの参照を示す() {
+    let root = repo(
+        "shape",
+        &[
+            (
+                "docs/specs/index.adoc",
+                "= ルート\n:description: d\n:foo: x\n\n本文\n",
+            ),
+            ("docs/specs/Bad_Node/index.adoc", "見出しのない文書\n"),
+            (
+                "docs/specs/Bad_Node/requirements.adoc",
+                "= 要件\n:description: d\n:toc: left\n\n[[x.designed]]設計あり::\na\n\n[[x.bare]]設計なし::\nb\n",
+            ),
+            (
+                "docs/specs/Bad_Node/design.adoc",
+                "= 設計\n:description: d\n:toc: right\n\nxref:requirements.adoc#x.designed[設計あり]\n",
+            ),
+            ("docs/specs/Pic.png", ""),
+            ("docs/specs/memo.adoc", "= メモ\n:toc: left\n"),
+            ("docs/wiki/a.adoc", "= 手順\n:wiki-type: task\n"),
+            (
+                "src/a.rs",
+                "// owldex-impl: x.bare\n    # owldex-test: x.designed\nlet s = \"// owldex-impl: x.none\";\n/* owldex-impl: nope */\n",
+            ),
+        ],
+    );
+    let (code, mut lines) = check("claude-code-lite/scripts/check.sh", &root);
+    assert_eq!(code, 1);
+    lines.sort();
+    assert_eq!(
+        lines,
+        [
+            "docs/specs/Bad_Node/:1: error[node-name]: ノードの名前 `Bad_Node` は、小文字の英字と数字をハイフンでつないだ形にする",
+            "docs/specs/Bad_Node/design.adoc:3: error[toc-left]: 目次の指定は `:toc: left` とする",
+            "docs/specs/Bad_Node/index.adoc:1: error[missing-title]: 文書の頭に `= タイトル` がない",
+            "docs/specs/Bad_Node/requirements.adoc:8: error[undesigned-requirement]: 要件 `x.bare` を `design.adoc` か `architecture.adoc` から参照していない。設計で足すことがなければ「要件のとおりに作るもの」の節に並べる",
+            "docs/specs/Bad_Node/requirements.adoc:8: error[untested-requirement]: 要件 `x.bare` は `owldex-impl:` で実装から指されているが、`owldex-test:` で指すテストがない",
+            "docs/specs/Pic.png:1: error[attached-file-name]: 付随ファイルの名前 `Pic.png` は、`<名前>.<種類>.<拡張子>` にし、名前は小文字の英字と数字をハイフンでつないだ形にする",
+            "docs/specs/index.adoc:1: error[toc-left]: 文書の頭に `:toc: left` がない",
+            "docs/specs/index.adoc:3: error[disallowed-attribute]: 属性 `foo` は書けない。文書の頭に書けるのはタイトル、説明、目次の指定だけ",
+            "docs/specs/memo.adoc:1: error[unknown-file]: `memo.adoc` は正本の 4 種類のファイル（index、requirements、architecture、design）ではない",
+            "src/a.rs:4: error[broken-code-reference]: `owldex-impl:` が指す要件 `nope` がない",
+        ]
     );
 }
 

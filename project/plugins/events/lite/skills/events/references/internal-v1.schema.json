@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "owldex internal events v1",
+  "type": "object",
+  "required": [
+    "version",
+    "events"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "summary",
+          "emitter",
+          "listeners",
+          "trigger",
+          "payload",
+          "delivery"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "$ref": "#/$defs/nonblank"
+          },
+          "summary": {
+            "$ref": "#/$defs/nonblank"
+          },
+          "emitter": {
+            "$ref": "#/$defs/nonblank"
+          },
+          "listeners": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/$defs/nonblank"
+            }
+          },
+          "trigger": {
+            "$ref": "#/$defs/nonblank"
+          },
+          "payload": {
+            "type": [
+              "object",
+              "boolean"
+            ]
+          },
+          "delivery": {
+            "enum": [
+              "synchronous",
+              "asynchronous",
+              "unknown"
+            ]
+          },
+          "cancelable": {
+            "type": "boolean"
+          },
+          "bubbles": {
+            "type": "boolean"
+          },
+          "ordering": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "if": {
+          "properties": {
+            "listeners": {
+              "maxItems": 0
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "description"
+          ],
+          "properties": {
+            "description": {
+              "$ref": "#/$defs/nonblank"
+            }
+          }
+        },
+        "$comment": "The pair emitter/name must be unique within this definition (checked separately)."
+      }
+    }
+  },
+  "$defs": {
+    "nonblank": {
+      "type": "string",
+      "pattern": "\\S"
+    }
+  }
+}

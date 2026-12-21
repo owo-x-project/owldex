@@ -295,7 +295,6 @@ pub fn detach(root: &Path, dry_run: bool) -> Result<()> {
             plan.remove_file(root, path)?;
         }
     }
-    plan.remove_unused_diagrams(root, &ws, &files)?;
     plan.remove_integrations(root)?;
     let names = declarations.into_iter().map(|d| d.name).collect();
     plan.switch_to_lite(root, &names)?;
@@ -356,7 +355,6 @@ fn project_lock(root: &Path) -> Result<File> {
 struct Plan {
     writes: BTreeMap<String, Change>,
     removals: BTreeMap<String, Vec<u8>>,
-    diagram_sources: BTreeSet<String>,
     notices: BTreeSet<String>,
 }
 
@@ -441,55 +439,6 @@ impl Plan {
             if entry.file_type()?.is_file() && (installed || temporary) {
                 self.remove_file(root, &format!("{CACHE}/{name}"))?;
             }
-        }
-        Ok(())
-    }
-
-    fn remove_unused_diagrams(
-        &mut self,
-        root: &Path,
-        ws: &Workspace,
-        files: &BTreeSet<String>,
-    ) -> Result<()> {
-        if self.diagram_sources.is_empty() {
-            return Ok(());
-        }
-        // 取り込み、文書例、正本の外から参照される元ファイルは残す。
-        let mut used = BTreeSet::new();
-        let doc_paths: BTreeSet<_> = ws
-            .documents
-            .iter()
-            .chain(ws.place_documents())
-            .map(|d| owldex_model::worktree_path(&d.path))
-            .collect();
-        for path in files.union(&doc_paths) {
-            let text = match self.writes.get(path) {
-                Some(change) => String::from_utf8(change.after.clone()).ok(),
-                None => fs::read_to_string(root.join(path)).ok(),
-            };
-            let Some(text) = text else {
-                continue;
-            };
-            for source in &self.diagram_sources {
-                if path != source
-                    && (text.contains(file_name(source))
-                        || (path.ends_with(".d2")
-                            && text.contains(&format!(
-                                "@{}",
-                                file_name(source).trim_end_matches(".d2")
-                            ))))
-                {
-                    used.insert(source.clone());
-                }
-            }
-        }
-        for path in self
-            .diagram_sources
-            .difference(&used)
-            .cloned()
-            .collect::<Vec<_>>()
-        {
-            self.remove_file(root, &path)?;
         }
         Ok(())
     }
@@ -859,9 +808,6 @@ impl Views<'_> {
                         let stem = output_prefix.strip_suffix(".d2").unwrap_or(&output_prefix);
                         let path = format!("{stem}.svg");
                         plan.add(self.root, &path, svg.into_bytes())?;
-                        if let Some(source) = source.as_deref().filter(|p| p.ends_with(".d2")) {
-                            plan.diagram_sources.insert(source.to_string());
-                        }
                         (path, true)
                     }
                     Some(Fragment::Table(table)) => {
@@ -950,10 +896,6 @@ fn placed(b: &Block, document: &str, source: Option<&str>, image: bool) -> Rende
     } else {
         RenderTarget::BlockMacro(target)
     }
-}
-
-fn file_name(path: &str) -> &str {
-    path.rsplit('/').next().unwrap_or(path)
 }
 
 /// 変更先がプロジェクトの通常のファイルであることを、存在する親も含めて確認する。

@@ -13,52 +13,52 @@
     {
       "name": "owldex-lite",
       "source": "./project/claude-code-lite",
-      "description": "owldex を外したプロジェクトで、正本の書き方を案内し、編集の直後に参照を確かめる"
+      "description": "owldex の実行ファイルなしで、正本の書き方を案内し、編集の直後に文書と参照を確かめる"
     },
     {
       "name": "owldex-lite-api",
       "source": "./project/plugins/api/lite",
-      "description": "owldex を外したプロジェクトで、API 定義の書き方を案内する"
+      "description": "owldex の実行ファイルなしで、OpenAPI の API 定義の書き方を案内し、編集の直後に定義と参照を確かめる"
     },
     {
       "name": "owldex-lite-batch",
       "source": "./project/plugins/batch/lite",
-      "description": "owldex を外したプロジェクトで、バッチと非同期ジョブの定義の書き方を案内する"
+      "description": "owldex の実行ファイルなしで、バッチと非同期ジョブの定義の書き方を案内し、編集の直後に形と依存を確かめる"
     },
     {
       "name": "owldex-lite-database",
       "source": "./project/plugins/database/lite",
-      "description": "owldex を外したプロジェクトで、DB 定義の書き方を案内する"
+      "description": "owldex の実行ファイルなしで、DBML の DB 定義の書き方を案内し、編集の直後にテーブルと参照を確かめる"
     },
     {
       "name": "owldex-lite-decisions",
       "source": "./project/plugins/decisions/lite",
-      "description": "owldex を外したプロジェクトで、取捨選択の記録の書き方を案内し、記録の形を確かめる"
+      "description": "owldex の実行ファイルなしで、取捨選択の記録の書き方と読み方を案内し、編集の直後に記録の形と参照を確かめる"
     },
     {
       "name": "owldex-lite-diagram",
       "source": "./project/plugins/diagram/lite",
-      "description": "owldex を外したプロジェクトで、図の書き方を案内する"
+      "description": "owldex の実行ファイルなしで、D2 の図の書き方を案内し、編集の直後に図と SVG を確かめる"
     },
     {
       "name": "owldex-lite-estimate",
       "source": "./project/plugins/estimate/lite",
-      "description": "owldex を外したプロジェクトで、見積もりの書き方を案内する"
+      "description": "owldex の実行ファイルなしで、見積もりの内訳と工数の表の書き方を案内し、編集の直後に形と要件との対応を確かめる"
     },
     {
       "name": "owldex-lite-events",
       "source": "./project/plugins/events/lite",
-      "description": "owldex を外したプロジェクトで、メッセージ通信と内部イベントの定義の書き方を案内する"
+      "description": "owldex の実行ファイルなしで、AsyncAPI と内部イベントの定義の書き方を案内し、編集の直後に定義と参照を確かめる"
     },
     {
       "name": "owldex-lite-plan",
       "source": "./project/plugins/plan/lite",
-      "description": "owldex を外したプロジェクトで、作業計画の書き方を案内し、ファイル名と見出しを確かめる"
+      "description": "owldex の実行ファイルなしで、作業計画の書き方を案内して早見表を出し、編集の直後にファイル名と見出しを確かめる"
     },
     {
       "name": "owldex-lite-wiki",
       "source": "./project/plugins/wiki/lite",
-      "description": "owldex を外したプロジェクトで、wiki の書き方を案内する"
+      "description": "owldex の実行ファイルなしで、docs/wiki/ の手順と知識の探し方と書き方を案内し、編集の直後に文書の頭と置き方を確かめる"
     }
   ]
 }

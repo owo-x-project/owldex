@@ -35,7 +35,8 @@ wiki に置かないもの
 ## 手順を探すとき
 
 探し方
-- `rg '^:description:' docs/wiki` で一覧を作り、`rg` で本文を探す。種類は `rg '^:wiki-type: task' docs/wiki` のように絞る
+- 一覧は、プラグインの `scripts/list.sh` をリポジトリの直下で動かして作る。パス、種類、確かめた日と者、状態（「古い」「置き換え済み」）、題、説明がタブ区切りで出る。2 つめの引数に `docs/wiki/` からの主題のディレクトリを、3 つめに種類を渡すと絞れる（例: `sh <プラグイン>/scripts/list.sh . aws task`）。プラグインの実際のパスはセッションの始めの案内にある
+- 本文は `rg` で `docs/wiki` を探す。正本と合わせて探すなら `docs/specs` も渡す
 - 正本の要件に関わる手順は、要件の ID を `rg` で `docs/wiki` から探す
 
 使い方
@@ -54,7 +55,7 @@ wiki に置かないもの
 - 深さは 2 段までにする。文書が 1 つしか入らないディレクトリは作らず、同じ主題の文書が増えてまとまりが見えたら切る
 - 長くなっただけでは分けない。1 つの文書には 1 つの主題を書く。task は 1 つの目的、troubleshooting は 1 つの症状、reference は 1 つの対象、concept は 1 つの考えとし、別の目的が混ざったら分ける
 - 名前は主題を表す短い英語を、小文字の英字、数字、ハイフンで書く。task は動作から（`rotate-access-key`）、troubleshooting は症状から（`build-fails-on-windows`）付ける
-- ディレクトリごとの入口の文書（`index.adoc` など）は置かない。一覧は `rg '^:description:' docs/wiki` で作る
+- ディレクトリごとの入口の文書（`index.adoc` など）は置かない。一覧は `scripts/list.sh` が作る
 - 書く前に検索で既にある文書を探し、あれば書き足す。同じ事実を 2 か所に書かず、xref で指す
 - 置き換えたら、古い文書に `:wiki-superseded-by:` を付ける。消すときは、その文書を指しているリンクを直す
 
@@ -72,68 +73,24 @@ wiki に置かないもの
 - `:wiki-superseded-by:` は任意。置き換えた先の wiki の文書を、この文書からの相対パスで書く
 - 出典は属性にせず、本文の中にリンクか脚注で書く
 
-task の見本
+種類ごとの見本は、そのまま写して書き換える雛形として `assets/` に置いてある
+- task: [assets/task.adoc](assets/task.adoc)
+- troubleshooting: [assets/troubleshooting.adoc](assets/troubleshooting.adoc)
+- reference: [assets/reference.adoc](assets/reference.adoc)
+- concept: [assets/concept.adoc](assets/concept.adoc)
 
-```asciidoc
-= アクセスキーを入れ替える
-:description: AWS の IAM ユーザーのアクセスキーを止めずに入れ替える手順
-:toc: left
-:wiki-type: task
-:wiki-verified: 2026-12-21 human
+## wiki を始めるとき
 
-== 前提
+- `docs/wiki/` がまだなければ、書き残す文書の主題のディレクトリ（`docs/wiki/<主題>/`）を作り、種類に合う `assets/` の雛形を `<名前>.adoc` に写して書き換える。主題のディレクトリに入る文書が 1 つだけなら、`docs/wiki/<名前>.adoc` に置く
+- 入口の文書（`index.adoc` など）は作らない
 
-* 入れ替えるユーザーの `iam:*AccessKey*` の権限がある
+## 確かめる
 
-== 手順
+`docs/wiki/` を Edit と Write で書いた直後に、次の検査の結果が返るので、見つかった問題を直す。全体はプラグインの `scripts/check.sh` をリポジトリの直下で動かして確かめる（実際のパスはセッションの始めの案内にある）。
 
-. 新しいキーを作る
-+
-[source,sh]
-----
-aws iam create-access-key --user-name deploy
-----
-. 使う側の設定を新しいキーに替え、動くことを確かめる
-. 古いキーを止め、1 日おいてから消す
-
-== 結果
-
-古いキーで失敗する呼び出しが記録にない。
-```
-
-troubleshooting の見本
-
-```asciidoc
-= Windows でビルドが止まる
-:description: Windows で wasm のビルドが途中で止まるときの原因と対処
-:toc: left
-:wiki-type: troubleshooting
-
-== 症状
-
-== 原因
-
-== 対処
-```
-
-reference の見本
-
-```asciidoc
-= GitHub の API の呼び出しの上限
-:description: GitHub の REST API の呼び出しの上限と、上限に達したときの返り方
-:toc: left
-:wiki-type: reference
-:wiki-verified: 2026-12-21 ai
-:wiki-stale-after: 2027-06-30
-
-認証した呼び出しは 1 時間に 5,000 回まで{empty}footnote:[https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api[Rate limits for the REST API]]。
-```
-
-concept の見本
-
-```asciidoc
-= 締め日と請求の流れ
-:description: 取引先ごとの締め日と、請求書を出すまでの業務の流れ
-:toc: left
-:wiki-type: concept
-```
+- ディレクトリと `.adoc` のファイルの名前が、小文字の英字、数字、ハイフンからなること
+- 文書が `docs/wiki/` から 2 段までのディレクトリにあること
+- `:description:` と `:wiki-type:` があること
+- `:wiki-type:`、`:wiki-verified:`、`:wiki-stale-after:` の値が決めた形であること
+- `:wiki-superseded-by:` の先が wiki の文書としてあること
+- 要件の形の項目がないこと

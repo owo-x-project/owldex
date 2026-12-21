@@ -1,7 +1,7 @@
 {
   "name": "owldex-lite-wiki",
   "version": "0.7.0",
-  "description": "owldex を外したプロジェクトで、wiki の書き方を案内する",
+  "description": "owldex の実行ファイルなしで、docs/wiki/ の手順と知識の探し方と書き方を案内し、編集の直後に文書の頭と置き方を確かめる",
   "author": {
     "name": "owoDra"
   },

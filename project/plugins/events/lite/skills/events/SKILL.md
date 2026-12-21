@@ -1,22 +1,25 @@
 ---
 name: events
-description: AsyncAPI（*.asyncapi.yaml、*.asyncapi.json）とイベント定義（*.events.yaml）で、メッセージ通信や内部イベントを設計・実装・変更するときに使う
+description: AsyncAPI（*.asyncapi.yaml、*.asyncapi.json）と内部イベントの定義（*.events.yaml）で、メッセージ通信やアプリケーション内部のイベントを設計・実装・変更するときに使う
 ---
+
+AsyncAPI とイベント定義で、メッセージ通信やコンポーネント間のイベントを管理する。
+ネットワーク越しの通信は AsyncAPI、アプリケーション内部のイベントは内部イベントの定義に書く。
 
 ## メッセージ通信を設計・実装・変更するとき
 
 サービス間のイベントやメッセージ通信を AsyncAPI で管理する
 
 - WebSocket、メッセージキュー、Pub/Sub などの通信契約に使う
-- 既存定義を優先し、新規定義は AsyncAPI 3 系を使う
-- 3.0 と 3.1 の基本的な送受信操作と同一ファイル内の参照に対応する。2 系、外部参照、traits、reply、操作を持たないチャネル定義は使わない
-- 責務を持つノードに `<名前>.asyncapi.yaml` を置き、正本から `image::` で指す
+- 既存定義を優先し、新規定義は AsyncAPI 3 系を使う。既存定義は `rg --files -g '*.asyncapi.*' -g '*asyncapi*.yaml'` で先に探す
+- 3.0 と 3.1 の基本的な送受信操作と同一ファイル内の参照に対応し、2 系、外部参照、traits、reply、操作を持たないチャネル定義は検査で示す
+- 責務を持つノードに `<名前>.asyncapi.yaml` を置き、正本から `link:<相対パス>[<名前>]` で指す
 - チャネル、メッセージ、送受信操作、ペイロードを分ける
 - 送受信の方向は定義が対象とするアプリケーションを基準に書く
 - 発行条件、受信側の責務、順序保証、重複配送、再送などの契約を記述する
 - 共通メッセージやスキーマは参照で再利用する
 - 保証されていない配送特性を推測で書かない
-- 通信契約が変わったら定義を更新し
+- 通信契約が変わったら定義を更新し、検査の結果を直す。操作やチャネルは `rg -n` で名前を探して、設計と実装と合っているかを確かめる
 
 書き方と分け方
 - 独立したアプリケーションや通信の契約境界ごとに分ける
@@ -24,50 +27,20 @@ description: AsyncAPI（*.asyncapi.yaml、*.asyncapi.json）とイベント定�
 - ネットワーク越しの通信は AsyncAPI、アプリケーション内部のイベントは内部イベント定義を使う
 - ブローカーの実装詳細ではなく、送受信者が依存する契約を優先する
 
-例
-
-```yaml
-asyncapi: 3.0.0
-info:
-  title: 決済イベント
-  version: 1.0.0
-channels:
-  payments:
-    address: payments.completed
-    messages:
-      completed:
-        $ref: '#/components/messages/PaymentCompleted'
-operations:
-  publishPayment:
-    action: send
-    channel:
-      $ref: '#/channels/payments'
-    messages:
-      - $ref: '#/channels/payments/messages/completed'
-components:
-  messages:
-    PaymentCompleted:
-      name: PaymentCompleted
-      payload:
-        type: object
-        required: [orderId]
-        properties:
-          orderId:
-            type: string
-```
+例: [assets/example.asyncapi.yaml](assets/example.asyncapi.yaml)
 
 ## JavaScript などの内部イベントを設計・実装・変更するとき
 
 アプリケーション内部で共有するイベントの契約を管理する
 
-- 責務を持つノードに `<名前>.events.yaml` を置き、正本から `image::` で指す
+- 責務を持つノードに `<名前>.events.yaml` を置き、正本から `link:<相対パス>[<名前>]` で指す
 - コンポーネント間、モジュール間、公開 JavaScript API など利用側が知る必要のあるイベントを記述する
 - イベント名、目的、発火条件、発火元、受信先、ペイロードを明記する
 - 同期・非同期（不明なら unknown）を記述し、必要に応じてキャンセル可否、バブリング、発火順序を記述する
 - ペイロードには JSON Schema を使う
 - 動的な購読者は固定の受信先を捏造せず、購読の契約を説明する
 - DOM 標準イベントや内部だけで完結するクリック処理は原則として管理しない
-- イベント契約が変わったら定義を更新し
+- イベント契約が変わったら定義を更新し、検査の結果を直す。イベントは `rg -n 'name: <名前>'` で探して、設計と実装と合っているかを確かめる
 
 書き方と分け方
 - 発火元の責務や公開イベントの契約境界で分け、購読者ごとに同じイベントを書かない
@@ -75,39 +48,36 @@ components:
 - ネットワークイベントの受信から内部イベントを発火する場合は、別の契約として必要な場合だけ記述し、関係を設計文書で示す
 - イベント名は実際の公開名を使い、状態変化や成立した事実と命令を混同しない
 
-例
+例: [assets/example.events.yaml](assets/example.events.yaml)。内部イベントの定義の形は、JSON Schema の [references/internal-v1.schema.json](references/internal-v1.schema.json) が決める。加えて、同じ定義の中で発火元と名前の組を重ねない
 
-```yaml
-version: 1
-events:
-  - name: purchaseCompleted
-    summary: 決済完了
-    emitter: Checkout
-    listeners: [Inventory, Notification]
-    trigger: 決済が正常に完了したとき
-    payload:
-      type: object
-      required: [orderId]
-      properties:
-        orderId:
-          type: string
-    delivery: synchronous
-```
+正本からは次のように指す
 
 ```asciidoc
-image::payment.asyncapi.yaml[決済メッセージ]
-image::browser.events.yaml[ブラウザイベント]
-events-index::[]
-events-index::docs/specs/development[scope=node]
-events-index::../../../project/backend/asyncapi.yaml[]
+link:payment.asyncapi.yaml[決済メッセージ]
+link:browser.events.yaml[ブラウザイベント]
+link:../../../project/backend/asyncapi.yaml[バックエンドのメッセージ]
 ```
 
-## 共通
+## 定義がまだないとき
 
-共通の書き方
+1. `docs/specs/` がなければ、本体の Skill `owldex-lite:specs` に従って正本を作る
+2. 通信やイベントの契約を受け持つノードを決め、[assets/example.asyncapi.yaml](assets/example.asyncapi.yaml) を `docs/specs/<ノード>/<名前>.asyncapi.yaml` に、または [assets/example.events.yaml](assets/example.events.yaml) を `docs/specs/<ノード>/<名前>.events.yaml` に写し、実際の契約に書き換える
+3. そのノードの `design.adoc`（なければ `index.adoc`）の通信やイベントを説明する節から `link:` で定義を指す
+
+## 検査
+
+定義を Edit と Write で書いた直後に、次のことを確かめた結果が返る。見つかった問題を直す
+- ファイルの名前と中身の種類が合うこと（`.asyncapi.*` は `asyncapi` を持ち、`.events.yaml` は持たない）。外部参照を使わず、同じ文書の中への `$ref` の先があること
+- AsyncAPI: `asyncapi` が `3.0.0` か `3.1.0` であること、`info.title` と `info.version` があること、チャネルだけの定義でないこと。各操作が traits と reply を持たず、`action` が `send` か `receive` で、`channel` がルートの `channels` を参照し、そのチャネルが `messages` を持つこと。操作の `messages` がそのチャネルのメッセージを重ねずに参照し、メッセージが traits を持たないこと
+- 内部イベント: ルートが `version: 1` と `events` の配列だけを持つこと。各イベントの `name`、`emitter`、`summary`、`trigger`、`delivery` が空でない文字列で、`delivery` が `synchronous`、`asynchronous`、`unknown` のどれかであること。発火元と名前の組が重ならないこと。`listeners` が重ならない文字列の配列で、空なら `description` に契約があること。`payload` が JSON Schema（オブジェクトか真偽値）であること。`cancelable` と `bubbles` が真偽値、`ordering` と `description` が文字列で、ほかの項目を書かないこと
+
+YAML はブロックの形と入れ子のない簡単なフローの形だけを読む。アンカーと別名、複数行のフローの形は使わない
+
+## 共通の書き方
+
 - 正本のノードは責務と独立した要件で分け、利用するノードごとに同じ定義を書かない
 - 本番機能と開発・保守専用機能は別ノードに置き、定義は責務を持つ最も適切なノードに置く
 - 既存の対応形式を先に探し、再利用できるものを参照する
-- 参照する既存定義がない場合だけ付随ファイルを作り、一覧や詳細表は手書きしない
+- 参照する既存定義がない場合だけ付随ファイルを作り、一覧や詳細表は手書きしない。一覧や詳細が要るときは定義のファイルを指す
 - 正本には確定した仕様を書き、未決定の案や根拠のない値を追加しない
-- 定義を変更したら関連する設計と実装の整合性を確認する
+- 定義を変更したら関連する設計と実装の整合性を確認し、検査の指摘を直す

@@ -59,7 +59,7 @@ fn 図を変換して導入物を外し_編集した静的な図を再導入後�
     let svg_path = root.join("docs/shared/a/order.flow.svg");
     let svg = fs::read_to_string(&svg_path).unwrap();
     assert!(svg.contains("<svg"));
-    assert!(!root.join("docs/specs/a/order.flow.d2").exists());
+    assert!(root.join("docs/specs/a/order.flow.d2").is_file());
     assert!(!root.join("diagram.wasm").exists());
     assert!(!root.join(".owldex/plugins").exists());
     assert!(!root.join("docs/owldex.toml").exists());

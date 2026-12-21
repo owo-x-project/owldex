@@ -1,0 +1,24 @@
+= アクセスキーを入れ替える
+:description: AWS の IAM ユーザーのアクセスキーを止めずに入れ替える手順
+:toc: left
+:wiki-type: task
+:wiki-verified: 2026-12-21 human
+
+== 前提
+
+* 入れ替えるユーザーの `iam:*AccessKey*` の権限がある
+
+== 手順
+
+. 新しいキーを作る
++
+[source,sh]
+----
+aws iam create-access-key --user-name deploy
+----
+. 使う側の設定を新しいキーに替え、動くことを確かめる
+. 古いキーを止め、1 日おいてから消す
+
+== 結果
+
+古いキーで失敗する呼び出しが記録にない。

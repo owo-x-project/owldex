@@ -1,0 +1,27 @@
+asyncapi: 3.0.0
+info:
+  title: 決済イベント
+  version: 1.0.0
+channels:
+  payments:
+    address: payments.completed
+    messages:
+      completed:
+        $ref: '#/components/messages/PaymentCompleted'
+operations:
+  publishPayment:
+    action: send
+    channel:
+      $ref: '#/channels/payments'
+    messages:
+      - $ref: '#/channels/payments/messages/completed'
+components:
+  messages:
+    PaymentCompleted:
+      name: PaymentCompleted
+      payload:
+        type: object
+        required: [orderId]
+        properties:
+          orderId:
+            type: string

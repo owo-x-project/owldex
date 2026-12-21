@@ -1,6 +1,6 @@
 {
   "name": "owldex-lite-plan",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "owldex を外したプロジェクトで、作業計画の書き方を案内し、ファイル名と見出しを確かめる",
   "author": {
     "name": "owoDra"

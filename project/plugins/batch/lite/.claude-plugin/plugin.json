@@ -1,6 +1,6 @@
 {
   "name": "owldex-lite-batch",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "owldex を外したプロジェクトで、バッチと非同期ジョブの定義の書き方を案内する",
   "author": {
     "name": "owoDra"

@@ -1,6 +1,6 @@
 {
   "name": "owldex-lite",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "owldex を外したプロジェクトで、正本の書き方を案内し、編集の直後に参照を確かめる",
   "author": {
     "name": "owoDra"

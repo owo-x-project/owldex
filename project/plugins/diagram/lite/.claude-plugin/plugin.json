@@ -1,6 +1,6 @@
 {
   "name": "owldex-lite-diagram",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "owldex を外したプロジェクトで、図の書き方を案内する",
   "author": {
     "name": "owoDra"

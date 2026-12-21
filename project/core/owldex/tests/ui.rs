@@ -655,6 +655,8 @@ fn 標準の部品の図は_svg_を拡大と移動のための層に入れて埋
         ">100%<",
         "data-zoom=\"in\"",
         "data-zoom=\"reset\"",
+        "aria-label=\"全画面で開く\"",
+        "aria-label=\"閉じる\"",
     ] {
         assert!(tools.contains(part), "{part}: {tools}");
     }
@@ -665,10 +667,14 @@ fn 標準の部品の図は_svg_を拡大と移動のための層に入れて埋
     assert!(css.contains("max-height: 100vh; overflow: hidden;"));
     let js = ui.page("/assets/app.js");
     // 何も押さないホイールはページのスクロールに任せる。
-    assert!(js.contains("if (!(e.ctrlKey || e.metaKey)) return;"));
+    assert!(js.contains("if (!d || !(e.ctrlKey || e.metaKey || isFull(d))) return;"));
+    // 全画面のモーダルは、図の部品を popover で最前面に出し、差し替えでも開いたままにする。
+    assert!(js.contains("d.setAttribute('popover', 'manual');"));
+    assert!(js.contains("!(name === 'popover' && node.classList.contains('std-diagram'))"));
+    assert!(css.contains(".std-diagram:popover-open::backdrop"));
     // タッチは 1 本の指をページのスクロールに任せ、2 本の指で図を動かす。
     assert!(css.contains("touch-action: pan-x pan-y;"));
-    assert!(js.contains("if (touch && pointers.size < 2) return;"));
+    assert!(js.contains("if (touch && pointers.size < 2 && !isFull(d)) return;"));
     assert!(js.contains("document.querySelectorAll('.std-diagram').forEach(applyDiagram);"));
 }
 

@@ -95,8 +95,9 @@
     callbacks: {
       // 開いている検索の結果は、差し替えで消さない。
       beforeNodeMorphed: (from) => !(from instanceof Element && from.id === 'results'),
-      // 折りたたみは画面の上だけの状態なので、差し替えで消さない。
-      beforeAttributeUpdated: (name) => name !== 'data-folded',
+      // 折りたたみと、全画面で開いた図は、画面の上だけの状態なので、差し替えで消さない。
+      beforeAttributeUpdated: (name, node) => name !== 'data-folded'
+        && !(name === 'popover' && node.classList.contains('std-diagram')),
       // 右のパネルは、幅が縮むあいだに中身を消す。
       beforeNodeRemoved: (node) => {
         if (node instanceof Element && node.classList.contains('panel-inner')) {
@@ -800,11 +801,66 @@
     const scale = d.querySelector(':scope > .std-diagram-tools > .std-diagram-scale');
     if (scale) scale.textContent = `${Math.round(s.k * 100)}%`;
     d.classList.toggle('moved', moved);
+    fitFull(d);
   }
+
+  // 全画面のモーダルは、図の部品そのものを popover で最前面に出す。
+  // 本文の領域は container-type で固定の配置を閉じ込めるので、position: fixed では画面を覆えない。
+  const isFull = (d) => d.matches(':popover-open');
+
+  /** 全画面で開いている図の SVG を、縦横の比を保って領域いっぱいに広げる。閉じたら元に戻す。 */
+  function fitFull(d) {
+    const svg = d.querySelector(':scope > .std-diagram-view > svg');
+    if (!svg) return;
+    const box = svg.viewBox?.baseVal;
+    if (!isFull(d) || !box || !box.width || !box.height) {
+      svg.style.removeProperty('width');
+      svg.style.removeProperty('height');
+      return;
+    }
+    const k = Math.min(d.clientWidth / box.width, d.clientHeight / box.height);
+    svg.style.width = `${box.width * k}px`;
+    svg.style.height = `${box.height * k}px`;
+  }
+
+  function openFull(d) {
+    d.setAttribute('popover', 'manual');
+    d.showPopover();
+    Object.assign(diagramState(d), { k: 1, x: 0, y: 0 });
+    applyDiagram(d);
+    d.querySelector(':scope > .std-diagram-tools > .std-diagram-close')?.focus();
+  }
+
+  document.addEventListener('click', (e) => {
+    const b = e.target instanceof Element ? e.target.closest('.std-diagram-tools > :is(.std-diagram-full, .std-diagram-close)') : null;
+    if (!b) return;
+    const d = b.closest('.std-diagram');
+    if (b.classList.contains('std-diagram-full')) openFull(d);
+    else d.hidePopover();
+  });
+  // 閉じたら（Esc、ページの移動も含む）、popover を外して本文の中の表示に戻す。
+  document.addEventListener('toggle', (e) => {
+    const d = e.target;
+    if (!(d instanceof Element) || !d.classList.contains('std-diagram') || e.newState !== 'closed') return;
+    d.removeAttribute('popover');
+    Object.assign(diagramState(d), { k: 1, x: 0, y: 0 });
+    applyDiagram(d);
+    d.querySelector(':scope > .std-diagram-tools > .std-diagram-full')?.focus({ preventScroll: true });
+  }, true);
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    const d = document.querySelector('.std-diagram:popover-open');
+    if (!d) return;
+    e.preventDefault();
+    d.hidePopover();
+  });
+  window.addEventListener('resize', () => {
+    document.querySelectorAll('.std-diagram:popover-open').forEach(fitFull);
+  });
 
   // 右上のボタン。拡大と縮小は図の真ん中を動かさずに行う。
   document.addEventListener('click', (e) => {
-    const b = e.target instanceof Element ? e.target.closest('.std-diagram-tools [data-zoom]') : null;
+    const b = e.target instanceof Element ? e.target.closest('.std-diagram-tools > [data-zoom]') : null;
     if (!b) return;
     const d = b.closest('.std-diagram');
     if (b.dataset.zoom === 'reset') {
@@ -835,11 +891,10 @@
     applyDiagram(d);
   }
 
-  // 何も押さないホイールはページのスクロールに任せる。
+  // 何も押さないホイールはページのスクロールに任せる。全画面では、スクロールするページがないので拡大と縮小に使う。
   document.addEventListener('wheel', (e) => {
-    if (!(e.ctrlKey || e.metaKey)) return;
     const d = e.target instanceof Element ? e.target.closest('.std-diagram') : null;
-    if (!d) return;
+    if (!d || !(e.ctrlKey || e.metaKey || isFull(d))) return;
     e.preventDefault();
     const r = d.getBoundingClientRect();
     zoomAt(d, e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * 0.002));
@@ -857,7 +912,8 @@
     // 2 本目の指が同じ図に来るまでは、1 本目の指を覚えるだけにする。
     if (touch && !gesture && [...pointers.values()].some((p) => p.d !== d)) pointers.clear();
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, d });
-    if (touch && pointers.size < 2) return;
+    // 全画面では、スクロールするページがないので 1 本の指でも動かす。
+    if (touch && pointers.size < 2 && !isFull(d)) return;
     if (!touch) e.preventDefault();
     for (const id of pointers.keys()) if (d.hasPointerCapture && !d.hasPointerCapture(id)) d.setPointerCapture(id);
     gesture = { d };

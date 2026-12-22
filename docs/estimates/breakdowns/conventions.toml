@@ -21,6 +21,9 @@ rule = 1
 note = "index.adoc に文書と子のノードが並んでいることを確かめる規則"
 rule = 1
 
+["conventions.reader-questions"]
+note = "入口の書き方の方針で、検査しない"
+
 ["conventions.no-orphans"]
 note = "届かない文書と参照されない付随ファイルの 2 つの規則"
 rule = 2
@@ -65,6 +68,12 @@ rule = 2
 note = "docs/ の外のファイルからコメントを拾う仕組みと、指す要件があることの規則"
 mechanism = 1
 rule = 1
+
+["conventions.useful-facts"]
+note = "残す事実の方針で、検査しない"
+
+["conventions.findable"]
+note = "見出しと並べ方の方針で、検査しない"
 
 ["conventions.spec-or-code"]
 note = "書き方の方針で、検査しない"

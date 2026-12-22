@@ -1,0 +1,10 @@
+{
+  "name": "owldex-lite-diagram",
+  "version": "0.7.1",
+  "description": "owldex の実行ファイルなしで、D2 の図の書き方を案内し、編集の直後に図と SVG を確かめる",
+  "author": {
+    "name": "owoDra"
+  },
+  "repository": "https://github.com/owo-x-project/owldex",
+  "license": "MIT OR Apache-2.0"
+}

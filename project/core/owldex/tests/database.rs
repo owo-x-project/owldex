@@ -16,16 +16,17 @@ fn database_wasm_list_and_export() {
     git(&root, &["add", "-A"]);
     git(&root, &["commit", "-q", "-m", "fixture"]);
     let (mut mcp, _) = Mcp::start(&root);
-    let resources = mcp.request("resources/list", json!({}));
+    let index = mcp.request("resources/read", json!({ "uri": "owldex://guide/index" }));
     assert!(
-        resources
+        index
             .to_string()
-            .contains("owldex://guide/database/writing")
+            .contains("owldex://guide/database/writing"),
+        "{index}"
     );
-    let list = mcp.text("database_list", json!({"target":"docs/specs/platform"}));
+    let list = mcp.plugin_text("database", "list", json!({"target":"docs/specs/platform"}));
     assert!(list.contains("payments"), "{list}");
     assert!(!list.contains("tools"), "{list}");
-    let detail = mcp.text("database_show", json!({"id":"public.payments"}));
+    let detail = mcp.plugin_text("database", "show", json!({"id":"public.payments"}));
     assert!(detail.contains("bigint"), "{detail}");
     mcp.close();
 

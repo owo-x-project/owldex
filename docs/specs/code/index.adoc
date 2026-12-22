@@ -23,7 +23,7 @@ git で管理するもののうち、リポジトリの直下に置くのは次�
 |ソースコード
 
 |`.claude-plugin/marketplace.json`
-|Claude Code の marketplace の定義。`/plugin marketplace add` はリポジトリの直下からしか読まないので、ここに置き、Claude Code プラグインのディレクトリを相対パスで指す
+|Claude Code の marketplace の定義。`/plugin marketplace add` はリポジトリの直下からしか読まないので、ここに置き、Claude Code プラグインと軽い版のディレクトリを相対パスで指す
 
 |`.mise.toml`
 |ツールの版とタスク
@@ -54,8 +54,11 @@ git で管理するもののうち、リポジトリの直下に置くのは次�
 |`claude-code/`
 |Claude Code プラグイン（起動スクリプトのある `bin/`、フック、MCP サーバーの宣言など）。marketplace から配る
 
+|`claude-code-lite/`
+|本体の軽い版の Claude Code プラグイン（xref:../lite/index.adoc[軽い版] を参照）。marketplace から配る
+
 |`plugins/`
-|公式プラグイン。`wit/` にプラグインのインターフェース `owldex:plugin` を置き、本体と公式プラグインがこれを共有する。プラグインごとに `plugins/<名前>/` を置き、GitHub Releases から wasm を配る
+|公式プラグイン。`wit/` にプラグインのインターフェース `owldex:plugin` を置き、本体と公式プラグインがこれを共有する。プラグインごとに `plugins/<名前>/` を置き、GitHub Releases から wasm を配る。軽い版を持つ公式プラグインは、その Claude Code プラグインを `plugins/<名前>/lite/` に置き、marketplace から配る
 |===
 
 [[code.core-crates]]本体を構成要素ごとの crate に分ける::

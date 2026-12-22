@@ -81,6 +81,7 @@ impl manifest::Guest for Decisions {
             name: "decisions".to_string(),
             version: env!("CARGO_PKG_VERSION").to_string(),
             directory: Some("decisions".to_string()),
+            documents: false,
             attached_forms: vec![],
             attributes: vec![],
             check_scope: manifest::CheckScope::OWN_DIRECTORY | manifest::CheckScope::SPEC_DOCUMENTS,

@@ -24,6 +24,18 @@ pub enum Msg {
     Resync,
     /// worktree の一覧を取り直す。`n` 回まで、まだ一覧にない worktree があれば少し待って取り直す。
     Retry(u32),
+    /// この直下の worktree のプラグインの取得とコンパイルが済んだので、読み直す。
+    Plugins(PathBuf),
+}
+
+/// 見張りのスレッドに頼む口。裏でプラグインを用意したスレッドが、済んだことを知らせるのに使う。
+static WORKER: std::sync::Mutex<Option<Sender<Msg>>> = std::sync::Mutex::new(None);
+
+/// `root` の worktree のプラグインを用意し終えたことを、見張りのスレッドに知らせる。
+pub fn plugins_ready(root: PathBuf) {
+    if let Some(tx) = WORKER.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        let _ = tx.send(Msg::Plugins(root));
+    }
 }
 
 /// 読み込んだ worktree の名前、直下、ファイルの一覧。
@@ -34,6 +46,7 @@ pub type Roots = Vec<(String, PathBuf, Arc<BTreeSet<String>>)>;
 pub fn spawn(daemon: Arc<Daemon>, roots: Roots) {
     let (tx, rx) = channel();
     *daemon.worker.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx.clone());
+    *WORKER.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx.clone());
     let (ready_tx, ready_rx) = channel();
     std::thread::spawn(move || {
         let fs_tx = tx.clone();
@@ -108,6 +121,7 @@ impl Watcher {
                 Msg::Fs(Err(_)) => {}
                 Msg::Resync => self.resync(0),
                 Msg::Retry(n) => self.resync(n),
+                Msg::Plugins(root) => self.reload_plugins(&root),
             }
         }
     }
@@ -310,6 +324,21 @@ impl Watcher {
         self.daemon.notify(Notice::Changed {
             worktree: name.to_string(),
             paths: changed,
+        });
+    }
+
+    /// 裏で用意し終えたプラグインを読み込み、その worktree を検査し直す。
+    fn reload_plugins(&mut self, root: &Path) {
+        let mut state = self.daemon.edit();
+        let Some(wt) = state.worktrees.values_mut().find(|w| w.root == root) else {
+            return;
+        };
+        let name = wt.name.clone();
+        wt.reload_plugins();
+        drop(state);
+        self.daemon.notify(Notice::Changed {
+            worktree: name,
+            paths: vec!["docs/owldex.toml".to_string()],
         });
     }
 

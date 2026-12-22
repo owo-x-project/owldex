@@ -6,7 +6,7 @@
 
 [[claude-code.prepare-on-start]]起動時に MCP サーバーの実行ファイルを用意する::
 Claude Code が起動したら、実行ファイルを取得し、MCP サーバーとして起動できる場所に置く。
-新しく置いたときは、そのセッションの MCP サーバーが起動に失敗していることがあるので、MCP サーバーにつなぎ直すようユーザーに示す。
+MCP サーバーにつなぎ直すようユーザーに示さない。
 関連する要件: xref:../distribution/requirements.adoc#distribution.fetch-on-start[使う前に取得を済ませる]。
 
 [[claude-code.check-after-edit]]編集の直後に検査を返す::
@@ -18,7 +18,7 @@ AI が `docs/` の配下を書いたら、Edit と Write で書いたときも�
 
 [[claude-code.mcp-server]]AI は owldex を MCP サーバーとして使う::
 AI は、Claude Code プラグインに同梱した MCP サーバーのツールを通して owldex を使い、Bash からは使わない。
-MCP サーバーは常駐プロセスにつなぎ、本体の機能と、有効なプラグインのコマンドをツールとして出す。
+MCP サーバーは常駐プロセスにつなぎ、本体の機能と、有効なプラグインのコマンドを呼ぶ入り口をツールとして出す。
 AI はメモリ上の文書モデルを使って問い合わせられる。
 関連する要件: xref:../plugin-host/requirements.adoc#plugin-host.subcommands[コマンドを足せる]。
 
@@ -35,9 +35,14 @@ MCP のツールが書くのは、書き出しのツールが書き出し先に�
 案内の全体と書き方の中身は MCP のリソースとして渡す。MCP サーバーの指示文はプラグインの数に依存しない。
 関連する要件: xref:../plugin-host/requirements.adoc#plugin-host.ai-instructions[AI 向けの案内を足せる]。
 
-[[claude-code.restart-on-plugin-change]]有効なプラグインの変更は起動し直して反映する::
-AI に見せるツールの一覧、指示文、リソースの一覧は、MCP サーバーがつないだときに有効なプラグインで決まり、つないでいる間は変わらない。
-有効なプラグインを変えたら、Claude Code を起動し直す。
+[[claude-code.mcp-always-connects]]MCP サーバーはいつでもすぐにつながる::
+MCP サーバーは、常駐プロセスの読み込みやプラグインの取得を待たずに、Claude Code とつなぐ。
+リポジトリの大きさ、worktree やプラグインの数、owldex が導入されているかによらず、つなぐのに失敗しない。
+常駐プロセスにつなげなくなっても MCP サーバーは終わらず、つなぎ直す。
+
+[[claude-code.runtime-plugin-change]]有効なプラグインの変更は起動し直さずに反映する::
+AI に見せるツールの一覧と指示文は、有効なプラグインによらず変わらない。
+プラグインを宣言に足すか外すか、取得が済むと、Claude Code を起動し直さずに、そのセッションの中で使えるようになるか、使えなくなる。
 
 == ステータスライン
 

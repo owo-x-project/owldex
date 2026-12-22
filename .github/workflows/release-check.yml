@@ -66,7 +66,7 @@ jobs:
           mkdir -p "$CLAUDE_PROJECT_DIR/docs/specs"
           printf '= 配布確認\n' > "$CLAUDE_PROJECT_DIR/docs/specs/index.adoc"
           git init -q "$CLAUDE_PROJECT_DIR"
-          printf '[plugins.%s]\n\n' plan decisions estimate diagram pdf events batch > "$CLAUDE_PROJECT_DIR/docs/owldex.toml"
+          printf '[plugins.%s]\n\n' plan decisions estimate diagram pdf events batch wiki > "$CLAUDE_PROJECT_DIR/docs/owldex.toml"
 
       - name: 起動時のフックを sh か Git Bash で起動する
         if: ${{ !matrix.no_git_bash }}
@@ -76,6 +76,8 @@ jobs:
           # shellcheck disable=SC2016
           hook="${hook//'${CLAUDE_PLUGIN_ROOT}'/$CLAUDE_PLUGIN_ROOT}"
           (cd "$CLAUDE_PROJECT_DIR" && sh -c "$hook")
+          # 公式のプラグインは、セッションの中では常駐プロセスが裏で取得する。ここでは検査のコマンドで取得させる。
+          (cd "$CLAUDE_PROJECT_DIR" && "$CLAUDE_PLUGIN_ROOT/bin/owldex" check) || true
       - name: 起動時のフックを Git のない PowerShell で起動する
         if: ${{ matrix.no_git_bash }}
         shell: pwsh
@@ -88,6 +90,11 @@ jobs:
           $hook = $hook.Replace('${CLAUDE_PLUGIN_ROOT}', $env:CLAUDE_PLUGIN_ROOT)
           Set-Location $env:CLAUDE_PROJECT_DIR
           Invoke-Expression $hook
+          # フックの命令は bin に cd するので、検査のコマンドはプロジェクトに戻って起動する。
+          Set-Location $env:CLAUDE_PROJECT_DIR
+          # 公式のプラグインは、セッションの中では常駐プロセスが裏で取得する。ここでは検査のコマンドで取得させる。
+          & "$env:CLAUDE_PLUGIN_ROOT/bin/owldex.cmd" check
+          $global:LASTEXITCODE = 0
 
       - name: 実行ファイルと公式のプラグインを取得できている
         env:
@@ -95,8 +102,11 @@ jobs:
         run: |
           exe=owldex
           [ "$RUNNER_OS" = Windows ] && exe=owldex.exe
-          ls -la "$CLAUDE_PLUGIN_DATA/$VERSION"
+          ls -la "$CLAUDE_PLUGIN_DATA" "$CLAUDE_PLUGIN_DATA/$VERSION"
           test -f "$CLAUDE_PLUGIN_DATA/$VERSION/$exe"
+          # MCP サーバーの宣言が指す、版のつかない置き場。
+          test -f "$CLAUDE_PLUGIN_DATA/$exe"
+          test "$(tr -d '\r' < "$CLAUDE_PLUGIN_DATA/release")" = "$VERSION"
           if [ "$NO_GIT_BASH" = true ]; then
             # フックから git を起動できないため、作業ツリーのキャッシュを使う。
             dir="$CLAUDE_PROJECT_DIR/.owldex/plugins"
@@ -106,7 +116,7 @@ jobs:
             test ! -e "$CLAUDE_PROJECT_DIR/.owldex"
           fi
           ls -la "$dir"
-          for p in plan decisions estimate diagram pdf events batch; do
+          for p in plan decisions estimate diagram pdf events batch wiki; do
             wasm=("$dir/$p".*.wasm)
             test "${#wasm[@]}" -eq 1
             test -f "${wasm[0]}"
@@ -128,3 +138,51 @@ jobs:
             | OWLDEX_RELEASE_VERSION="$mcp_version" "$command" "${args[@]}")
           echo "$reply"
           echo "$reply" | jq -e 'select(.id == 2) | .result.tools | map(.name) | index("check") != null'
+      - name: 軽い版を入れ、編集の直後のフックが問題を返す
+        # 軽い版は Windows では Git Bash を前提とする。
+        if: ${{ !matrix.no_git_bash }}
+        run: |
+          lite="$RUNNER_TEMP/lite"
+          mkdir -p "$lite/docs/specs" "$lite/docs/plans/main" "$lite/docs/decisions" "$lite/docs/estimates/breakdowns" "$lite/docs/wiki"
+          printf '= 軽い版\n:toc: left\n\nxref:none.adoc[ない]\n' > "$lite/docs/specs/index.adoc"
+          printf '# x\n' > "$lite/docs/plans/main/phase-01-later-bad.md"
+          printf 'not json\n' > "$lite/docs/decisions/index.jsonl"
+          printf '= 構成\n:toc: left\n' > "$lite/docs/specs/architecture.adoc"
+          printf 'openapi: 2.0.0\n' > "$lite/docs/specs/bad.openapi.yaml"
+          printf 'asyncapi: 2.6.0\n' > "$lite/docs/specs/bad.asyncapi.yaml"
+          printf 'Table a {\n  id int [ref: > none.id]\n}\n' > "$lite/docs/specs/bad.schema.dbml"
+          printf 'version: 2\n' > "$lite/docs/specs/bad.batch.yaml"
+          printf '["none"]\nnote = "x"\nscreen = 1\n' > "$lite/docs/estimates/breakdowns/index.toml"
+          printf '= 手順\n' > "$lite/docs/wiki/Bad.adoc"
+          for name in owldex-lite $(jq -r '.plugins[].name | select(startswith("owldex-lite-"))' .claude-plugin/marketplace.json | tr -d '\r'); do
+            claude plugin install "$name@owldex"
+            root="$CLAUDE_CONFIG_DIR/plugins/cache/owldex/$name/$VERSION"
+            test -f "$root/.claude-plugin/plugin.json"
+            # セッションの始めの案内が、その軽い版の Skill を指す。
+            start=$(jq -r '.hooks.SessionStart[0].hooks[0].command' "$root/hooks/hooks.json" | tr -d '\r')
+            # shellcheck disable=SC2016
+            start="${start//'${CLAUDE_PLUGIN_ROOT}'/$root}"
+            (cd "$lite" && sh -c "$start") | grep -q "\`$name:"
+            hook=$(jq -r '.hooks.PostToolUse[0].hooks[0].command' "$root/hooks/hooks.json" | tr -d '\r')
+            # shellcheck disable=SC2016
+            hook="${hook//'${CLAUDE_PLUGIN_ROOT}'/$root}"
+            case "$name" in
+              owldex-lite) file=docs/specs/index.adoc ;;
+              owldex-lite-plan) file=docs/plans/main/phase-01-later-bad.md ;;
+              owldex-lite-decisions) file=docs/decisions/index.jsonl ;;
+              owldex-lite-diagram) file=docs/specs/architecture.adoc ;;
+              owldex-lite-api) file=docs/specs/bad.openapi.yaml ;;
+              owldex-lite-events) file=docs/specs/bad.asyncapi.yaml ;;
+              owldex-lite-database) file=docs/specs/bad.schema.dbml ;;
+              owldex-lite-batch) file=docs/specs/bad.batch.yaml ;;
+              owldex-lite-estimate) file=docs/estimates/breakdowns/index.toml ;;
+              owldex-lite-wiki) file=docs/wiki/Bad.adoc ;;
+              *) echo "$name の誤りの例がない"; exit 1 ;;
+            esac
+            input=$(jq -cn --arg path "$lite/$file" '{tool_name: "Edit", tool_input: {file_path: $path}}')
+            status=0
+            printf '%s' "$input" | (cd "$lite" && CLAUDE_PROJECT_DIR="$lite" sh -c "$hook") 2> "$RUNNER_TEMP/lite.err" || status=$?
+            cat "$RUNNER_TEMP/lite.err"
+            test "$status" -eq 2
+            grep -q 'error\[' "$RUNNER_TEMP/lite.err"
+          done

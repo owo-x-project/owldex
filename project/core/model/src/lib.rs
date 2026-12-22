@@ -217,6 +217,55 @@ impl Document {
     }
 }
 
+/// 文書の置き場。有効なプラグインが文書の置き場として宣言した `docs/<名前>/`。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Place {
+    /// `docs/` の直下のディレクトリの名前。
+    pub name: String,
+    /// ディレクトリ。`path` は置き場からの相対パスで、置き場の直下は空の文字列。パスの順。
+    pub nodes: Vec<Node>,
+    /// 置き場の下の `.adoc` の文書。パスは `docs/specs/` からの相対パス（`../<名前>/…`）。パスの順。
+    pub documents: Vec<Document>,
+}
+
+impl Place {
+    /// 文書の置き場の中のパスを、`docs/specs/` からの相対パスにする。
+    pub fn doc_path(&self, rel: &str) -> String {
+        place_doc_path(&self.name, rel)
+    }
+
+    pub fn node(&self, path: &str) -> Option<&Node> {
+        self.nodes
+            .binary_search_by(|n| n.path.as_str().cmp(path))
+            .ok()
+            .map(|i| &self.nodes[i])
+    }
+}
+
+/// 置き場の名前と置き場の中のパスから、`docs/specs/` からの相対パス（`../<名前>/…`）を作る。
+pub fn place_doc_path(place: &str, rel: &str) -> String {
+    join(&format!("../{place}"), rel)
+}
+
+/// `docs/specs/` からの相対パスが置き場の文書なら、置き場の名前と置き場の中のパスに分ける。
+pub fn split_place(path: &str) -> Option<(&str, &str)> {
+    let rest = path.strip_prefix("../")?;
+    let (name, rel) = rest.split_once('/').unwrap_or((rest, ""));
+    // `docs/` の外（`../../…`）は置き場ではない。
+    (!name.is_empty() && name != "..").then_some((name, rel))
+}
+
+/// `docs/specs/` からの相対パスを、worktree の直下からのパスにする。
+pub fn worktree_path(path: &str) -> String {
+    match path.strip_prefix("../") {
+        // `docs/` の外は、worktree の直下からのパス。
+        Some(rest) if rest.starts_with("../") => rest[3..].to_string(),
+        Some(rest) => format!("docs/{rest}"),
+        None if path.is_empty() => "docs/specs".to_string(),
+        None => format!("docs/specs/{path}"),
+    }
+}
+
 /// `docs/` を読んだ結果。
 #[derive(Clone, Debug, Default)]
 pub struct Workspace {
@@ -229,6 +278,8 @@ pub struct Workspace {
     pub nodes: Vec<Node>,
     /// `docs/specs/` の中の `.adoc` の文書。パスの順。
     pub documents: Vec<Document>,
+    /// 文書の置き場。名前の順。`set_places` で決める。
+    pub places: Vec<Place>,
 }
 
 impl Workspace {
@@ -236,7 +287,15 @@ impl Workspace {
     pub fn load(root: &Path) -> Result<Self, Error> {
         let mut ws = Self::scan(root)?;
         let paths = ws.document_paths();
-        ws.documents = parse_all(root, &ws.specs_dir(), &paths)?;
+        ws.documents = parse_all(root, &ws.specs_dir(), &paths, None)?;
+        Ok(ws)
+    }
+
+    /// `root` の下の `docs/` を、文書の置き場 `places` と合わせて読む。
+    // owldex-impl: plugin-host.document-place
+    pub fn load_with_places(root: &Path, places: &[String]) -> Result<Self, Error> {
+        let mut ws = Self::load(root)?;
+        ws.set_places(places)?;
         Ok(ws)
     }
 
@@ -263,7 +322,11 @@ impl Workspace {
                         .is_some_and(|rest| rest.starts_with('/'))
             })
         };
+        let names: Vec<String> = self.places.iter().map(|p| p.name.clone()).collect();
+        let mut places = std::mem::take(&mut self.places);
+        let place_changed = refresh_places(&self.root, &names, &mut places, changed)?;
         let mut next = Self::scan(&self.root)?;
+        next.places = places;
         let paths = next.document_paths();
         let mut old: std::collections::BTreeMap<String, Document> =
             std::mem::take(&mut self.documents)
@@ -279,14 +342,42 @@ impl Workspace {
             }
         }
         let mut out: Vec<String> = old.into_keys().collect();
-        let parsed = parse_all(&next.root, &next.specs_dir(), &reread)?;
+        let parsed = parse_all(&next.root, &next.specs_dir(), &reread, None)?;
         out.extend(reread);
         kept.extend(parsed);
         kept.sort_by(|a, b| a.path.cmp(&b.path));
         next.documents = kept;
         *self = next;
+        out.extend(place_changed);
         out.sort();
         Ok(out)
+    }
+
+    /// 文書の置き場を `names` にする。今と同じなら何もせず `false` を返す。
+    /// 変わったら置き場をすべて読み直して `true` を返す。
+    pub fn set_places(&mut self, names: &[String]) -> Result<bool, Error> {
+        let mut names: Vec<String> = names.to_vec();
+        names.sort();
+        names.dedup();
+        let now: Vec<&str> = self.places.iter().map(|p| p.name.as_str()).collect();
+        if now == names.iter().map(String::as_str).collect::<Vec<_>>() {
+            return Ok(false);
+        }
+        let mut places = vec![];
+        for name in names {
+            places.push(load_place(&self.root, &name)?);
+        }
+        self.places = places;
+        Ok(true)
+    }
+
+    /// 文書の置き場の文書。置き場の名前の順、パスの順。
+    pub fn place_documents(&self) -> impl Iterator<Item = &Document> {
+        self.places.iter().flat_map(|p| &p.documents)
+    }
+
+    pub fn place(&self, name: &str) -> Option<&Place> {
+        self.places.iter().find(|p| p.name == name)
     }
 
     /// `docs/` の直下とノードの一覧を、文書を読まずに作る。
@@ -347,7 +438,16 @@ impl Workspace {
         self.root.join("docs").join("specs")
     }
 
+    /// `docs/specs/` からの相対パスで文書を探す。`../<置き場>/…` なら置き場の文書を探す。
     pub fn document(&self, path: &str) -> Option<&Document> {
+        if let Some((place, _)) = split_place(path) {
+            let place = self.place(place)?;
+            return place
+                .documents
+                .binary_search_by(|d| d.path.as_str().cmp(path))
+                .ok()
+                .map(|i| &place.documents[i]);
+        }
         self.documents
             .binary_search_by(|d| d.path.as_str().cmp(path))
             .ok()
@@ -371,6 +471,130 @@ impl Workspace {
     }
 }
 
+/// 置き場を読む。ディレクトリがなければ空の置き場にする。
+fn load_place(root: &Path, name: &str) -> Result<Place, Error> {
+    let mut place = scan_place(root, name)?;
+    let paths = place_paths(&place);
+    place.documents = parse_all(root, &root.join("docs").join(name), &paths, Some(name))?;
+    Ok(place)
+}
+
+/// 置き場のディレクトリの一覧を、文書を読まずに作る。
+fn scan_place(root: &Path, name: &str) -> Result<Place, Error> {
+    let base = root.join("docs").join(name);
+    let mut place = Place {
+        name: name.to_string(),
+        ..Default::default()
+    };
+    if !base.is_dir() {
+        return Ok(place);
+    }
+    let mut pending = vec![String::new()];
+    while let Some(path) = pending.pop() {
+        let dir = if path.is_empty() {
+            base.clone()
+        } else {
+            base.join(&path)
+        };
+        let mut node = Node {
+            path: path.clone(),
+            files: vec![],
+            children: vec![],
+        };
+        for (entry, is_dir) in read_dir_sorted(&dir)? {
+            if entry.starts_with('.') {
+                continue;
+            }
+            if is_dir {
+                pending.push(join(&path, &entry));
+                node.children.push(entry);
+            } else {
+                node.files.push(entry);
+            }
+        }
+        place.nodes.push(node);
+    }
+    place.nodes.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(place)
+}
+
+/// 置き場の中の `.adoc` の文書の、置き場からのパス。
+fn place_paths(place: &Place) -> Vec<String> {
+    place
+        .nodes
+        .iter()
+        .flat_map(|n| {
+            n.files
+                .iter()
+                .filter(|f| f.ends_with(".adoc"))
+                .map(|f| n.file_path(f))
+        })
+        .collect()
+}
+
+/// 変わったファイルにかかる置き場を読み直す。読み直したか消した文書の、`docs/specs/` からのパスを返す。
+fn refresh_places(
+    root: &Path,
+    names: &[String],
+    places: &mut [Place],
+    changed: &[String],
+) -> Result<Vec<String>, Error> {
+    let mut out = vec![];
+    for name in names {
+        let prefix = format!("docs/{name}");
+        let within: Vec<&str> = changed
+            .iter()
+            .filter_map(|p| {
+                if p == "docs" || *p == prefix {
+                    Some("")
+                } else {
+                    p.strip_prefix(&prefix).and_then(|r| r.strip_prefix('/'))
+                }
+            })
+            .collect();
+        if within.is_empty() {
+            continue;
+        }
+        let touched = |rel: &str| {
+            within.iter().any(|c| {
+                c.is_empty()
+                    || rel == *c
+                    || rel
+                        .strip_prefix(*c)
+                        .is_some_and(|rest| rest.starts_with('/'))
+            })
+        };
+        let Some(i) = places.iter().position(|p| &p.name == name) else {
+            continue;
+        };
+        let mut next = scan_place(root, name)?;
+        let mut old: std::collections::BTreeMap<String, Document> =
+            std::mem::take(&mut places[i].documents)
+                .into_iter()
+                .map(|d| (d.path.clone(), d))
+                .collect();
+        let mut kept = vec![];
+        let mut reread = vec![];
+        for rel in place_paths(&next) {
+            let path = place_doc_path(name, &rel);
+            match old.remove(&path) {
+                Some(doc) if !touched(&rel) => kept.push(doc),
+                _ => reread.push(rel),
+            }
+        }
+        out.extend(old.into_keys());
+        let parsed = parse_all(root, &root.join("docs").join(name), &reread, Some(name))?;
+        for d in parsed {
+            out.push(d.path.clone());
+            kept.push(d);
+        }
+        kept.sort_by(|a, b| a.path.cmp(&b.path));
+        next.documents = kept;
+        places[i] = next;
+    }
+    Ok(out)
+}
+
 fn read_dir_sorted(dir: &Path) -> Result<Vec<(String, bool)>, Error> {
     let io = |source| Error::Io {
         path: dir.to_path_buf(),
@@ -387,7 +611,13 @@ fn read_dir_sorted(dir: &Path) -> Result<Vec<(String, bool)>, Error> {
 }
 
 /// 文書を並列に読む。
-fn parse_all(root: &Path, specs: &Path, paths: &[String]) -> Result<Vec<Document>, Error> {
+/// `place` があれば、`paths` は置き場の中のパスで、文書のパスを `../<place>/…` にする。
+fn parse_all(
+    root: &Path,
+    specs: &Path,
+    paths: &[String],
+    place: Option<&str>,
+) -> Result<Vec<Document>, Error> {
     let threads = std::thread::available_parallelism()
         .map_or(1, |n| n.get())
         .min(paths.len().max(1));
@@ -405,7 +635,8 @@ fn parse_all(root: &Path, specs: &Path, paths: &[String]) -> Result<Vec<Document
                                     path: full.clone(),
                                     source,
                                 })?;
-                            Ok(parse_document_in(root, p, source))
+                            let path = place.map_or_else(|| p.clone(), |n| place_doc_path(n, p));
+                            Ok(parse_document_in(root, &path, source))
                         })
                         .collect()
                 })
@@ -422,4 +653,28 @@ fn parse_all(root: &Path, specs: &Path, paths: &[String]) -> Result<Vec<Document
     }
     docs.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(docs)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 置き場の文書のパスを分け_docs_の外は置き場にしない() {
+        assert_eq!(
+            split_place("../wiki/aws/x.adoc"),
+            Some(("wiki", "aws/x.adoc"))
+        );
+        assert_eq!(split_place("../wiki"), Some(("wiki", "")));
+        assert_eq!(split_place("../../project/x.rs"), None);
+        assert_eq!(split_place("a/index.adoc"), None);
+    }
+
+    #[test]
+    fn worktree_の直下からのパスにする() {
+        assert_eq!(worktree_path("a/index.adoc"), "docs/specs/a/index.adoc");
+        assert_eq!(worktree_path(""), "docs/specs");
+        assert_eq!(worktree_path("../wiki/x.adoc"), "docs/wiki/x.adoc");
+        assert_eq!(worktree_path("../../project/x.rs"), "project/x.rs");
+    }
 }

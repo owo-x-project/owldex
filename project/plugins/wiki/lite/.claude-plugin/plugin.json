@@ -1,0 +1,10 @@
+{
+  "name": "owldex-lite-wiki",
+  "version": "0.7.1",
+  "description": "owldex の実行ファイルなしで、docs/wiki/ の手順と知識の探し方と書き方を案内し、編集の直後に文書の頭と置き方を確かめる",
+  "author": {
+    "name": "owoDra"
+  },
+  "repository": "https://github.com/owo-x-project/owldex",
+  "license": "MIT OR Apache-2.0"
+}

@@ -1,0 +1,103 @@
+= 軽い版
+:description: owldex の実行ファイルを使わず、POSIX の sh と awk だけで正本と管理データを書き続ける Claude Code プラグイン
+:toc: left
+
+owldex の実行ファイルとプラグインの wasm を使わずに、正本と管理データを書くための Claude Code プラグイン。
+本体と公式プラグインのそれぞれに、書き方を案内する Skill と、セッションの始めに案内を渡すフックと、編集の直後に形と参照を確かめるフックを持つ。
+owldex を入れたことのないリポジトリで最初から使うことも、owldex を外したあとに使うこともできる。
+外したときにどの軽い版を有効にするかは、xref:../detach/index.adoc#detach.lite[外すと軽い版に切り替える] が決める。
+
+== 要件
+
+[[lite.split]]本体と公式プラグインごとに分ける::
+軽い版は、本体の分と、公式プラグインごとの分を、別々の Claude Code プラグインとして owldex の marketplace から配る。
++
+[cols="1,3"]
+|===
+|名前 |受け持ち
+
+|`owldex-lite`
+|正本の置き方と書き方、要件を実装するコードとテストからの指し方、ユーザーへの伝え方。`docs/` の AsciiDoc の文書と、コードからの指し方の検査
+
+|`owldex-lite-<公式プラグインの名前>`
+|その公式プラグインの置き場と付随ファイルの書き方。下の表の検査
+|===
++
+`pdf` は書き出しだけを受け持ち、案内することがないので、軽い版を持たない。
+外部プラグインの軽い版は owldex では用意せず、動くことも保証しない。
+
+[[lite.standalone]]軽い版だけで始められる::
+owldex を入れたことのないリポジトリでも、軽い版を入れるだけで正本と管理データを書き始められる。
+Skill とフックの案内は、owldex を入れていたことや外したことを前提にしない。
+`docs/` や置き場がまだないときは、Skill が最初の文書とディレクトリの作り方を案内する。
+
+[[lite.posix]]POSIX の sh と awk だけで動く::
+フックと検査のスクリプトは、POSIX の sh と awk と、POSIX のコマンドだけで動く。
+Windows では、Claude Code がフックを動かすのに使う Git Bash を前提とする。
+POSIX にない道具（`d2` など）は、入っていれば使い、なければその道具に頼る検査を飛ばす。
+
+[[lite.skills]]本体と公式プラグインと同じ書き方を Skill で案内する::
+軽い版の Skill は、本体と公式プラグインが AI に渡す書き方と同じ決まりを、省かずに案内する。
+owldex の MCP、コマンド、UI、書き出しを使う手順は、`rg` などの道具と検査のスクリプトで同じことをする手順に替える。
+作業計画の早見表と wiki の一覧は、軽い版のスクリプトで出す。
++
+--
+* 書き方のサンプル、スキーマ、値の一覧など、読む資料は Skill の `references/` に置き、雛形として写すファイルは `assets/` に置いて、`SKILL.md` から相対パスで指す。公式プラグインがサンプルやスキーマを持っていれば、同じ中身を置く
+* 正本からは、Asciidoctor や GitHub・GitLab で表示できるものだけを指す。API、イベント、DB などの定義のファイルは `link:` で指す
+* 図（`owldex-lite-diagram`）は、図の元を D2 で書き続ける。D2 は使う正本と同じディレクトリに置き、D2 から作った SVG を `docs/shared/` の下に `docs/specs/` からのパスと同じ形で置いて、正本から `image::` で指す。D2 を直したら `d2` で SVG を作り直す
+* 見積もり（`owldex-lite-estimate`）は、内訳と工数の表を書き、直すことを案内し、工数を計算しない
+--
+
+[[lite.session]]セッションの始めに案内を渡す::
+各軽い版は、Claude Code のセッションの始めに、受け持ちの要約と、どの作業でどの Skill を使うかを AI に渡す。
+
+[[lite.check]]編集の直後に形と参照を確かめる::
+Edit と Write で受け持ちの場所のファイルを直した直後に、次のことを確かめ、問題があれば AI に返して直させる。
+同じ検査は、各軽い版の `scripts/check.sh` をリポジトリの直下で動かしても行える。
++
+[cols="1,3"]
+|===
+|プラグイン |確かめること
+
+|`owldex-lite`
+|`docs/` の AsciiDoc の文書で、要件の ID がリポジトリ全体で重ならないこと、同じ文書の中で ID が重ならないこと、`xref:`、`image::`、`include::` の先のファイルと ID があること。
+文書の頭が `= タイトル`、`:description:`、`:toc: left` だけであること。
+`docs/specs/` のノードとファイルの名前が小文字の英字、数字、ハイフンだけであること。
+`requirements.adoc` の要件が同じノードの `design.adoc` か `architecture.adoc` から示されていること。
+コードの `owldex-impl:` が指す要件があり、その要件が `owldex-test:` からも指されていること
+
+|`owldex-lite-plan`
+|xref:../plugins/plan/index.adoc#plugins.plan.check[ファイル名と見出しを検査する] のうち、`file-name`、`duplicate-number`、`after-target`、`after-same-assignee`、`missing-heading`、`carryover-section`
+
+|`owldex-lite-decisions`
+|xref:../plugins/decisions/index.adoc#plugins.decisions.check[`about` の先と `id` の重なりを検査する] と、1 行が `id`、`about`、`rejected`、`reason` の 4 つの文字列だけを持つ JSON のオブジェクトであること
+
+|`owldex-lite-diagram`
+|すべての `architecture.adoc` が `component` の図を、ルートの `architecture.adoc` が `context` の図を示していること。
+`docs/specs/` の `<名前>.<図の種類>.d2` ごとに `docs/shared/` の SVG があること。git の作業中の変更で、D2 を直して SVG を直していないことがないこと（ファイルの時刻は clone で変わるので比べない）。
+`d2` が動けば、D2 のファイルが `d2 validate` を通ること
+
+|`owldex-lite-api`
+|`*.openapi.yaml`、`*.openapi.yml`、`*.openapi.json` で、`openapi` が `3.0` か `3.1` の版であること、`info.title`、`info.version`、`paths` があること、`webhooks`、`callbacks`、文書の外への `$ref` を使わず、同じ文書の中への `$ref` の先があること。
+パスが `/` で始まり、operationId が重ならず、各操作に `responses` があり、各レスポンスに `description` があること。
+パラメータに `in` と `name` があって重ならず、パスの `{名前}` のすべてに `required: true` の path パラメータがあること
+
+|`owldex-lite-events`
+|`*.asyncapi.yaml`、`*.asyncapi.yml`、`*.asyncapi.json`、`*.events.yaml` で、ファイル名と中身の種類が合い、外部参照を使わず、同じ文書の中への `$ref` の先があること。
+AsyncAPI は、版が `3.0.0` か `3.1.0` で、`info.title` と `info.version` があり、操作が traits と reply を持たず、`action` が send か receive で、ルートのチャネルとそのメッセージを指すこと。
+内部イベントは、xref:../plugins/events/index.adoc[イベント] の内部イベント定義の形であり、発火元と名前の組が重ならないこと
+
+|`owldex-lite-database`
+|`*.schema.dbml` で、`Project` が 1 つまでであること、テーブルの名前と同じテーブルの列の名前が重ならないこと、`Ref` と列の `ref:` が指すテーブル（別名を含む）と列があること、`{` と `}` の数が合うこと
+
+|`owldex-lite-batch`
+|`*.batch.yaml` で、`version` と `jobs` と各ジョブの必須の項目があり決めた項目のほかがないこと、`id` が決まりどおりで重ならないこと、トリガーの種類ごとに要る項目があること、cron の式が 5 つの欄で範囲に収まること、タイムゾーンが Skill の `references/` の一覧にあること、時間、回数、真偽値の値の形、依存の先があって循環しないこと
+
+|`owldex-lite-estimate`
+|工数の表と内訳が決めた形であること、内訳のファイルの名前が正本の最上位のノードの名前か `index` であること、内訳に書いた種類が工数の表にあること、内訳の要件が正本のその最上位のノードにあること、`docs/specs/` のすべての要件に内訳があること
+
+|`owldex-lite-wiki`
+|`docs/wiki/` のディレクトリと文書の名前が決まりどおりで 2 段までにあること、`:description:` と `:wiki-type:` があり、`:wiki-type:`、`:wiki-verified:`、`:wiki-stale-after:` の値が決めた形であること、`:wiki-superseded-by:` の先が wiki の文書としてあること、要件の形の項目がないこと
+|===
++
+区切りのブロックとコードのスパンの中の例は数えない。

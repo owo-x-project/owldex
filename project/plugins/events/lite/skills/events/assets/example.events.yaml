@@ -1,0 +1,14 @@
+version: 1
+events:
+  - name: purchaseCompleted
+    summary: 決済完了
+    emitter: Checkout
+    listeners: [Inventory, Notification]
+    trigger: 決済が正常に完了したとき
+    payload:
+      type: object
+      required: [orderId]
+      properties:
+        orderId:
+          type: string
+    delivery: synchronous

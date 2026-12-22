@@ -88,7 +88,7 @@ docs/plans/main/phase-03-auto-card-payment.md を読み、作業を進めて、�
 ~~~
 
 着手
-- 着手できるのは、担当ごとにファイル名の順が最も早く、`--after-` の先がすべて閉じているフェーズ。`plan_ls` で確かめられる
+- 着手できるのは、担当ごとにファイル名の順が最も早く、`--after-` の先がすべて閉じているフェーズ。plan の `ls` コマンドで確かめられる
 
 閉じる
 - 決まった仕様を正本に移し、採らなかった案のうち記録に書く基準を満たすものを取捨選択の記録に書き、後続のフェーズの `--after-` を直してから（`main` 以外の担当の `01` の分かれ目は残す）、フェーズのファイルを消す
@@ -101,6 +101,7 @@ impl manifest::Guest for Plan {
             name: "plan".to_string(),
             version: env!("CARGO_PKG_VERSION").to_string(),
             directory: Some("plans".to_string()),
+            documents: false,
             attached_forms: vec![],
             attributes: vec![],
             check_scope: manifest::CheckScope::OWN_DIRECTORY | manifest::CheckScope::SPEC_DOCUMENTS,

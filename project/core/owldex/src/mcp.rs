@@ -1,18 +1,22 @@
-//! `owldex mcp`。Claude Code と標準入出力の JSON-RPC で話し、ツールの呼び出しを常駐プロセスに取り次ぐ。
+//! `owldex mcp`。Claude Code と標準入出力の JSON-RPC で話す受付。
+//!
+//! Claude Code に見せる指示文、ツールの一覧、リソースの一覧は固定で、つなぐときに何も待たずに返す。
+//! リソースの中身は、読まれたときに、起動時のフックと常駐プロセスが残したプラグインの記録から作る。
+//! 常駐プロセスに頼むのはツールの呼び出しだけで、起動したらすぐに裏で常駐プロセスを起こしてつなぐ。
 //!
 //! 常駐プロセスには SSE を 1 本開いたままにし、それを接続とする。常駐プロセスはこの接続が続く間を
-//! セッションとみなす。標準入力が閉じたら（Claude Code が終わったら）、接続を切って終わる。
-//!
-//! ツールの一覧、指示文、リソースの一覧と中身は、つないだときに常駐プロセスから受け取り、
-//! つないでいる間はそれを返す。途中で変えないので、一覧が変わったことは知らせない。
+//! セッションとみなす。切れたらつなぎ直し、つなげなくても終わらずに試し続ける。
+//! 標準入力が閉じたら（Claude Code が終わったら）、接続を切って終わる。
 
 use std::{
     io::{BufRead, Write},
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock},
+    time::Duration,
 };
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
+use owldex_plugin_host::PluginHost;
 use serde_json::{Value, json};
 
 use crate::{http, instance, repo};
@@ -20,13 +24,16 @@ use crate::{http, instance, repo};
 /// 受け付ける MCP の版。先頭を既定とする。
 const PROTOCOL_VERSIONS: [&str; 4] = ["2025-06-18", "2025-11-25", "2025-03-26", "2024-11-05"];
 
+/// 導入されていないプロジェクトでツールを呼ばれたときの説明。
+const NOT_ATTACHED: &str = "このプロジェクトには owldex が導入されていない";
+
 struct Session {
-    root: PathBuf,
-    common: PathBuf,
+    /// Claude Code のプロジェクトのディレクトリ。
+    project: PathBuf,
+    /// プロジェクトを含む worktree の直下と git の共通ディレクトリ。分かるまで取り直す。
+    found: OnceLock<repo::Repo>,
     port: Mutex<u16>,
     out: Mutex<std::io::Stdout>,
-    /// つないだときに受け取った、ツールの一覧、指示文、リソース
-    offered: Mutex<Option<Value>>,
 }
 
 impl Session {
@@ -41,77 +48,140 @@ impl Session {
         *self.port.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    fn set_port(&self, port: u16) {
+        *self.port.lock().unwrap_or_else(|e| e.into_inner()) = port;
+    }
+
+    /// プロジェクトを含む worktree。git のリポジトリの外なら `None`。
+    fn found(&self) -> Option<&repo::Repo> {
+        if let Some(found) = self.found.get() {
+            return Some(found);
+        }
+        let found = repo::locate(&self.project).ok()?;
+        Some(self.found.get_or_init(|| found))
+    }
+
+    /// owldex が導入されている worktree。導入されていなければ `None`。
+    fn attached(&self) -> Option<&repo::Repo> {
+        self.found()
+            .filter(|f| crate::detach::attached(&f.toplevel))
+    }
+
     /// 常駐プロセスが動いていなければ起動し、SSE を開く。
-    fn connect(&self) -> Result<http::EventStream> {
+    fn connect(&self, found: &repo::Repo) -> Result<http::EventStream> {
         let mut last = None;
-        let events = format!("{}/events", crate::worktree_prefix(&self.root));
+        let events = format!("{}/events", crate::worktree_prefix(&found.toplevel));
         for _ in 0..5 {
-            let info = instance::ensure_running(&self.root, &self.common)?;
+            let info = instance::ensure_running(&found.toplevel, &found.common)?;
             match http::EventStream::open(info.port, &events) {
                 Ok(stream) => {
-                    *self.port.lock().unwrap_or_else(|e| e.into_inner()) = info.port;
+                    self.set_port(info.port);
                     return Ok(stream);
                 }
                 // 止まりかけの常駐プロセスに当たったら、止まるのを待って起動し直す。
                 Err(e) => last = Some(e),
             }
-            std::thread::sleep(std::time::Duration::from_millis(300));
+            std::thread::sleep(Duration::from_millis(300));
         }
         Err(last.unwrap_or_else(|| anyhow::anyhow!("常駐プロセスにつなげない")))
     }
 
-    fn post(&self, path: &str, body: Value) -> Result<Value> {
-        http::post_json(self.port(), path, &body, None)
-    }
-
-    /// つないだときに受け取ったツールの一覧、指示文、リソース。まだ受け取っていなければ受け取る。
-    fn offered(&self) -> Result<Value> {
-        let mut offered = self.offered.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(v) = &*offered {
-            return Ok(v.clone());
-        }
-        let root = self.root.to_string_lossy().into_owned();
-        let v = self.post("/api/tools", json!({ "root": root }))?;
-        *offered = Some(v.clone());
-        Ok(v)
-    }
-}
-
-pub fn run() -> Result<()> {
-    let dir = match std::env::var_os("CLAUDE_PROJECT_DIR") {
-        Some(d) => PathBuf::from(d),
-        None => std::env::current_dir().context("今のディレクトリが分からない")?,
-    };
-    let found = repo::locate(&dir)?;
-    if !crate::detach::attached(&found.toplevel) {
-        return Ok(());
-    }
-    let session = Arc::new(Session {
-        root: found.toplevel,
-        common: found.common,
-        port: Mutex::new(0),
-        out: Mutex::new(std::io::stdout()),
-        offered: Mutex::new(None),
-    });
-    let mut stream = session.connect()?;
-
-    // 常駐プロセスへの接続を見張る。切れたら（常駐プロセスが異常終了したら）つなぎ直す。
-    let listener = session.clone();
-    std::thread::spawn(move || {
+    /// 常駐プロセスへの接続を保つ。切れたらつなぎ直し、つなげなければ間を空けて試し続ける。
+    /// 導入されていない間は、導入されるのを待つ。
+    fn keep_connected(&self) {
+        let mut wait = Duration::from_secs(1);
         loop {
-            while stream.next().is_some() {}
-            match listener.connect() {
-                Ok(s) => stream = s,
+            // git のリポジトリの外なら、git を何度も呼ばないよう間を空ける。導入されていなければ、導入設定の
+            // ファイルがあるかだけを見て待つ。
+            if self.found().is_none() {
+                std::thread::sleep(Duration::from_secs(30));
+                continue;
+            }
+            let Some(found) = self.attached() else {
+                std::thread::sleep(Duration::from_secs(5));
+                continue;
+            };
+            match self.connect(found) {
+                Ok(mut stream) => {
+                    wait = Duration::from_secs(1);
+                    while stream.next().is_some() {}
+                }
                 Err(e) => {
-                    if !crate::detach::attached(&listener.root) {
-                        std::process::exit(0);
+                    if self.attached().is_some() {
+                        eprintln!("owldex: {e:#}");
                     }
-                    eprintln!("owldex: {e:#}");
-                    std::process::exit(1);
+                    std::thread::sleep(wait);
+                    wait = (wait * 2).min(Duration::from_secs(30));
                 }
             }
         }
+    }
+
+    /// ツールの呼び出しを常駐プロセスに頼む。常駐プロセスに届かなければ、起動してからもう一度だけ頼む。
+    /// 届いたのに失敗した頼みは、二重に処理しないよう頼み直さない。
+    fn call(&self, name: &str, arguments: Value) -> Result<Value> {
+        let Some(found) = self.attached() else {
+            bail!("{NOT_ATTACHED}");
+        };
+        let body = json!({
+            "root": found.toplevel.to_string_lossy(),
+            "name": name,
+            "arguments": arguments,
+        });
+        let port = self.port();
+        if port != 0 {
+            match http::post_json(port, "/api/call", &body, None) {
+                Err(e) if http::unreachable(&e) => {}
+                reply => return reply,
+            }
+        }
+        let info = instance::ensure_running(&found.toplevel, &found.common)
+            .context("常駐プロセスを起動できない")?;
+        self.set_port(info.port);
+        http::post_json(info.port, "/api/call", &body, None)
+    }
+
+    /// リソースの一覧。求められたときに用意できているプラグインの書き方を含める。
+    fn resource_list(&self) -> Vec<Value> {
+        let (manifests, _) = self.cached_manifests();
+        crate::guide::resource_list(&manifests)
+    }
+
+    /// 宣言と取得元とコンパイルの記録が合う manifest と、準備中のプラグインの名前。
+    fn cached_manifests(&self) -> (Vec<owldex_plugin_host::Manifest>, Vec<String>) {
+        self.attached()
+            .and_then(|f| PluginHost::cached_manifests(&f.toplevel).ok())
+            .unwrap_or_default()
+    }
+
+    /// リソースの中身。読んだときに用意できているプラグインから作る。
+    fn read_resource(&self, uri: &str) -> Option<String> {
+        let (manifests, pending) = self.cached_manifests();
+        crate::guide::read_resource(uri, &manifests, &pending)
+    }
+}
+
+// owldex-impl: claude-code.mcp-server
+// owldex-impl: claude-code.mcp-always-connects
+pub fn run() -> Result<()> {
+    // 版のつかない置き場の実行ファイルが宣言の版と違えば、宣言の版を用意して起動し直す。
+    if let Some(exe) = crate::place::current_for_mcp() {
+        crate::place::run_instead(&exe);
+    }
+    let project = match std::env::var_os("CLAUDE_PROJECT_DIR").filter(|d| !d.is_empty()) {
+        Some(d) => PathBuf::from(d),
+        None => std::env::current_dir().context("今のディレクトリが分からない")?,
+    };
+    let session = Arc::new(Session {
+        project,
+        found: OnceLock::new(),
+        port: Mutex::new(0),
+        out: Mutex::new(std::io::stdout()),
     });
+
+    // つなぐのを待たずに、裏で常駐プロセスを起こしてつなぐ。
+    let keeper = session.clone();
+    std::thread::spawn(move || keeper.keep_connected());
 
     let stdin = std::io::stdin();
     for line in stdin.lock().lines() {
@@ -127,6 +197,16 @@ pub fn run() -> Result<()> {
             }));
             continue;
         };
+        // ツールの呼び出しは時間がかかることがあるので、ほかの要求を待たせないよう並べて処理する。
+        if message.get("method").and_then(Value::as_str) == Some("tools/call") {
+            let session = session.clone();
+            std::thread::spawn(move || {
+                if let Some(reply) = handle(&session, &message) {
+                    session.send(&reply);
+                }
+            });
+            continue;
+        }
         if let Some(reply) = handle(&session, &message) {
             session.send(&reply);
         }
@@ -135,28 +215,14 @@ pub fn run() -> Result<()> {
     Ok(())
 }
 
-/// `initialize` の結果。
-fn initialize(version: &str, offered: &Value) -> Value {
-    let mut result = json!({
+/// `initialize` の結果。指示文も一覧も固定なので、何も待たずに返す。
+fn initialize(version: &str) -> Value {
+    json!({
         "protocolVersion": version,
         "capabilities": { "tools": {}, "resources": {} },
         "serverInfo": { "name": "owldex", "version": env!("CARGO_PKG_VERSION") },
-    });
-    if let Some(instructions) = offered.get("instructions").and_then(Value::as_str)
-        && !instructions.is_empty()
-    {
-        result["instructions"] = json!(instructions);
-    }
-    result
-}
-
-/// 受け取ったリソースの並び。
-fn resources(offered: &Value) -> Vec<Value> {
-    offered
-        .get("resources")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default()
+        "instructions": crate::guide::MCP_INSTRUCTIONS,
+    })
 }
 
 /// 1 つの要求に答える。知らせ（`id` のないもの）には答えない。
@@ -164,7 +230,6 @@ fn handle(session: &Session, message: &Value) -> Option<Value> {
     let id = message.get("id")?.clone();
     let method = message.get("method").and_then(Value::as_str).unwrap_or("");
     let params = message.get("params").cloned().unwrap_or(Value::Null);
-    let root = session.root.to_string_lossy().into_owned();
     let result: Result<Value, (i64, String)> = match method {
         "initialize" => {
             let asked = params
@@ -176,60 +241,31 @@ fn handle(session: &Session, message: &Value) -> Option<Value> {
             } else {
                 PROTOCOL_VERSIONS[0]
             };
-            match session.offered() {
-                Ok(offered) => Ok(initialize(version, &offered)),
-                Err(e) => Err((-32603, format!("{e:#}"))),
-            }
+            Ok(initialize(version))
         }
         "ping" => Ok(json!({})),
-        "tools/list" => session
-            .offered()
-            .map(|v| json!({ "tools": v.get("tools").cloned().unwrap_or(json!([])) }))
-            .map_err(|e| (-32603, format!("{e:#}"))),
-        "resources/list" => session
-            .offered()
-            .map(|v| {
-                let list: Vec<Value> = resources(&v)
-                    .iter()
-                    .map(|r| {
-                        let mut r = r.clone();
-                        if let Some(o) = r.as_object_mut() {
-                            o.remove("text");
-                        }
-                        r
-                    })
-                    .collect();
-                json!({ "resources": list })
-            })
-            .map_err(|e| (-32603, format!("{e:#}"))),
-        "resources/templates/list" => Ok(json!({ "resourceTemplates": [] })),
+        "tools/list" => Ok(json!({ "tools": crate::daemon::tools::list() })),
+        "resources/list" => Ok(json!({ "resources": session.resource_list() })),
+        "resources/templates/list" => {
+            Ok(json!({ "resourceTemplates": crate::guide::resource_templates() }))
+        }
         "resources/read" => {
             let uri = params.get("uri").and_then(Value::as_str).unwrap_or("");
             session
-                .offered()
-                .map_err(|e| (-32603, format!("{e:#}")))
-                .and_then(|v| {
-                    resources(&v)
-                        .into_iter()
-                        .find(|r| r["uri"] == uri)
-                        .map(|r| {
-                            json!({ "contents": [{
-                                "uri": uri,
-                                "mimeType": r["mimeType"],
-                                "text": r["text"],
-                            }] })
-                        })
-                        .ok_or((-32002, format!("リソース `{uri}` はない")))
+                .read_resource(uri)
+                .map(|text| {
+                    json!({ "contents": [{
+                        "uri": uri,
+                        "mimeType": "text/plain",
+                        "text": text,
+                    }] })
                 })
+                .ok_or((-32002, format!("リソース `{uri}` はない")))
         }
         "tools/call" => {
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
             let arguments = params.get("arguments").cloned().unwrap_or(json!({}));
-            let reply = session.post(
-                "/api/call",
-                json!({ "root": root, "name": name, "arguments": arguments }),
-            );
-            Ok(match reply {
+            Ok(match session.call(name, arguments) {
                 Ok(v) => json!({
                     "content": [{ "type": "text", "text": v.get("text").and_then(Value::as_str).unwrap_or("") }],
                     "isError": v.get("isError").and_then(Value::as_bool).unwrap_or(false),

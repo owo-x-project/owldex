@@ -176,6 +176,9 @@ fn serve(
     if rest == "/search" {
         return ctx.search();
     }
+    if let Some(p) = rest.strip_prefix("/places/") {
+        return ctx.place(p);
+    }
     if let Some(p) = rest.strip_prefix("/pages/") {
         return match p.split_once('/') {
             Some((plugin, name)) => ctx.plugin_page(plugin, name),
@@ -196,6 +199,14 @@ fn serve(
 
 fn not_found() -> Response {
     (StatusCode::NOT_FOUND, "見つからない").into_response()
+}
+
+/// 文書（`docs/specs/` からのパス）を開く URL。置き場の文書は `…/places/<置き場>/<パス>` にする。
+fn doc_url(prefix: &str, path: &str) -> String {
+    match owldex_model::split_place(path) {
+        Some((place, rel)) => format!("{prefix}/places/{place}/{rel}"),
+        None => format!("{prefix}/specs/{path}"),
+    }
 }
 
 fn asset(name: &str) -> Response {
@@ -481,6 +492,65 @@ impl Ctx<'_> {
         not_found()
     }
 
+    // owldex-impl: ui.spec-tree
+    /// `/places/<置き場>/<パス>`。文書なら正本と同じ形で、ディレクトリなら下の文書を並べ、ほかのファイルは中身を出す。
+    fn place(&self, p: &str) -> Response {
+        let ws = self.snap.ws.clone();
+        let (name, rel) = p.split_once('/').unwrap_or((p, ""));
+        let rel = rel.trim_end_matches('/');
+        let Some(place) = ws.place(name) else {
+            return not_found();
+        };
+        if let Some(node) = place.node(rel) {
+            let prefix = self.snap.prefix();
+            let dir_url =
+                |d: &str| format!("{prefix}/places/{name}/{}", owldex_model::join(rel, d));
+            let main = html! {
+                article .doc {
+                    h1 { (if rel.is_empty() { name.to_string() } else { format!("{name}/{rel}") }) }
+                    ul .listing {
+                        @for c in &node.children {
+                            li { a href={ (dir_url(c)) "/" } { (c) "/" } }
+                        }
+                        @for f in node.files.iter().filter(|f| f.ends_with(".adoc")) {
+                            @let doc = ws.document(&place.doc_path(&owldex_model::join(rel, f)));
+                            li {
+                                a href=(dir_url(f)) {
+                                    (doc.and_then(|d| d.title.as_ref().map(|(t, _)| t.clone())).unwrap_or_else(|| f.clone()))
+                                }
+                                @if let Some(d) = doc.and_then(|d| d.attributes.iter().find(|a| a.name == "description")) {
+                                    " — " (d.value)
+                                }
+                            }
+                        }
+                    }
+                }
+            };
+            let node_path = place.doc_path(rel);
+            return self.frame(
+                if rel.is_empty() {
+                    name.to_string()
+                } else {
+                    rel.to_string()
+                },
+                &node_path,
+                None,
+                vec![],
+                main,
+                None,
+            );
+        }
+        let doc_path = place.doc_path(rel);
+        if ws.document(&doc_path).is_some() {
+            return self.document(&doc_path);
+        }
+        let wt_path = format!("docs/{name}/{rel}");
+        if self.snap.files.contains(&wt_path) {
+            return self.file_at(&wt_path, rel, &format!("{}/places/{p}", self.snap.prefix()));
+        }
+        not_found()
+    }
+
     fn document(&self, spec_path: &str) -> Response {
         let doc = self
             .snap
@@ -519,7 +589,7 @@ impl Ctx<'_> {
         let branch = self.branch();
         let target = self.target(branch.as_ref()).ok()?;
         let source_view = target.is_some() && self.param("view") == Some("source");
-        let wt_path = format!("docs/specs/{spec_path}");
+        let wt_path = owldex_model::worktree_path(spec_path);
         let old = target.as_ref().map(|t| self.old_text(t, &wt_path));
         let title = doc
             .title
@@ -572,6 +642,7 @@ impl Ctx<'_> {
             let prefix = self.snap.prefix();
             let terms = self.terms(parent(spec_path));
             let node_hues = self.node_hues();
+            let places: Vec<String> = self.snap.ws.places.iter().map(|p| p.name.clone()).collect();
             let decor = doc::Decor {
                 spec_path,
                 prefix: &prefix,
@@ -581,6 +652,7 @@ impl Ctx<'_> {
                 open_code: code.as_ref().map(|(k, id)| (k.as_str(), id.as_str())),
                 terms: &terms,
                 nodes: &node_hues,
+                places: &places,
             };
             let mut toc = doc::decorate(&mut nodes, &decor);
             if old.is_some() {
@@ -721,6 +793,10 @@ impl Ctx<'_> {
         let Some(host) = &self.snap.host else {
             return (links, None);
         };
+        // 置き場の文書は正本ではないので、文書の横の表示を置かない。
+        if owldex_model::split_place(spec_path).is_some() {
+            return (links, None);
+        }
         let open = self.param("side");
         let mut panel = None;
         let wt_path = format!("docs/specs/{spec_path}");
@@ -892,7 +968,7 @@ impl Ctx<'_> {
         }
         let names: Vec<String> = macros.keys().cloned().collect();
         let tree = tree::build(doc, &names);
-        let wt_doc = format!("docs/specs/{}", doc.path);
+        let wt_doc = owldex_model::worktree_path(&doc.path);
         let mut calls = vec![];
         collect_calls(&tree.blocks, &mut calls);
         for b in calls {
@@ -921,14 +997,23 @@ impl Ctx<'_> {
                     else {
                         continue;
                     };
-                    let Ok(resolved) = normalize(parent(&doc.path), &t) else {
-                        continue;
+                    let resolved = match normalize(parent(&doc.path), &t) {
+                        Ok(r) => r,
+                        // 置き場の文書の、同じ置き場の付随ファイル。
+                        Err(r)
+                            if owldex_model::split_place(&doc.path)
+                                .zip(owldex_model::split_place(&r))
+                                .is_some_and(|((a, _), (b, _))| a == b) =>
+                        {
+                            r
+                        }
+                        Err(_) => continue,
                     };
                     (
                         plugin.clone(),
                         RenderTarget::AttachedImage(call(
                             String::new(),
-                            format!("docs/specs/{resolved}"),
+                            owldex_model::worktree_path(&resolved),
                         )),
                     )
                 }
@@ -1035,8 +1120,11 @@ impl Ctx<'_> {
                     (UnitKind::Section, _) => format!("#L{}", u.start.line),
                     _ => String::new(),
                 };
-                let url = format!("{}/specs/{}{anchor}", prefix_of(name), u.path);
-                let mut place = parent(&u.path).to_string();
+                let url = format!("{}{anchor}", doc_url(&prefix_of(name), &u.path));
+                let mut place = match owldex_model::split_place(&u.path) {
+                    Some((p, rel)) => owldex_model::join(p, parent(rel)),
+                    None => parent(&u.path).to_string(),
+                };
                 if wt != current {
                     place = format!("{wt} / {place}");
                 }
@@ -1260,6 +1348,12 @@ impl Ctx<'_> {
         if !self.snap.files.contains(&wt_path) {
             return not_found();
         }
+        self.file_at(&wt_path, p, &format!("{}/files/{p}", self.snap.prefix()))
+    }
+
+    /// worktree の直下からのパス `wt_path` のファイルを出す。`p` は見出しに使う名前、`url` はこのファイルの URL。
+    fn file_at(&self, wt_path: &str, p: &str, url: &str) -> Response {
+        let wt_path = wt_path.to_string();
         let full = self.snap.root.join(&wt_path);
         if self.param("raw").is_some() {
             return match std::fs::read(&full) {
@@ -1287,7 +1381,7 @@ impl Ctx<'_> {
             None => match std::fs::read_to_string(&full) {
                 Ok(text) => page::code(&diff::plain_lines(&text), page::language(p), &[]),
                 Err(_) => {
-                    html! { img src={ (self.snap.prefix()) "/files/" (p) "?raw=1" } alt=(p); }
+                    html! { img src={ (url) "?raw=1" } alt=(p); }
                 }
             },
         };
@@ -1366,11 +1460,22 @@ impl Ctx<'_> {
             let changes = target.map(|t| self.doc_changes(t)).unwrap_or_default();
             Some(self.tree("", node, doc, &changes))
         };
+        let places = if tree.is_none() {
+            vec![]
+        } else {
+            let changes = target.map(|t| self.doc_changes(t)).unwrap_or_default();
+            self.snap
+                .ws
+                .places
+                .iter()
+                .map(|p| self.place_tree(p, "", node, doc, &changes))
+                .collect()
+        };
         let tree_current = match doc {
             Some(p) if p.rsplit('/').next() == Some("index.adoc") => Some(self.node_url(parent(p))),
             Some(p) if p.ends_with(".adoc") => Some(format!(
-                "{}/specs/{p}{}",
-                self.snap.prefix(),
+                "{}{}",
+                doc_url(&self.snap.prefix(), p),
                 self.keep_query()
             )),
             None if self.rest.starts_with("/specs") => Some(self.node_url(node)),
@@ -1383,6 +1488,7 @@ impl Ctx<'_> {
             crumbs: self.crumbs(node, doc),
             children: self.child_nodes(node),
             tree,
+            places,
             tree_key: self.tree_key(),
             tree_current,
             toc,
@@ -1430,10 +1536,10 @@ impl Ctx<'_> {
             .collect();
         let mut targets = vec![];
         if let Some(d) = doc.filter(|d| self.snap.ws.document(d).is_some()) {
-            targets.push(("今の文書", format!("docs/specs/{d}")));
+            targets.push(("今の文書", owldex_model::worktree_path(d)));
         }
         if !node.is_empty() {
-            targets.push(("今のノード", format!("docs/specs/{node}")));
+            targets.push(("今のノード", owldex_model::worktree_path(node)));
         }
         targets.push(("正本の全体", String::new()));
         ExportMenu {
@@ -1527,16 +1633,37 @@ impl Ctx<'_> {
                 .map(|(n, root)| {
                     let current = *n == self.snap.name;
                     // ほかの worktree は同じ場所を、今の worktree は正本の頭を開く。
-                    let same = !current && root.join("docs/specs").join(&here).exists();
+                    let same = !current && root.join(owldex_model::worktree_path(&here)).exists();
                     let path = if same { here.clone() } else { String::new() };
                     Item {
                         label: label_of(n).to_string(),
-                        url: format!("{}/specs/{path}", prefix_of(n)),
+                        url: doc_url(&prefix_of(n), &path),
                         current,
                     }
                 })
                 .collect(),
         }];
+        if let Some((place, rel)) = owldex_model::split_place(node) {
+            let mut path = String::new();
+            out.push(Crumb {
+                label: place.to_string(),
+                tip: "置き場を開く",
+                strong: false,
+                url: Some(format!("{}/places/{place}/", self.snap.prefix())),
+                menu: vec![],
+            });
+            for seg in rel.split('/').filter(|s| !s.is_empty()) {
+                path = owldex_model::join(&path, seg);
+                out.push(Crumb {
+                    label: seg.to_string(),
+                    tip: "ディレクトリを開く",
+                    strong: false,
+                    url: Some(format!("{}/places/{place}/{path}/", self.snap.prefix())),
+                    menu: vec![],
+                });
+            }
+            return out;
+        }
         if !self.snap.ws.has_specs {
             return out;
         }
@@ -1636,6 +1763,72 @@ impl Ctx<'_> {
         }
     }
 
+    // owldex-impl: ui.spec-tree
+    /// 文書の置き場の目次。`path` は置き場の中のディレクトリ。置き場には index の文書がないので、ディレクトリは名前で示す。
+    fn place_tree(
+        &self,
+        place: &owldex_model::Place,
+        path: &str,
+        node: &str,
+        doc: Option<&str>,
+        changes: &BTreeMap<String, usize>,
+    ) -> TreeItem {
+        let here = place.doc_path(path);
+        let url = format!(
+            "{}/places/{}/{}",
+            self.snap.prefix(),
+            place.name,
+            if path.is_empty() {
+                String::new()
+            } else {
+                format!("{path}/")
+            }
+        );
+        let inside = |p: &str| p == here || p.starts_with(&format!("{here}/"));
+        let open = node == here || inside(node) || doc.is_some_and(inside);
+        let mut items = vec![];
+        let mut total = 0;
+        if let Some(n) = place.node(path) {
+            for f in n.files.iter().filter(|f| f.ends_with(".adoc")) {
+                let p = place.doc_path(&owldex_model::join(path, f));
+                let label = self
+                    .snap
+                    .ws
+                    .document(&p)
+                    .and_then(|d| d.title.as_ref().map(|(t, _)| t.clone()))
+                    .unwrap_or_else(|| f.clone());
+                let c = changes.get(&p).copied().unwrap_or(0);
+                total += c;
+                items.push(TreeItem {
+                    label,
+                    url: format!("{}{}", doc_url(&self.snap.prefix(), &p), self.keep_query()),
+                    current: doc == Some(p.as_str()),
+                    open: false,
+                    changes: c,
+                    items: vec![],
+                });
+            }
+            for c in &n.children {
+                let child =
+                    self.place_tree(place, &owldex_model::join(path, c), node, doc, changes);
+                total += child.changes;
+                items.push(child);
+            }
+        }
+        TreeItem {
+            label: if path.is_empty() {
+                place.name.clone()
+            } else {
+                path.rsplit('/').next().unwrap_or(path).to_string()
+            },
+            url,
+            current: doc.is_none() && node == here,
+            open,
+            changes: total,
+            items,
+        }
+    }
+
     /// 文書ごとの、比べる相手からの変更の数（行の比べで、続いて変わった行のまとまりの数）。
     fn doc_changes(&self, target: &Target) -> BTreeMap<String, usize> {
         // Git の比較元は解決済みコミット ID。ref が移動したら別のキーになる。
@@ -1655,8 +1848,14 @@ impl Ctx<'_> {
 
     fn compute_doc_changes(&self, target: &Target) -> BTreeMap<String, usize> {
         let mut out = BTreeMap::new();
-        for d in &self.snap.ws.documents {
-            let (old, _) = self.old_text(target, &format!("docs/specs/{}", d.path));
+        for d in self
+            .snap
+            .ws
+            .documents
+            .iter()
+            .chain(self.snap.ws.place_documents())
+        {
+            let (old, _) = self.old_text(target, &owldex_model::worktree_path(&d.path));
             let n = diff::change_count(old.as_deref().unwrap_or(""), &d.source);
             if n > 0 {
                 out.insert(d.path.clone(), n);
@@ -1730,7 +1929,7 @@ fn attr_escape(s: &str) -> String {
 
 /// 検索欄に `?` だけを入れたときに出す、条件の書き方と意味の一覧。
 fn search_help() -> Markup {
-    let rows: [(&str, &str); 9] = [
+    let rows: [(&str, &str); 10] = [
         ("語", "本文に部分一致で含む"),
         ("\"空白を含む語句\"", "本文に語句をそのまま含む"),
         ("-語", "本文に含むものを除く。どの条件にも付けられる"),
@@ -1739,6 +1938,10 @@ fn search_help() -> Markup {
             "要件、節（section）、文書（document）のどれを返すか",
         ),
         ("under:<ノードのパス>", "ノードのパスの前方一致"),
+        (
+            "in:specs",
+            "正本だけを探す。in:wiki のように文書の置き場の名前で、その置き場だけを探す",
+        ),
         (
             "refs:<要件の ID か文書のパス>",
             "指定した要件や文書を参照している",

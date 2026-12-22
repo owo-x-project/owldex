@@ -157,9 +157,13 @@ fn run() -> Result<ExitCode> {
             let code = Arc::new(CodeRefs::scan(&root)?);
             let (mut findings, fixed, ws) = if fix {
                 let outcome = owldex_check::fix(&root, &code, &registry)?;
-                (outcome.remaining, outcome.fixed, Workspace::load(&root)?)
+                (
+                    outcome.remaining,
+                    outcome.fixed,
+                    Workspace::load_with_places(&root, &registry.places)?,
+                )
             } else {
-                let ws = Workspace::load(&root)?;
+                let ws = Workspace::load_with_places(&root, &registry.places)?;
                 (owldex_check::check(&ws, &code, &registry), vec![], ws)
             };
             findings.extend(
@@ -199,7 +203,8 @@ fn run() -> Result<ExitCode> {
             // プラグインを読めないときに移したあとで止まらないよう、移す前に読む。
             let host = PluginHost::load(&root)?;
             let code = CodeRefs::scan(&root)?;
-            let outcome = owldex_check::move_path(&root, &code, &from, &to)?;
+            let outcome =
+                owldex_check::move_path(&root, &code, &from, &to, &report::document_places(&host))?;
             let findings = findings_for(&root, &host, &outcome.changed())?;
             let mut out = std::io::stdout().lock();
             writeln!(out, "moved: {} -> {}", outcome.from, outcome.to)?;
@@ -227,7 +232,10 @@ fn run() -> Result<ExitCode> {
             let host = PluginHost::load(&root)?;
             let files = owldex_model::code_refs::tracked_files(&root)?;
             let code = Arc::new(CodeRefs::scan(&root)?);
-            let ws = Arc::new(Workspace::load(&root)?);
+            let ws = Arc::new(Workspace::load_with_places(
+                &root,
+                &report::document_places(&host),
+            )?);
             let produced = host.export(
                 &root,
                 files,
@@ -580,13 +588,8 @@ fn hook_dir(input: &serde_json::Value) -> Result<PathBuf> {
     std::env::current_dir().context("今のディレクトリが分からない")
 }
 
-/// MCP サーバーの実行ファイルを新しく置いたときに、AI に返す文面。
-// tag::session-start[]
-const SESSION_START_CONTEXT: &str = "owldex の MCP サーバーを今用意した。owldex のツールが使えなければ、/mcp で owldex を選んで Reconnect するようユーザーに伝える。起動し直すだけでは 15 分はつながらない";
-// end::session-start[]
-
-/// 実行ファイルを MCP サーバー用の置き場に置き、宣言されたプラグインの取得とコンパイルを済ませる。
-/// 新しく置いたときは、ユーザーと AI に、MCP サーバーにつなぎ直すよう示す。
+/// 実行ファイルを MCP サーバー用の置き場に置き、用意できているプラグインと準備中のプラグインの案内を渡す。
+/// プラグインの取得とコンパイルは常駐プロセスが裏で行うので、ここでは待たない。
 /// 失敗してもセッションは止めず、`systemMessage` でユーザーに示す。
 fn session_start() -> Result<()> {
     let input = hook_input().unwrap_or_default();
@@ -594,86 +597,45 @@ fn session_start() -> Result<()> {
     let Some(root) = find_root(&dir).ok().filter(|root| detach::attached(root)) else {
         return Ok(());
     };
-    let Some(_lock) = detach::installed_lock(&root)? else {
-        return Ok(());
-    };
     let mut messages = vec![];
-    if matches!(input["source"].as_str(), Some("compact" | "clear")) {
-        return cached_guidance(&input, "SessionStart");
+    if let Some(data) = std::env::var_os("CLAUDE_PLUGIN_DATA").filter(|d| !d.is_empty())
+        && let Err(e) = place::for_mcp(Path::new(&data))
+    {
+        messages.push(format!(
+            "owldex: MCP サーバーの実行ファイルを用意できない: {e:#}"
+        ));
     }
-    let mut context = None;
-    if let Some(data) = std::env::var_os("CLAUDE_PLUGIN_DATA").filter(|d| !d.is_empty()) {
-        match place::for_mcp(Path::new(&data)) {
-            Ok(true) => {
-                messages.push(
-                    "owldex: MCP サーバーの実行ファイルを用意した。owldex の MCP サーバーにつながっていなければ、/mcp で owldex を選んで Reconnect する。Claude Code は失敗した MCP サーバーに 15 分は接続し直さないので、起動し直すだけではつながらない。"
-                        .to_string(),
-                );
-                context = Some(SESSION_START_CONTEXT.to_string());
-            }
-            Ok(false) => {}
-            Err(e) => messages.push(format!(
-                "owldex: MCP サーバーの実行ファイルを用意できない: {e:#}"
-            )),
-        }
-    }
-    let (manifests, errors) = PluginHost::prepare_with_manifests(&root);
-    let guidance = guide::hook_instructions(&manifests);
-    context = Some(match context {
-        Some(reconnect) => format!("{reconnect}\n\n{guidance}"),
-        None => guidance,
-    });
-    if !errors.is_empty() {
-        let mut message = "owldex: プラグインを用意できない。".to_string();
-        for e in &errors {
-            message.push_str(&format!("\n- {e}"));
-        }
-        messages.push(message);
-    }
-    if messages.is_empty() && context.is_none() {
-        return Ok(());
-    }
-    let mut output = serde_json::json!({});
-    if !messages.is_empty() {
-        output["systemMessage"] = serde_json::json!(messages.join("\n"));
-    }
-    if let Some(context) = context {
-        output["hookSpecificOutput"] = serde_json::json!({
-            "hookEventName": "SessionStart",
-            "additionalContext": context,
-        });
-    }
-    let mut out = std::io::stdout().lock();
-    serde_json::to_writer(&mut out, &output)?;
-    writeln!(out)?;
-    Ok(())
+    guidance(&root, "SessionStart", messages)
 }
 
-/// 圧縮後やサブエージェント起動時は取得やコンパイルをせずに案内を渡す。
+/// 圧縮後やサブエージェント起動時も、用意できているプラグインと準備中のプラグインの案内を渡す。
 fn guidance_hook(event: &str) -> Result<()> {
     let input = hook_input().unwrap_or_default();
-    cached_guidance(&input, event)
-}
-
-fn cached_guidance(input: &serde_json::Value, event: &str) -> Result<()> {
-    let dir = hook_dir(input)?;
+    let dir = hook_dir(&input)?;
     let Ok(root) = find_root(&dir) else {
         return Ok(());
     };
     if !detach::attached(&root) {
         return Ok(());
     }
-    let (manifests, warning) = match PluginHost::cached_manifests(&root) {
-        Ok((manifests, missing)) if missing.is_empty() => (manifests, None),
-        Ok((manifests, missing)) => (manifests, Some(missing.join(", "))),
-        Err(e) => (vec![], Some(e.to_string())),
+    guidance(&root, event, vec![])
+}
+
+/// 用意できている manifest と、準備中のプラグインから案内を作って返す。取得もコンパイルもしない。
+fn guidance(root: &Path, event: &str, mut messages: Vec<String>) -> Result<()> {
+    let (manifests, pending) = match PluginHost::cached_manifests(root) {
+        Ok(found) => found,
+        Err(e) => {
+            messages.push(format!(
+                "owldex: プラグインの宣言を読めない: {e}。docs/owldex.toml を直す。"
+            ));
+            (vec![], vec![])
+        }
     };
-    let mut context = guide::hook_instructions(&manifests);
+    let mut context = guide::hook_instructions(&manifests, &pending);
     let mut output = serde_json::json!({});
-    if let Some(warning) = warning {
-        let message = format!(
-            "owldex: プラグインの案内を取得できない: {warning}。プラグインの設定を確認し、セッションを開始し直す。"
-        );
+    if !messages.is_empty() {
+        let message = messages.join("\n");
         context = format!("{message}\n\n{context}");
         output["systemMessage"] = serde_json::json!(message);
     }

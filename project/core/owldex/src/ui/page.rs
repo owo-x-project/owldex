@@ -20,6 +20,8 @@ pub struct Frame {
     pub children: Vec<Item>,
     /// 正本の目次。ルートのノード。
     pub tree: Option<TreeItem>,
+    /// 文書の置き場ごとの目次。正本の目次の下に並べる。
+    pub places: Vec<TreeItem>,
     pub tree_key: String,
     pub tree_current: Option<String>,
     /// 開いている文書の見出し。目次の中の、開いている文書の下に置く。
@@ -144,6 +146,10 @@ pub fn page(f: &Frame) -> Markup {
                             @for i in &tree.items {
                                 (tree_item(i, &f.toc))
                             }
+                            @for p in &f.places {
+                                div .gap {}
+                                (tree_item(p, &f.toc))
+                            }
                         } @else {
                             (toc_markup(&f.toc))
                         }
@@ -189,7 +195,7 @@ pub fn page(f: &Frame) -> Markup {
                             label {
                                 (PreEscaped(icons::SEARCH))
                                 input #q name="q" type="search" value=(f.q) autocomplete="off" aria-label="検索"
-                                    title="語は空白で区切って AND。-語 で除く、\"…\" で語句、kind: under: refs: has: worktree: で絞る。? だけで条件の一覧";
+                                    title="語は空白で区切って AND。-語 で除く、\"…\" で語句、kind: under: in: refs: has: worktree: で絞る。? だけで条件の一覧";
                             }
                             div #results .pop hidden {}
                         }

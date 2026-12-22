@@ -1,4 +1,4 @@
-//! プロジェクトへの導入と、通常の文書・画像・Skill への引き継ぎ。
+//! プロジェクトへの導入と、通常の文書・画像と軽い版への引き継ぎ。
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -22,9 +22,13 @@ use owldex_plugin_host::{
 };
 
 const CONFIG: &str = "docs/owldex.toml";
-const SKILL: &str = ".claude/skills/maintain-specifications/SKILL.md";
-const SKILL_HEADER: &str = "---\nname: maintain-specifications\n\
-description: 正本や関連する定義・記録を探す、読む、編集する作業に使う。\n---\n";
+const SETTINGS: &str = ".claude/settings.json";
+/// Claude Code の marketplace の名前と、owldex の Claude Code プラグインの名前。
+const MARKETPLACE: &str = "owldex";
+const MARKETPLACE_REPO: &str = "owo-x-project/owldex";
+const FULL_PLUGIN: &str = "owldex@owldex";
+/// 軽い版を持たない公式プラグイン。書き出しだけで、外したあとに案内することがない。
+const WITHOUT_LITE: [&str; 1] = ["pdf"];
 const CACHE: &str = ".owldex/plugins";
 
 pub fn attached(root: &Path) -> bool {
@@ -90,12 +94,125 @@ pub fn attach(root: &Path, config: Option<&Path>, plugins: &[String], dry_run: b
     for declaration in &declarations {
         println!("プラグイン: {}", declaration.name);
     }
+    let settings = settings_change(root, leave_lite)?;
+    if let Some((_, after)) = &settings {
+        println!(
+            "{}: {SETTINGS}",
+            if after.is_some() {
+                "更新"
+            } else {
+                "取り外し"
+            }
+        );
+    }
     if !dry_run {
         checked_path(root, CACHE)?;
         prepare(root, &declarations)?;
         write_new(&checked_path(root, CONFIG)?, text.as_bytes())?;
+        if let Some((before, after)) = settings {
+            let path = checked_path(root, SETTINGS)?;
+            ensure!(
+                read_optional(&path)?.as_ref() == Some(&before),
+                "計画を作ったあとに変更された: {SETTINGS}"
+            );
+            match after {
+                Some(after) => replace_file(&path, &after)?,
+                None => fs::remove_file(&path)?,
+            }
+        }
     }
     Ok(())
+}
+
+/// 書き換える前の中身と、書き換えたあとの中身。あとの中身が `None` なら、設定が空になったのでファイルを消す。
+type SettingsChange = (Vec<u8>, Option<Vec<u8>>);
+
+/// `.claude/settings.json` を `edit` で書き換えた結果。変わらなければ `None`。
+fn settings_change(
+    root: &Path,
+    edit: impl FnOnce(&mut serde_json::Value) -> bool,
+) -> Result<Option<SettingsChange>> {
+    let Some(before) = read_optional(&checked_path(root, SETTINGS)?)? else {
+        return Ok(None);
+    };
+    let Ok(mut value) = serde_json::from_slice::<serde_json::Value>(&before) else {
+        println!("形式を確認できない設定: {SETTINGS}");
+        return Ok(None);
+    };
+    if !edit(&mut value) {
+        return Ok(None);
+    }
+    if value.as_object().is_some_and(|entries| entries.is_empty()) {
+        return Ok(Some((before, None)));
+    }
+    let mut after = serde_json::to_vec_pretty(&value)?;
+    after.push(b'\n');
+    Ok(Some((before, Some(after))))
+}
+
+/// 軽い版の Claude Code プラグインの名前。本体は `owldex-lite`、公式プラグインは `owldex-lite-<名前>`。
+fn lite_plugin(name: Option<&str>) -> String {
+    match name {
+        Some(name) => format!("owldex-lite-{name}@{MARKETPLACE}"),
+        None => format!("owldex-lite@{MARKETPLACE}"),
+    }
+}
+
+fn is_lite_plugin(key: &str) -> bool {
+    key.strip_suffix(&format!("@{MARKETPLACE}"))
+        .is_some_and(|name| name == "owldex-lite" || name.starts_with("owldex-lite-"))
+}
+
+/// owldex を止め、本体と、宣言されていた公式プラグインの軽い版を有効にする。
+/// 入れていない人にも marketplace が知られるよう、marketplace の宣言がなければ足す。
+// owldex-impl: detach.lite
+fn enter_lite(value: &mut serde_json::Value, plugins: &BTreeSet<String>) -> bool {
+    let Some(settings) = value.as_object_mut() else {
+        return false;
+    };
+    let before = serde_json::Value::Object(settings.clone());
+    let enabled = settings
+        .entry("enabledPlugins")
+        .or_insert_with(|| serde_json::json!({}));
+    if let Some(enabled) = enabled.as_object_mut() {
+        enabled.retain(|key, _| !is_lite_plugin(key));
+        enabled.insert(FULL_PLUGIN.into(), false.into());
+        enabled.insert(lite_plugin(None), true.into());
+        for name in plugins {
+            if OFFICIAL_PLUGINS.contains(&name.as_str()) && !WITHOUT_LITE.contains(&name.as_str()) {
+                enabled.insert(lite_plugin(Some(name)), true.into());
+            }
+        }
+    }
+    let marketplaces = settings
+        .entry("extraKnownMarketplaces")
+        .or_insert_with(|| serde_json::json!({}));
+    if let Some(marketplaces) = marketplaces.as_object_mut() {
+        marketplaces.entry(MARKETPLACE).or_insert_with(
+            || serde_json::json!({ "source": { "source": "github", "repo": MARKETPLACE_REPO } }),
+        );
+    }
+    serde_json::Value::Object(settings.clone()) != before
+}
+
+/// 軽い版と、owldex を止める指定を外す。marketplace の宣言は owldex も使うので残す。
+// owldex-impl: detach.attach
+fn leave_lite(value: &mut serde_json::Value) -> bool {
+    let Some(enabled) = value
+        .get_mut("enabledPlugins")
+        .and_then(|v| v.as_object_mut())
+    else {
+        return false;
+    };
+    let count = enabled.len();
+    enabled.retain(|key, on| {
+        !is_lite_plugin(key) && !(key == FULL_PLUGIN && on.as_bool() == Some(false))
+    });
+    let changed = count != enabled.len();
+    if enabled.is_empty() {
+        value.as_object_mut().unwrap().remove("enabledPlugins");
+    }
+    changed
 }
 
 fn prepare(root: &Path, declarations: &[owldex_plugin_host::Declaration]) -> Result<()> {
@@ -109,6 +226,7 @@ fn inferred_plugins(root: &Path, ws: &Workspace) -> BTreeSet<String> {
         ("plan", "plans"),
         ("decisions", "decisions"),
         ("estimate", "estimates"),
+        ("wiki", "wiki"),
     ] {
         if root.join("docs").join(dir).is_dir() {
             found.insert(name.to_string());
@@ -154,7 +272,10 @@ pub fn detach(root: &Path, dry_run: bool) -> Result<()> {
     let mut plan = Plan::default();
     plan.remove_file(root, CONFIG)?;
     let host = PluginHost::load_existing(root)?;
-    let ws = Arc::new(Workspace::load(root)?);
+    let ws = Arc::new(Workspace::load_with_places(
+        root,
+        &crate::report::document_places(&host),
+    )?);
     let files = Arc::new(tracked_files(root)?);
     let code = Arc::new(CodeRefs::scan_files(root, files.iter().map(String::as_str)));
     let mut views = Views {
@@ -165,17 +286,18 @@ pub fn detach(root: &Path, dry_run: bool) -> Result<()> {
         code,
         exports: BTreeMap::new(),
     };
-    for doc in &ws.documents {
+    for doc in ws.documents.iter().chain(ws.place_documents()) {
         views.convert(doc, &mut plan)?;
     }
-    plan.add_skill(root, &host)?;
-    for declaration in read_declarations(root)? {
-        if let Source::Path(path) = declaration.source {
-            plan.remove_file(root, &path)?;
+    let declarations = read_declarations(root)?;
+    for declaration in &declarations {
+        if let Source::Path(path) = &declaration.source {
+            plan.remove_file(root, path)?;
         }
     }
-    plan.remove_unused_diagrams(root, &ws, &files)?;
     plan.remove_integrations(root)?;
+    let names = declarations.into_iter().map(|d| d.name).collect();
+    plan.switch_to_lite(root, &names)?;
     plan.remove_cache(root)?;
     if crate::repo::locate(root).is_ok_and(|repo| repo.common.join("owldex").exists()) {
         plan.notices
@@ -233,7 +355,6 @@ fn project_lock(root: &Path) -> Result<File> {
 struct Plan {
     writes: BTreeMap<String, Change>,
     removals: BTreeMap<String, Vec<u8>>,
-    diagram_sources: BTreeSet<String>,
     notices: BTreeSet<String>,
 }
 
@@ -263,34 +384,27 @@ impl Plan {
         Ok(())
     }
 
-    fn add_skill(&mut self, root: &Path, host: &PluginHost) -> Result<()> {
-        let text = skill(host);
-        let Some(before) = read_optional(&checked_path(root, SKILL)?)? else {
-            return self.add(root, SKILL, text.into_bytes());
-        };
-        let before = std::str::from_utf8(&before)?;
-        ensure!(
-            before.starts_with(SKILL_HEADER),
-            "既存の Skill と名前が衝突する: {SKILL}"
-        );
-        let mut updated = before.to_string();
-        for line in text.strip_prefix(SKILL_HEADER).unwrap_or_default().lines() {
-            if !before.lines().any(|old| old == line) {
-                if !updated.ends_with('\n') {
-                    updated.push('\n');
-                }
-                updated.push_str(line);
-                updated.push('\n');
-            }
-        }
-        if updated != before {
-            self.writes.insert(
-                SKILL.into(),
-                Change {
-                    before: Some(before.as_bytes().to_vec()),
-                    after: updated.into_bytes(),
+    /// 取り外しで書き換えた `.claude/settings.json` を、さらに軽い版へ切り替える。ファイルがなければ作る。
+    fn switch_to_lite(&mut self, root: &Path, plugins: &BTreeSet<String>) -> Result<()> {
+        let removed = self.removals.remove(SETTINGS);
+        let (before, mut value) = match (self.writes.remove(SETTINGS), removed) {
+            (Some(change), _) => (change.before, serde_json::from_slice(&change.after)?),
+            (None, Some(bytes)) => (Some(bytes), serde_json::json!({})),
+            (None, None) => match read_optional(&checked_path(root, SETTINGS)?)? {
+                Some(bytes) => match serde_json::from_slice(&bytes) {
+                    Ok(value) => (Some(bytes), value),
+                    // 形式を確かめられない設定は、取り除くときと同じく知らせるだけにする。
+                    Err(_) => return Ok(()),
                 },
-            );
+                None => (None, serde_json::json!({})),
+            },
+        };
+        enter_lite(&mut value, plugins);
+        let mut after = serde_json::to_vec_pretty(&value)?;
+        after.push(b'\n');
+        if before.as_ref() != Some(&after) {
+            self.writes
+                .insert(SETTINGS.into(), Change { before, after });
         }
         Ok(())
     }
@@ -325,54 +439,6 @@ impl Plan {
             if entry.file_type()?.is_file() && (installed || temporary) {
                 self.remove_file(root, &format!("{CACHE}/{name}"))?;
             }
-        }
-        Ok(())
-    }
-
-    fn remove_unused_diagrams(
-        &mut self,
-        root: &Path,
-        ws: &Workspace,
-        files: &BTreeSet<String>,
-    ) -> Result<()> {
-        if self.diagram_sources.is_empty() {
-            return Ok(());
-        }
-        // 取り込み、文書例、正本の外から参照される元ファイルは残す。
-        let mut used = BTreeSet::new();
-        let doc_paths: BTreeSet<_> = ws
-            .documents
-            .iter()
-            .map(|d| format!("docs/specs/{}", d.path))
-            .collect();
-        for path in files.union(&doc_paths) {
-            let text = match self.writes.get(path) {
-                Some(change) => String::from_utf8(change.after.clone()).ok(),
-                None => fs::read_to_string(root.join(path)).ok(),
-            };
-            let Some(text) = text else {
-                continue;
-            };
-            for source in &self.diagram_sources {
-                if path != source
-                    && (text.contains(file_name(source))
-                        || (path.ends_with(".d2")
-                            && text.contains(&format!(
-                                "@{}",
-                                file_name(source).trim_end_matches(".d2")
-                            ))))
-                {
-                    used.insert(source.clone());
-                }
-            }
-        }
-        for path in self
-            .diagram_sources
-            .difference(&used)
-            .cloned()
-            .collect::<Vec<_>>()
-        {
-            self.remove_file(root, &path)?;
         }
         Ok(())
     }
@@ -441,7 +507,7 @@ impl Plan {
                 "計画を作ったあとに変更された: {path}"
             );
         }
-        // 文書より先に図表と Skill を置くので、途中で中断しても参照先は失わない。
+        // 文書より先に図表と設定を置くので、途中で中断しても参照先は失わない。
         for replace in [false, true] {
             for (path, change) in &self.writes {
                 if change.before.is_some() == replace {
@@ -491,13 +557,17 @@ fn own_command(command: &str) -> bool {
 
 fn strip_integrations(value: &mut serde_json::Value) -> bool {
     let mut changed = false;
-    for (group, entry) in [
-        ("enabledPlugins", "owldex@owldex"),
-        ("extraKnownMarketplaces", "owldex"),
-    ] {
-        if let Some(settings) = value.get_mut(group).and_then(|v| v.as_object_mut()) {
-            changed |= settings.remove(entry).is_some();
-        }
+    // marketplace の宣言は、取り外したあとに軽い版を入れるのに使うので残す。
+    // owldex を止める指定（false）は、取り外しが書いたものなので残す。
+    if let Some(settings) = value
+        .get_mut("enabledPlugins")
+        .and_then(|v| v.as_object_mut())
+        && settings
+            .get(FULL_PLUGIN)
+            .is_some_and(|on| on.as_bool() != Some(false))
+    {
+        settings.remove(FULL_PLUGIN);
+        changed = true;
     }
     if let Some(servers) = value.get_mut("mcpServers").and_then(|v| v.as_object_mut())
         && servers
@@ -542,12 +612,7 @@ fn strip_integrations(value: &mut serde_json::Value) -> bool {
         });
     }
     if changed && let Some(settings) = value.as_object_mut() {
-        for name in [
-            "enabledPlugins",
-            "extraKnownMarketplaces",
-            "mcpServers",
-            "hooks",
-        ] {
+        for name in ["enabledPlugins", "mcpServers", "hooks"] {
             if settings
                 .get(name)
                 .and_then(|v| v.as_object())
@@ -602,7 +667,7 @@ impl Views<'_> {
             .iter()
             .flat_map(|m| m.block_macros.iter().cloned())
             .collect();
-        let document = format!("docs/specs/{}", doc.path);
+        let document = owldex_model::worktree_path(&doc.path);
         let model = tree::build(doc, &macros);
         let lines: Vec<_> = doc.source.split('\n').collect();
         let mut edits = BTreeMap::new();
@@ -665,10 +730,18 @@ impl Views<'_> {
             let output_prefix = if let Some(source) = source.as_deref().filter(|_| image) {
                 format!(
                     "docs/shared/{}",
-                    source.strip_prefix("docs/specs/").unwrap_or(source)
+                    source
+                        .strip_prefix("docs/specs/")
+                        .or_else(|| source.strip_prefix("docs/"))
+                        .unwrap_or(source)
                 )
             } else {
-                let doc_stem = doc.path.trim_end_matches(".adoc");
+                // 置き場の文書は `<置き場>/…` の下に置き、正本の文書と重ならないようにする。
+                let doc_stem = document
+                    .strip_prefix("docs/specs/")
+                    .or_else(|| document.strip_prefix("docs/"))
+                    .unwrap_or(&document)
+                    .trim_end_matches(".adoc");
                 format!("docs/shared/{doc_stem}/{macro_name}-{}", index + 1)
             };
             let aggregate = !image
@@ -689,6 +762,9 @@ impl Views<'_> {
             } else if image
                 && plugin.name == "diagram"
                 && plugin.export_formats.iter().any(|f| f.name == "svg")
+                && source
+                    .as_deref()
+                    .is_some_and(|s| s.starts_with("docs/specs/"))
             {
                 let path = source
                     .as_deref()
@@ -732,9 +808,6 @@ impl Views<'_> {
                         let stem = output_prefix.strip_suffix(".d2").unwrap_or(&output_prefix);
                         let path = format!("{stem}.svg");
                         plan.add(self.root, &path, svg.into_bytes())?;
-                        if let Some(source) = source.as_deref().filter(|p| p.ends_with(".d2")) {
-                            plan.diagram_sources.insert(source.to_string());
-                        }
                         (path, true)
                     }
                     Some(Fragment::Table(table)) => {
@@ -823,44 +896,6 @@ fn placed(b: &Block, document: &str, source: Option<&str>, image: bool) -> Rende
     } else {
         RenderTarget::BlockMacro(target)
     }
-}
-
-fn skill(host: &PluginHost) -> String {
-    let mut text = String::from(SKILL_HEADER);
-    text.push_str(
-        r#"
-- `docs/specs/index.adoc` から関連するノードに進む。要件やコードからの参照はエディタの検索や `rg` で探す。
-- 正本には確定した仕様を書く。要件の条件、振る舞い、制約を明確にし、要件 ID と既存の文書構成を保つ。
-- 変更した文書の相対リンクとアンカー、変更した要件を指すコードの参照を確認する。
-- `docs/shared/` の静的な図は画像ファイルを編集する。静的な一覧と、そこから参照される定義は内容が変わったときに確認する。
-"#,
-    );
-    for m in host.manifests() {
-        match m.directory.as_deref() {
-            Some("plans") => text.push_str("- `docs/plans/` はフェーズごとの Markdown。担当、番号、ファイル名の `--after-` から着手順と依存先を確認する。\n"),
-            Some("decisions") => text.push_str("- `docs/decisions/` の JSONL に判断記録を 1 行ずつ書く。関連する正本への参照を保つ。\n"),
-            Some("estimates") => text.push_str("- `docs/estimates/` の TOML で見積もりの前提と内訳を更新する。既存の項目名と要件参照を保つ。\n"),
-            Some(directory) => text.push_str(&format!("- `docs/{directory}/` の管理データは既存の形式と参照を保って編集する。\n")),
-            None => {}
-        }
-        let forms = m
-            .attached_forms
-            .iter()
-            .filter(|f| f.extension != "d2")
-            .map(|f| format!("`*.{}.{}`", f.kind, f.extension))
-            .collect::<Vec<_>>();
-        if !forms.is_empty() {
-            text.push_str(&format!(
-                "- {} は対応する定義を直接編集し、呼び出し元や利用箇所を確認する。\n",
-                forms.join("、")
-            ));
-        }
-    }
-    text
-}
-
-fn file_name(path: &str) -> &str {
-    path.rsplit('/').next().unwrap_or(path)
 }
 
 /// 変更先がプロジェクトの通常のファイルであることを、存在する親も含めて確認する。

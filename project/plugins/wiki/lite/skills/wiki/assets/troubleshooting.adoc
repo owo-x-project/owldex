@@ -1,0 +1,10 @@
+= Windows でビルドが止まる
+:description: Windows で wasm のビルドが途中で止まるときの原因と対処
+:toc: left
+:wiki-type: troubleshooting
+
+== 症状
+
+== 原因
+
+== 対処

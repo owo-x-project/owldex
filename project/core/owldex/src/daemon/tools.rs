@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, path::PathBuf};
 use owldex_search::{Index, Query, search_worktrees};
 use serde_json::{Value, json};
 
-use super::{State, Worktree};
+use super::State;
 use crate::report;
 
 /// 検索の `worktree:` で、メインの worktree を指す名前。
@@ -31,8 +31,15 @@ fn search_properties() -> serde_json::Map<String, Value> {
             "kind",
             "結果の単位。requirement、section、document のどれか。省略するとすべて",
         ),
-        ("under", "docs/specs/ からのパスの前方一致（例: ui/）"),
+        (
+            "under",
+            "正本は docs/specs/ から、文書の置き場は置き場から数えたパスの前方一致（例: ui/）。docs/wiki/aws/ のように書けばその置き場の中だけ",
+        ),
         ("refs", "この要件の ID か文書のパスを参照している"),
+        (
+            "in",
+            "specs（正本）か、文書の置き場の名前（例: wiki）。省略すると正本とすべての置き場",
+        ),
         (
             "has",
             "test か impl。テストか実装のコードから参照されている要件",
@@ -50,8 +57,8 @@ fn search_properties() -> serde_json::Map<String, Value> {
     p
 }
 
-/// ツールの一覧。本体のツールと、`wt` の worktree で有効なプラグインのコマンド。
-pub fn list(wt: &Worktree) -> Vec<Value> {
+/// ツールの一覧。有効なプラグインによらず変わらない。プラグインのコマンドは `plugin` から呼ぶ。
+pub fn list() -> Vec<Value> {
     let mut not = search_properties();
     not.remove("worktree");
     let mut search = search_properties();
@@ -64,20 +71,8 @@ pub fn list(wt: &Worktree) -> Vec<Value> {
             "additionalProperties": false,
         }),
     );
-    let formats: Vec<_> = wt.host.iter().flat_map(|h| h.export_formats()).collect();
-    let mut format = json!({ "type": "string" });
-    if formats.is_empty() {
-        format["description"] = json!("書き出しの形式。書き出せる形式はない");
-    } else {
-        format["enum"] = json!(formats.iter().map(|f| &f.name).collect::<Vec<_>>());
-        let lines: Vec<String> = formats
-            .iter()
-            .map(|f| format!("- {}: {}", f.name, f.description))
-            .collect();
-        format["description"] = json!(format!("書き出しの形式\n{}", lines.join("\n")));
-    }
     // tag::tools[]
-    let mut tools = vec![
+    vec![
         json!({
             "name": "check",
             "description": "今の worktree の docs/ を検査し、見つけた問題を 1 行 1 件で直さず返す",
@@ -85,7 +80,7 @@ pub fn list(wt: &Worktree) -> Vec<Value> {
         }),
         json!({
             "name": "search",
-            "description": "語、場所、参照、テストや実装からの参照の条件すべてに合う正本の要件、節、文書を探し、除く条件は not に書く",
+            "description": "語、場所、参照、テストや実装からの参照の条件すべてに合う、正本と文書の置き場（wiki など）の要件、節、文書を探し、除く条件は not に書く",
             "inputSchema": { "type": "object", "properties": search, "additionalProperties": false },
         }),
         json!({
@@ -109,7 +104,7 @@ pub fn list(wt: &Worktree) -> Vec<Value> {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "format": format,
+                    "format": { "type": "string", "description": "書き出しの形式。使える形式は owldex://guide/index に載る" },
                     "out": { "type": "string", "description": "書き出し先のディレクトリ。worktree の直下からのパス" },
                     "target": { "type": "string", "description": "書き出す対象。worktree の直下からのパス。使わない形式では無視する" },
                     "against": { "type": "string", "description": "比べる相手の worktree の名前。メインの worktree は main。差分を書き出す形式だけが使う" },
@@ -131,32 +126,22 @@ pub fn list(wt: &Worktree) -> Vec<Value> {
                 "additionalProperties": false,
             },
         }),
-    ];
+        json!({
+            "name": "plugin",
+            "description": "有効なプラグインのコマンドを呼び、結果を返す。プラグインとコマンドは owldex://guide/index に載る",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "plugin": { "type": "string", "description": "プラグインの名前（例: plan）" },
+                    "command": { "type": "string", "description": "コマンドの名前（例: ls）" },
+                    "arguments": { "type": "object", "description": "コマンドの引数。形はプラグインの書き方か、誤りの応答に載る" },
+                },
+                "required": ["plugin", "command"],
+                "additionalProperties": false,
+            },
+        }),
+    ]
     // end::tools[]
-    if let Some(host) = &wt.host {
-        for m in host.manifests() {
-            for c in &m.commands {
-                let schema: Value = serde_json::from_str(&c.input_schema)
-                    .unwrap_or_else(|_| json!({ "type": "object" }));
-                tools.push(json!({
-                    "name": format!("{}_{}", m.name, c.name),
-                    "description": c.description,
-                    "inputSchema": schema,
-                }));
-            }
-        }
-    }
-    tools
-}
-
-/// サーバーの固定の指示文。
-pub fn instructions(_state: &State) -> String {
-    crate::guide::MCP_INSTRUCTIONS.to_string()
-}
-
-/// リソースの一覧と中身。`wt` の worktree で有効なプラグインの案内を含める。
-pub fn resources(wt: &Worktree) -> Vec<Value> {
-    crate::guide::resources(wt.host.iter().flat_map(|h| h.manifests()))
 }
 
 /// 変わったファイル（worktree の名前と、直下からのパス）。
@@ -171,7 +156,8 @@ pub fn call(state: &mut State, worktree: &str, name: &str, args: Value) -> (Stri
         "refs" => refs(state, worktree, &args).map(|t| (t, None)),
         "export" => export(state, worktree, &args).map(|t| (t, None)),
         "mv" => mv(state, worktree, &args),
-        _ => command(state, worktree, name, &args).map(|t| (t, None)),
+        "plugin" => command(state, worktree, &args).map(|t| (t, None)),
+        _ => Err(format!("ツール `{name}` はない")),
     };
     match result {
         Ok((text, changed)) => (text, false, changed),
@@ -184,6 +170,12 @@ fn check(state: &State, worktree: &str) -> String {
     let mut lines: Vec<String> = vec![];
     if let Some(e) = &wt.host_error {
         lines.push(format!("owldex: プラグインを読み込めない: {e}"));
+    }
+    if !wt.pending.is_empty() {
+        lines.push(format!(
+            "owldex: 準備中のプラグイン（用意できるまで検査しない）: {}",
+            wt.pending.join(", ")
+        ));
     }
     if let Some(e) = wt.plugin_error() {
         lines.push(format!("owldex: {e}"));
@@ -226,8 +218,8 @@ fn search(state: &State, worktree: &str, args: Value) -> Result<String, String> 
             line.push_str(&format!("[{wt}] "));
         }
         line.push_str(&format!(
-            "docs/specs/{}:{}:{}: {}",
-            u.path,
+            "{}:{}:{}: {}",
+            owldex_model::worktree_path(&u.path),
             u.start.line,
             u.start.col,
             u.kind.name()
@@ -261,7 +253,14 @@ fn refs(state: &State, worktree: &str, args: &Value) -> Result<String, String> {
     let mut lines: Vec<String> = found
         .specs
         .iter()
-        .map(|l| format!("docs/specs/{}:{}:{}: spec", l.path, l.pos.line, l.pos.col))
+        .map(|l| {
+            format!(
+                "{}:{}:{}: spec",
+                owldex_model::worktree_path(&l.path),
+                l.pos.line,
+                l.pos.col
+            )
+        })
         .collect();
     lines.extend(found.code.iter().map(|r| {
         format!(
@@ -293,6 +292,26 @@ fn export(state: &State, worktree: &str, args: &Value) -> Result<String, String>
         .host
         .as_ref()
         .ok_or_else(|| "プラグインを読み込めていない".to_string())?;
+    if !host.export_formats().any(|f| f.name == format) {
+        let formats: Vec<String> = host
+            .export_formats()
+            .map(|f| format!("- {}: {}", f.name, f.description))
+            .collect();
+        let mut text = format!("書き出しの形式 `{format}` はない");
+        if wt
+            .pending
+            .iter()
+            .any(|p| host.manifests().all(|m| &m.name != p))
+        {
+            text.push_str(&format!("。準備中のプラグイン: {}", wt.pending.join(", ")));
+        }
+        if formats.is_empty() {
+            text.push_str("。書き出せる形式はない");
+        } else {
+            text.push_str(&format!("。使える形式:\n{}", formats.join("\n")));
+        }
+        return Err(text);
+    }
     let files = host
         .export(
             &wt.root,
@@ -328,8 +347,8 @@ fn mv(state: &mut State, worktree: &str, args: &Value) -> Result<(String, Change
         .worktrees
         .get_mut(worktree)
         .expect("呼ぶ前に確かめた worktree");
-    let outcome =
-        owldex_check::move_path(&wt.root, &wt.code, &from, &to).map_err(|e| e.to_string())?;
+    let outcome = owldex_check::move_path(&wt.root, &wt.code, &from, &to, &wt.registry.places)
+        .map_err(|e| e.to_string())?;
     let changed = outcome.changed();
     // 見張りを待たずに、移した元と、移した先と、書き換えたファイルを読み直す。
     let mut reread = changed.clone();
@@ -347,31 +366,67 @@ fn mv(state: &mut State, worktree: &str, args: &Value) -> Result<(String, Change
     Ok((lines.join("\n"), Some((wt.name.clone(), reread))))
 }
 
-fn command(state: &State, worktree: &str, name: &str, args: &Value) -> Result<String, String> {
+fn command(state: &State, worktree: &str, args: &Value) -> Result<String, String> {
+    let plugin = string_arg(args, "plugin")?;
+    let command = string_arg(args, "command")?;
+    let arguments = match args.get("arguments") {
+        None | Some(Value::Null) => json!({}),
+        Some(v) => v.clone(),
+    };
     let wt = &state.worktrees[worktree];
-    let host = wt
+    if wt.pending.iter().any(|p| p == plugin) {
+        return Err(format!(
+            "プラグイン `{plugin}` は準備中。用意できたら、そのまま呼べる"
+        ));
+    }
+    let manifest = wt
         .host
-        .as_ref()
-        .ok_or_else(|| format!("ツール `{name}` はない"))?;
-    let (plugin, command) = host
-        .manifests()
-        .find_map(|m| {
-            let rest = name.strip_prefix(&m.name)?.strip_prefix('_')?;
-            m.commands
+        .iter()
+        .flat_map(|h| h.manifests())
+        .find(|m| m.name == plugin)
+        .ok_or_else(|| {
+            let names: Vec<String> = wt
+                .host
                 .iter()
-                .any(|c| c.name == rest)
-                .then(|| (m.name.clone(), rest.to_string()))
-        })
-        .ok_or_else(|| format!("ツール `{name}` はない"))?;
+                .flat_map(|h| h.manifests())
+                .filter(|m| !m.commands.is_empty())
+                .map(|m| m.name.clone())
+                .collect();
+            if names.is_empty() {
+                format!("プラグイン `{plugin}` はない。コマンドを持つプラグインはない")
+            } else {
+                format!(
+                    "プラグイン `{plugin}` はない。コマンドを持つプラグイン: {}",
+                    names.join(", ")
+                )
+            }
+        })?;
+    if !manifest.commands.iter().any(|c| c.name == command) {
+        let lines: Vec<String> = manifest
+            .commands
+            .iter()
+            .map(|c| {
+                format!(
+                    "- {}: {}\n  引数: {}",
+                    c.name, c.description, c.input_schema
+                )
+            })
+            .collect();
+        return Err(format!(
+            "プラグイン `{plugin}` にコマンド `{command}` はない。使えるコマンド:\n{}",
+            lines.join("\n")
+        ));
+    }
+    let host = wt.host.as_ref().expect("manifest を見つけた host");
     match host.run_command(
         &wt.root,
         wt.files.as_ref().clone(),
         wt.ws.clone(),
         wt.code.clone(),
         state.others(),
-        &plugin,
-        &command,
-        &args.to_string(),
+        plugin,
+        command,
+        &arguments.to_string(),
     ) {
         Ok(result) => result,
         Err(e) => Err(e.to_string()),

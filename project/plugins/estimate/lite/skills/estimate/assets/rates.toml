@@ -1,0 +1,27 @@
+unit = "人日"
+
+[[phases]]             # 書かなければ 設計、実装、単体テスト の 3 つ
+id = "design"
+label = "設計"
+
+[[phases]]
+id = "impl"
+label = "実装"
+
+[[phases]]
+id = "unit-test"
+label = "単体テスト"
+
+[factors]              # 要件だけ、設計あり、実装ありの順に小さくする
+requirement-only = 1.5
+designed = 1.2
+implemented = 1.0
+
+[kinds.ei-mid]         # 工程ごとの 1 つあたりの工数と、改修の率。当てはまらない工程は 0
+label = "外部入力（中）"
+design = 0.6
+impl = 0.8
+unit-test = 0.6
+modify = 0.5
+ai-hours = 0.5         # AI で作るなら 2 つとも書き、作らないなら 2 つとも書かない
+ai-tokens = 400000

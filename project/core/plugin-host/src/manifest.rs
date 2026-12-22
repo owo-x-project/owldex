@@ -115,6 +115,9 @@ pub struct Manifest {
     pub version: String,
     /// `docs/` の直下に持つディレクトリの名前
     pub directory: Option<String>,
+    /// `directory` を文書の置き場にするか
+    #[serde(default)]
+    pub documents: bool,
     pub attached_forms: Vec<AttachedForm>,
     pub attributes: Vec<String>,
     pub check_scope: CheckScope,
@@ -134,6 +137,7 @@ impl Manifest {
         Self {
             name: info.name,
             version: info.version,
+            documents: info.documents && info.directory.is_some(),
             directory: info.directory,
             attached_forms: info
                 .attached_forms
@@ -274,6 +278,7 @@ mod tests {
             name: "p".to_string(),
             version: "0.1.0".to_string(),
             directory: None,
+            documents: false,
             attached_forms: vec![],
             attributes: vec![],
             check_scope: CheckScope::default(),

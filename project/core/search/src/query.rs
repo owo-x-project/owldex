@@ -51,6 +51,8 @@ pub enum Term {
     Refs(String),
     /// テストか実装のコードから参照されている要件。
     Has(CodeRefKind),
+    /// 正本（`specs`）か、文書の置き場の名前。
+    In(String),
     /// 探す worktree の名前。
     Worktree(String),
 }
@@ -165,6 +167,7 @@ fn term(key: &str, value: &str) -> Result<Option<Term>, QueryError> {
         "under" => "under",
         "refs" => "refs",
         "has" => "has",
+        "in" => "in",
         "worktree" => "worktree",
         _ => return Ok(None),
     };
@@ -175,6 +178,7 @@ fn term(key: &str, value: &str) -> Result<Option<Term>, QueryError> {
         "kind" => Term::Kind(value.parse()?),
         "under" => Term::Under(strip_specs(value).to_string()),
         "refs" => Term::Refs(strip_specs(value).to_string()),
+        "in" => Term::In(value.trim_matches('/').to_string()),
         "has" => Term::Has(match value {
             "test" => CodeRefKind::Test,
             "impl" => CodeRefKind::Impl,
@@ -190,8 +194,15 @@ fn term(key: &str, value: &str) -> Result<Option<Term>, QueryError> {
 }
 
 /// worktree の直下からのパスで書かれていれば、`docs/specs/` からのパスにする。
-pub(crate) fn strip_specs(path: &str) -> &str {
-    path.strip_prefix("docs/specs/").unwrap_or(path)
+/// 置き場のパス（`docs/<置き場>/…`）は `../<置き場>/…` にする。
+pub(crate) fn strip_specs(path: &str) -> std::borrow::Cow<'_, str> {
+    if let Some(rest) = path.strip_prefix("docs/specs/") {
+        return rest.into();
+    }
+    match path.strip_prefix("docs/") {
+        Some(rest) if !rest.is_empty() && rest != "specs" => format!("../{rest}").into(),
+        _ => path.into(),
+    }
 }
 
 enum Token {
@@ -263,6 +274,8 @@ struct Args {
     #[serde(default)]
     has: Option<Many>,
     #[serde(default)]
+    r#in: Option<Many>,
+    #[serde(default)]
     worktree: Option<Many>,
     #[serde(default)]
     not: Option<Box<Args>>,
@@ -292,6 +305,7 @@ impl Args {
             ("under", self.under),
             ("refs", self.refs),
             ("has", self.has),
+            ("in", self.r#in),
             ("worktree", self.worktree),
         ];
         for (key, values) in fields {

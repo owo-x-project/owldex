@@ -16,12 +16,15 @@ fn api_wasm_list_and_export() {
     git(&root, &["add", "-A"]);
     git(&root, &["commit", "-q", "-m", "fixture"]);
     let (mut mcp, _) = Mcp::start(&root);
-    let resources = mcp.request("resources/list", json!({}));
-    assert!(resources.to_string().contains("owldex://guide/api/writing"));
-    let list = mcp.text("api_list", json!({"target":"docs/specs/platform"}));
+    let list = mcp.plugin_text("api", "list", json!({"target":"docs/specs/platform"}));
+    let index = mcp.request("resources/read", json!({ "uri": "owldex://guide/index" }));
+    assert!(
+        index.to_string().contains("owldex://guide/api/writing"),
+        "{index}"
+    );
     assert!(list.contains("/payments"), "{list}");
     assert!(!list.contains("/tools"), "{list}");
-    let detail = mcp.text("api_show", json!({"id":"getPayment"}));
+    let detail = mcp.plugin_text("api", "show", json!({"id":"getPayment"}));
     assert!(detail.contains("responses"), "{detail}");
     let written = mcp.text(
         "export",

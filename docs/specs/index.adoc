@@ -29,7 +29,7 @@ owldex が受け持たないこと::
 * 正本をどう書くか: xref:conventions/index.adoc[正本の規約]
 * 検査は何を確かめるか: xref:check/index.adoc#check.scope[形式と参照だけを確かめる]
 * どんなプラグインがあるか: xref:plugins/index.adoc[公式プラグイン]
-* やめるときはどうするか: xref:detach/index.adoc#detach.handoff[正本と管理データを元の場所で使い続ける]
+* やめるときはどうするか: xref:detach/index.adoc#detach.lite[外すと軽い版に切り替える]
 
 == 文書
 
@@ -46,6 +46,7 @@ owldex が受け持たないこと::
 * xref:development/index.adoc[開発・保守]
 * xref:distribution/index.adoc[配布]
 * xref:example/index.adoc[表示確認]
+* xref:lite/index.adoc[軽い版]
 * xref:plugin-host/index.adoc[プラグインホスト]
 * xref:plugins/index.adoc[公式プラグイン]
 * xref:search/index.adoc[検索]

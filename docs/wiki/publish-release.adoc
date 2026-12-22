@@ -1,0 +1,31 @@
+= リリースを出す
+:description: 本体と公式プラグインの新しい版を公開し、Claude Code へ配布する手順
+:toc: left
+:wiki-type: task
+:wiki-verified: 2026-12-21 ai
+
+満たす条件は xref:../specs/development/requirements.adoc#development.release-complete[成果物が揃ってから公開する] に、ワークフローが行うことは xref:../specs/development/design.adoc[開発・保守の設計] の「リリースの流れ」にある。
+
+== 前提
+
+* 出したい変更が main に入り、main の CI が成功している
+* 本体と公式プラグインの版のうち、変えるものは個別に更新して main に入れてある
+
+== 手順
+
+. GitHub Actions の「本体と公式プラグインのリリース」を開き、main を選んで Run workflow を押す
+. 配布の版（例: `0.2.0`）を入れて実行する。版は `<数>.<数>.<数>` で、前の版より大きくする
+. 実行の終わりまで待つ。ビルドと公開、`release/v<版>` ブランチへの配布情報の書き込み、6 環境での配布物の確認、main への反映が順に動く
+. main に `Release v<版>` のコミットが入ったことを確かめる
+
+== うまくいかないとき
+
+* 途中のジョブが失敗したら、原因を直してから、そのジョブを再実行する。再実行は同じタグとコミットを使う
+* 公開した成果物に直しが要るときは、上書きもタグの付け替えもせず、直してから新しい版を出す
+* main が先に進んだなどで main への反映が止まったら、`release/v<版>` ブランチから main への PR を作って取り込む
+
+== タグを手で push して出すとき
+
+. 対象のコミットに `v<版>` タグを付けて push する。成果物の公開までが動く
+. 公開されたら `mise run release-write <版>` を実行し、`release/v<版>` ブランチを push する
+. GitHub Actions の「リリースの確認」が成功したら、そのブランチを main に入れる

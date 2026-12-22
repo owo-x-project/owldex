@@ -84,7 +84,7 @@ pub fn fix(root: &Path, code: &CodeRefs, registry: &Registry) -> Result<FixOutco
     // 直すたびに読み直す。直しが互いに作り出し合わないので、回数は小さく収まる。
     let mut previous: Vec<Finding> = vec![];
     for _ in 0..1000 {
-        let ws = Workspace::load(root)?;
+        let ws = Workspace::load_with_places(root, &registry.places)?;
         if !ws.has_specs {
             break;
         }
@@ -119,7 +119,11 @@ pub fn fix(root: &Path, code: &CodeRefs, registry: &Registry) -> Result<FixOutco
         }
         fixed.extend(edits.fixed);
     }
-    let remaining = check(&Workspace::load(root)?, code, registry);
+    let remaining = check(
+        &Workspace::load_with_places(root, &registry.places)?,
+        code,
+        registry,
+    );
     Ok(FixOutcome { fixed, remaining })
 }
 
@@ -204,8 +208,8 @@ fn move_requirements(ws: &Workspace) -> Edits {
         }
         let req_path = node.file_path("requirements.adoc");
 
-        // 移す要件を指す参照を書き換える。
-        for doc in &ws.documents {
+        // 移す要件を指す、正本と文書の置き場の文書の参照を書き換える。
+        for doc in ws.documents.iter().chain(ws.place_documents()) {
             let mut refs: Vec<_> = doc
                 .references
                 .iter()
@@ -301,7 +305,7 @@ fn move_requirements(ws: &Workspace) -> Edits {
 fn moved_references(ws: &Workspace) -> Edits {
     let homes = requirement_homes(ws);
     let mut edits = Edits::default();
-    for doc in &ws.documents {
+    for doc in ws.documents.iter().chain(ws.place_documents()) {
         let mut refs: Vec<_> = doc
             .references
             .iter()

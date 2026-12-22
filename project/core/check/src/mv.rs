@@ -62,14 +62,16 @@ enum Moving {
 /// 移したものの中の要件の ID、正本の中の参照のパスとアンカー、元の親と新しい親の `index.adoc` のリンク、
 /// コードの `owldex-test:` と `owldex-impl:` のコメントの ID を書き換える。
 /// `code` は `root` のコードからの参照。
+/// `places` は文書の置き場の名前で、置き場の文書の中の、移したものへの参照も書き換える。
 pub fn move_path(
     root: &Path,
     code: &CodeRefs,
     from: &str,
     to: &str,
+    places: &[String],
 ) -> Result<MoveOutcome, MoveError> {
     let refuse = |m: String| Err(MoveError::Refused(m));
-    let ws = Workspace::load(root)?;
+    let ws = Workspace::load_with_places(root, places)?;
     let from = from.trim_end_matches('/');
     let to = to.trim_end_matches('/');
     let (Some(src), Some(dst)) = (in_specs(from), in_specs(to)) else {
@@ -157,7 +159,7 @@ pub fn move_path(
 
     // 文書ごとに書き換える。キーは移した先の `docs/specs/` からのパス。
     let mut files: BTreeMap<String, (Vec<String>, bool)> = BTreeMap::new();
-    for doc in &ws.documents {
+    for doc in ws.documents.iter().chain(ws.place_documents()) {
         let new_path = map(&doc.path).unwrap_or_else(|| doc.path.clone());
         let skip = if doc.path == old_parent_index {
             &dropped

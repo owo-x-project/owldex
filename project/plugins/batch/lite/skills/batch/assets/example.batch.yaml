@@ -1,0 +1,20 @@
+version: 1
+jobs:
+  - id: expire-sessions
+    name: 期限切れセッション削除
+    description: 有効期限を過ぎたセッションを削除する
+    trigger:
+      type: cron
+      expression: "0 3 * * *"
+      timezone: Asia/Tokyo
+    effects: 期限切れセッションを削除する
+    completion: 対象の削除が完了する
+    timeout: 300s
+    concurrency: forbid
+    idempotent: true
+    retry:
+      maxAttempts: 3
+      interval: 60s
+    failure:
+      notification: 運用監視に通知する
+      recovery: 原因解消後に再実行する

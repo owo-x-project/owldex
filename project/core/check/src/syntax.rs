@@ -7,6 +7,29 @@ use crate::{CORE_ATTRIBUTES, Finding, Registry, spec_path};
 pub const TOC_RULE: &str = "toc-left";
 
 pub fn check(ws: &Workspace, registry: &Registry, out: &mut Vec<Finding>) {
+    // 置き場の文書は、パーサーの警告とタイトルだけを確かめる。属性は置き場のプラグインが確かめる。
+    for doc in ws.place_documents() {
+        let path = spec_path(&doc.path);
+        for w in &doc.warnings {
+            if w.kind != WarningKind::Other {
+                continue;
+            }
+            out.push(Finding::error(
+                path.clone(),
+                w.pos,
+                "parser-warning",
+                format!("パーサーの警告: {}", w.message),
+            ));
+        }
+        if doc.title.is_none() {
+            out.push(Finding::error(
+                path.clone(),
+                Pos::new(1, 1),
+                "missing-title",
+                "文書の頭に `= タイトル` がない".to_string(),
+            ));
+        }
+    }
     for doc in &ws.documents {
         let path = spec_path(&doc.path);
         for w in &doc.warnings {

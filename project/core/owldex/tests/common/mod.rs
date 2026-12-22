@@ -346,6 +346,42 @@ pub fn estimate_repo(name: &str) -> (PathBuf, PathBuf, String) {
     (main, wt, wt_name)
 }
 
+/// 公式プラグイン `wiki` の wasm。
+pub fn wiki_wasm() -> PathBuf {
+    if let Some(path) = std::env::var_os("OWLDEX_TEST_WIKI_WASM") {
+        return PathBuf::from(path);
+    }
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/wiki");
+    build_plugin(&dir, &dir.join("target"), "owldex_plugin_wiki.wasm")
+}
+
+/// `daemon` の fixture に `wiki` を宣言し、wiki の文書を置いてコミットする。
+/// `docs/wiki/aws/rotate-key.adoc` は正本の要件 `a.one` と、同じ置き場の文書のアンカーを指す。
+pub fn wiki_repo(name: &str) -> PathBuf {
+    let root = git_repo("daemon", name);
+    std::fs::copy(wiki_wasm(), root.join("wiki.wasm")).unwrap();
+    std::fs::write(
+        root.join("docs/owldex.toml"),
+        "[plugins.wiki]\npath = \"wiki.wasm\"\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(root.join("docs/wiki/aws")).unwrap();
+    std::fs::write(
+        root.join("docs/wiki/aws/rotate-key.adoc"),
+        "= キーを入れ替える\n:description: アクセスキーを止めずに入れ替える\n:toc: left\n:wiki-type: task\n:wiki-verified: 2026-12-21 human\n\n== 手順\n\n. 新しいキーを作る\n. xref:../../specs/a/index.adoc#a.one[一つめ] を満たすことを確かめる\n. xref:limits.adoc#quota[上限] を見る\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("docs/wiki/aws/limits.adoc"),
+        "= 呼び出しの上限\n:description: API の呼び出しの上限\n:toc: left\n:wiki-type: reference\n:wiki-stale-after: 2000-01-01\n\n[#quota]\n== 上限\n\n1 時間に 5,000 回まで。\n",
+    )
+    .unwrap();
+    git(&root, &["add", "-A"]);
+    git(&root, &["add", "-f", "wiki.wasm"]);
+    git(&root, &["commit", "-q", "-m", "wiki"]);
+    root
+}
+
 /// host が渡すものを書き出す、テスト用のプラグインの wasm。
 pub fn probe_wasm() -> PathBuf {
     let core = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
@@ -470,6 +506,18 @@ impl Mcp {
     }
 
     pub fn start_with_release(project: &Path, release: &str) -> (Self, serde_json::Value) {
+        let (mut mcp, init) = Self::start_cold_with_release(project, release);
+        // つなぐときは常駐プロセスを待たないので、一度ツールを呼んで、常駐プロセスが動くのを待つ。
+        let _ = mcp.call("check", serde_json::json!({}));
+        (mcp, init)
+    }
+
+    /// `initialize` だけを済ませ、常駐プロセスが動くのを待たない。
+    pub fn start_cold(project: &Path) -> (Self, serde_json::Value) {
+        Self::start_cold_with_release(project, env!("CARGO_PKG_VERSION"))
+    }
+
+    fn start_cold_with_release(project: &Path, release: &str) -> (Self, serde_json::Value) {
         use std::io::BufRead;
         let mut child = Command::new(env!("CARGO_BIN_EXE_owldex"))
             .arg("mcp")
@@ -568,6 +616,26 @@ impl Mcp {
     pub fn text(&mut self, tool: &str, args: serde_json::Value) -> String {
         let (text, is_error) = self.call(tool, args);
         assert!(!is_error, "{tool}: {text}");
+        text
+    }
+
+    /// プラグインのコマンドを `plugin` のツールで呼び、結果の文字列と、誤りかを返す。
+    pub fn plugin(
+        &mut self,
+        plugin: &str,
+        command: &str,
+        args: serde_json::Value,
+    ) -> (String, bool) {
+        self.call(
+            "plugin",
+            serde_json::json!({ "plugin": plugin, "command": command, "arguments": args }),
+        )
+    }
+
+    /// プラグインのコマンドを呼び、誤りでない結果の文字列を返す。
+    pub fn plugin_text(&mut self, plugin: &str, command: &str, args: serde_json::Value) -> String {
+        let (text, is_error) = self.plugin(plugin, command, args);
+        assert!(!is_error, "{plugin} {command}: {text}");
         text
     }
 

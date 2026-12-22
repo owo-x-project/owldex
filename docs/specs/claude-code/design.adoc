@@ -38,56 +38,60 @@ Claude Code プラグインは `project/claude-code/` に置き、リポジト�
 |===
 
 [#mcp-declaration]
-== MCP サーバーは、フックが置いた実行ファイルを直接起動する
+== MCP サーバーは、版が上がっても変わらない場所の実行ファイルを直接起動する
 
 Claude Code プラグインの MCP サーバーの宣言は、全 OS で 1 つだけ書き、次の形にする。
 
 [source,json]
 ----
 "owldex": {
-  "command": "${CLAUDE_PLUGIN_DATA}/<版>/owldex",
+  "command": "${CLAUDE_PLUGIN_DATA}/owldex",
   "args": ["mcp"],
-  "env": { "OWLDEX_RELEASE_VERSION": "<版>" }
+  "env": {
+    "OWLDEX_RELEASE_VERSION": "<版>",
+    "OWLDEX_PLUGIN_ROOT": "${CLAUDE_PLUGIN_ROOT}"
+  }
 }
 ----
 
 `<版>` には、起動スクリプトと同じく、リリースのときに配布の版を書き込む。本体の版とは独立する。
+`command` のパスには版を入れず、版が上がっても宣言の指す場所を変えない。
 
-`command` は、起動スクリプトを通さず、起動時のフックが置いた実行ファイルを直接指す（xref:../distribution/design.adoc#mcp-copy[MCP サーバー用に、プラグインのデータ用の場所にも置く] を参照）。
+`command` は、起動スクリプトを通さず、版のつかない置き場の実行ファイルを直接指す（xref:../distribution/design.adoc#mcp-copy[MCP サーバー用に、版が上がっても変わらない場所にも置く] を参照）。
 MCP サーバーの宣言は引数の配列の形で、Windows ではこの形で `.cmd` の起動スクリプトを起動できない。
 実行ファイルなら、全 OS で同じ宣言で起動できる。
 Windows では、拡張子のないパスを起動すると `.exe` が補われ、`owldex.exe` が起動する。
+`OWLDEX_PLUGIN_ROOT` は、置いた実行ファイルの版が宣言の版と違うときに、起動スクリプトに入れたチェックサムを読むのに使う。
 
 [#mcp-session]
-== MCP サーバーがつないでいる間をセッションとする
+== MCP サーバーは何も待たずにつながり、つないでいる間をセッションとする
 
-Claude Code は MCP サーバーを起動時のフックと並んで起動し、どちらが先かは決まっていない。
-MCP サーバー用の置き場に実行ファイルがまだないうちに起動すると、そのセッションの MCP サーバーは起動に失敗する。
-起動時のフックは、実行ファイルを MCP サーバー用の置き場に新しく置いたときに、`/mcp` で owldex を選んで Reconnect するようユーザーに示す。
-Claude Code は、起動に失敗したプラグインの MCP サーバーに、起動し直しても 15 分は接続し直さないので、起動し直すことは示さない。
-これが起きるのは、初めて使うときと、プラグインの版が上がったあとの最初の起動のときである。
+MCP サーバーは、Claude Code に見せる指示文、ツールの一覧、リソースの一覧を固定で持ち、つなぐときに何も待たずに返す。
+常駐プロセスに頼むのは、ツールの呼び出しだけとする。
+リポジトリが大きく、常駐プロセスの読み込みに時間がかかっても、つなぐのは常駐プロセスを待たない。
 
 `owldex mcp` は次の順に動く。
 
-. `CLAUDE_PROJECT_DIR` を含む worktree の直下と、git の共通ディレクトリを決める。
-. 常駐プロセスが動いていなければ起動し、対象の worktree の SSE を開く（xref:../workspace/design.adoc[常駐と worktree の設計] を参照）。
-. 標準入出力の JSON-RPC で Claude Code と話し、ツールの一覧と呼び出しを常駐プロセスの HTTP に取り次ぐ。
-. Claude Code とつないだときに、常駐プロセスからツールの一覧、指示文、リソースの一覧を受け取り、つないでいる間はそれを返す。
-. SSE が切れたら（常駐プロセスが異常終了したら）、常駐プロセスを起動し直してつなぎ直す。
+. 版のつかない置き場から起動され、置いた実行ファイルの版が宣言の版と違えば、宣言の版の実行ファイルを用意して、それを起動し直す（xref:../distribution/design.adoc#mcp-copy[MCP サーバー用に、版が上がっても変わらない場所にも置く] を参照）。
+. 裏のスレッドで、`CLAUDE_PROJECT_DIR` を含む worktree の直下と、git の共通ディレクトリを決め、常駐プロセスが動いていなければ起動し、対象の worktree の SSE を開く（xref:../workspace/design.adoc[常駐と worktree の設計] を参照）。git のリポジトリの外か、owldex が導入されていなければ、導入されるのを待つ。
+. 標準入出力の JSON-RPC で Claude Code と話す。指示文、ツールの一覧、リソースの一覧は自分で返し、リソースの中身は読まれたときに作り、ツールの呼び出しだけを常駐プロセスの HTTP に取り次ぐ。ツールの呼び出しは、ほかの要求を待たせないよう並べて処理する。
+. 常駐プロセスに届かない呼び出しは、常駐プロセスを起動してから、もう一度だけ頼む。届いたのに失敗した呼び出しは、二重に処理しないよう頼み直さない。owldex が導入されていなければ、ツールは導入されていないことを返す。
+. SSE が切れたら（常駐プロセスが異常終了したら）、常駐プロセスを起動し直してつなぎ直す。つなげなければ、1 秒から 30 秒まで間を延ばしながら試し続け、MCP サーバーは終わらない。常駐プロセスは何もなくても 15 秒ごとに空の知らせを送るので、60 秒何も届かなければ切れたとみなす。
 . Claude Code が終わって標準入力が閉じたら、接続を切って終わる。
 
-常駐プロセスは、この接続が続いている間をセッションとみなす。
+常駐プロセスは、SSE の接続が続いている間をセッションとみなす。
 
-ツールの一覧、指示文、リソースの一覧を途中で変えないので、Claude Code に一覧が変わったことを知らせない。
+プラグインの増減は、ツールの呼び出しの結果と、リソースの一覧と中身にだけ表れる。
+指示文とツールの一覧は変わらず、リソースの一覧は求められたときの状態から作るので、一覧が変わったことは知らせない。
 
 MCP サーバーは、JSON-RPC と、常駐プロセスへの HTTP を、標準ライブラリと `serde_json` で読み書きする。
 
-満たす要件: xref:requirements.adoc#claude-code.mcp-session[MCP サーバーがつないでいる間をセッションとする]、xref:requirements.adoc#claude-code.restart-on-plugin-change[有効なプラグインの変更は起動し直して反映する]
+満たす要件: xref:requirements.adoc#claude-code.mcp-always-connects[MCP サーバーはいつでもすぐにつながる]、xref:requirements.adoc#claude-code.mcp-session[MCP サーバーがつないでいる間をセッションとする]、xref:requirements.adoc#claude-code.runtime-plugin-change[有効なプラグインの変更は起動し直さずに反映する]
 
 [#tools]
 == ファイルを書くツールは `export` と `mv` だけにする
 
-本体のツールと、有効なプラグインのコマンドを `<プラグインの名前>_<コマンド>` の名前（例: `plan_ls`）で出す。
+本体のツールと、有効なプラグインのコマンドを呼ぶ入り口の `plugin` を出す。ツールの一覧は、有効なプラグインによらず変わらない。
 ツールの説明は、何をするかを一文で書き、引数の細部は引数の説明に書く。説明の文末に「。」を付けない。
 本体のツールの説明は、次の文面とする。
 
@@ -100,7 +104,12 @@ include::../../../project/core/owldex/src/daemon/tools.rs[tag=tools]
 `mv` は常駐プロセスで処理する。
 
 引数の説明では、ノードという語を使わず、`docs/specs/` からのパスやディレクトリで書く。
-`export` の `format` は有効なプラグインの書き出しの形式から選ぶ値とし、選べる値とその説明を引数の説明に載せる。
+`export` の `format` は文字列で受け取る。使える形式とその説明は `owldex://guide/index` に載せ、使えない形式を渡されたら、使える形式とその説明を誤りとして返す。
+
+`plugin` は、プラグインの名前、コマンドの名前、コマンドの引数を受け取り、そのプラグインのコマンドを呼ぶ。
+呼べるコマンドとその説明は `owldex://guide/index` に載せる。
+ないプラグインを渡されたらコマンドを持つプラグインの名前を、ないコマンドを渡されたらそのプラグインのコマンドの説明と引数の JSON Schema を、誤りとして返す。
+宣言されていて、まだ用意できていないプラグインを渡されたら、準備中であることを誤りとして返す。
 
 ツールは常駐プロセスのメモリ上の文書モデルで答える。
 
@@ -114,6 +123,7 @@ include::../../../project/core/owldex/src/daemon/tools.rs[tag=tools]
 起動時などのフックの `additionalContext` に、本体と有効なプラグインの要約とインデクスを載せる。MCP サーバーの指示文は固定とし、フックで案内を受け取っていないときは `owldex://guide/index` を読むよう示す。
 インデクスは、何をするときに何を読むかの組の並びとする。読むものは、リソースか、リポジトリの中のファイルとする。
 案内の全体は `owldex://guide/index`、書き方の中身は個別の MCP リソースとして出す。
+案内には、宣言されていて、まだ用意できていないプラグインも、準備中として載せる。AI はそのプラグインがあることを知り、用意できたら、起動し直さずに呼べる。
 
 フックで渡す案内と `owldex://guide/index` は次の形とする。
 
@@ -124,6 +134,18 @@ include::../../../project/core/owldex/src/daemon/tools.rs[tag=tools]
 
 [<プラグインの名前>] <要約>
 - <何をするとき>は、<読むもの> を読んでから進める
+- コマンド `<コマンドの名前>`（plugin のツールで呼ぶ）: <コマンドの説明>
+- 書き出しの形式 `<形式の名前>`: <形式の説明>
+
+[<準備中のプラグインの名前>] 準備中。用意できると owldex://guide/index に案内が載り、そのまま使えるようになる
+----
+
+要約のないプラグインでも、コマンドか書き出しの形式があれば、`[<プラグインの名前>]` の見出しの下に並べる。
+準備中のプラグインの行は、次の文面から作る。
+
+[source,rust]
+----
+include::../../../project/core/owldex/src/guide.rs[tag=pending]
 ----
 
 Claude Code のフックの `additionalContext` に収めるため、UTF-16 の単位で 9,000 を超える案内は本体の案内と `owldex://guide/index` を読む指示に替える。本体の案内も収まらなければ固定の MCP 指示文を返す。
@@ -167,7 +189,8 @@ include::../../../project/core/owldex/src/guide.rs[tag=code]
 ----
 
 リソースの名前は、本体のものを `owldex://guide/<名前>`、プラグインのものを `owldex://guide/<プラグインの名前>/<名前>` とする。
-リソースの一覧には、名前と、`<何をするとき>に読む` という説明を載せ、中身は `text/plain` の文字列で返す。
+リソースの一覧には、本体の書き方と `owldex://guide/index` と、求められたときに用意できているプラグインの書き方を、名前と `<何をするとき>に読む` という説明を付けて載せる。プラグインの書き方は、`owldex://guide/{plugin}/{name}` のリソースのテンプレートでも示す。テンプレートから URI を作って読むかはクライアントによるので、一覧にも載せる。一覧が変わっても、変わったことは知らせない。
+リソースの中身は、読まれたときに、その worktree の宣言と、取得元とコンパイルの記録が宣言に合う manifest から作り、`text/plain` の文字列で返す。MCP サーバーが自分で作り、常駐プロセスに頼まない。
 
 満たす要件: xref:requirements.adoc#claude-code.mcp-instructions[有効なプラグインに応じた案内を渡す]、xref:requirements.adoc#claude-code.writing-rules[正本の書き方を AI に教える]
 
@@ -185,27 +208,18 @@ include::../../../project/core/owldex/src/guide.rs[tag=code]
 
 |`SessionStart`
 |`session-start`
-|実行ファイルの取得は起動スクリプトが済ませる。実行ファイルを MCP サーバー用の置き場に置き、新しく置いたときは、`systemMessage` でユーザーに、`additionalContext` で AI に、`/mcp` でつなぎ直すよう示す。宣言されたプラグインの取得とコンパイルを済ませ（xref:../plugin-host/design.adoc#fetch[取得は、手元にないか、取得元が変わったときだけ行う]）、失敗したら `systemMessage` でユーザーに示す。用意できた manifest から案内を渡す。`source` が `compact` または `clear` のときは取得・コンパイルをせず、宣言と取得元が合う manifest の記録から案内を渡す
+|実行ファイルの取得は起動スクリプトが済ませる。実行ファイルを MCP サーバー用の置き場に置く。置けなければ `systemMessage` でユーザーに示す。つなぎ直すようには示さない。プラグインの取得とコンパイルは待たず（常駐プロセスが裏で行う。xref:../plugin-host/design.adoc#fetch[取得は、手元にないか、取得元が変わったときだけ行う]）、宣言と取得元とコンパイルの記録が合う manifest と、準備中のプラグインから案内を渡す
 
 |`SubagentStart`
 |`subagent-start`
-|取得済みの manifest から案内を組み立て、サブエージェントに渡す
+|`session-start` と同じ案内を組み立て、サブエージェントに渡す
 
 |`PostToolUse`（`Edit\|Write\|Read\|Bash`）
 |`post-tool`
 |ツールが書いたか読んだファイルが `docs/` の配下にあれば検査し、見つけた問題を `additionalContext` で AI に返す。直さない
 |===
 
-圧縮後、会話を消した後、サブエージェントの起動時にキャッシュを利用できないプラグインがあれば、その名前を `systemMessage` でユーザーに、`additionalContext` で AI に示す。宣言を読めない場合も知らせる。取得やコンパイルは行わず、利用できる案内は引き続き渡す。
-
-圧縮後などに宣言が変わっていたら、MCP のリソースの一覧とは一致しないことがある。有効なプラグインを変えたら Claude Code を起動し直す。MCP のリソースは接続時の一覧を維持する。
-
-`session-start` が MCP サーバーの実行ファイルを新しく置いたときに AI に返す文面は、次のとおりとする。
-
-[source,rust]
-----
-include::../../../project/core/owldex/src/main.rs[tag=session-start]
-----
+どのフックも取得やコンパイルをしない。宣言を読めなければ、その旨を `systemMessage` でユーザーに、`additionalContext` で AI に示し、本体の案内は引き続き渡す。
 
 `post-tool` は次の順に動く。
 

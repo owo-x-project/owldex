@@ -51,7 +51,7 @@ MCP サーバーと `owldex webui` は、つなぐ前に `daemon.json` の配布
 
 つないでいた古い版の MCP サーバーは、接続が切れるとつなぎ直し、新しい版の常駐プロセスを使う。
 常駐プロセスの `/api/` の形は版を跨いで保たないので、形が変わっていれば、古い版のセッションのツールの呼び出しは失敗しうる。
-古い版のセッションは、最初につないだときのツールの一覧と指示文を持ったままになる。どちらも Claude Code を起動し直せば直る。
+Claude Code を起動し直せば直る。
 
 版は番号の大小だけで比べる。手元でビルドし直しても版の番号が同じなら、入れ替わらない。
 
@@ -68,12 +68,6 @@ MCP サーバーと `owldex webui` は、つなぐ前に `daemon.json` の配布
 
 |`/events`、`/w/<名前>/events`
 |対象 worktree の SSE。開いている間を MCP サーバーか UI の接続とする。ファイルが変わったこと（`changed`）と、worktree が加わったか消えたこと（`worktrees`）を知らせる
-
-|`/api/tools`
-|MCP のツールの一覧、サーバーの指示文、リソースの一覧を返す
-
-|`/api/resource`
-|MCP のリソースの中身を返す
 
 |`/api/call`
 |MCP のツールを呼ぶ
@@ -131,7 +125,7 @@ submodule の中のパスを git が無視するかは、その submodule の中
 |ファイル |扱い
 
 |`docs/owldex.toml`
-|その worktree のプラグインを読み直し、その worktree をすべて検査し直す。設定がなくなったら、その worktree の監視と接続を終了する。つないでいる MCP サーバーのツールの一覧、指示文、リソースの一覧は変えない（xref:../claude-code/design.adoc[Claude Code との統合の設計] を参照）
+|その worktree のプラグインを読み直し、その worktree をすべて検査し直す。まだ用意できていないプラグインは裏で用意させ、用意できたらまた読み直す（xref:../plugin-host/design.adoc#fetch[取得は、手元にないか、取得元が変わったときだけ行う] を参照）。設定がなくなったら、その worktree の監視と接続を終了する。MCP サーバーが Claude Code に見せるものは変わらない（xref:../claude-code/design.adoc[Claude Code との統合の設計] を参照）
 
 |`docs/` の配下のほかのファイル
 |文書モデルの中でそのファイルを読み直すか消し、検査し直す（xref:../check/index.adoc#check.speed[すぐに結果を返す] を参照）

@@ -1,0 +1,4 @@
+= 締め日と請求の流れ
+:description: 取引先ごとの締め日と、請求書を出すまでの業務の流れ
+:toc: left
+:wiki-type: concept

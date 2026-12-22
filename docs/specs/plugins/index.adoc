@@ -44,6 +44,10 @@
 |`batch`
 |付随ファイル `*.batch.yaml`
 |定期処理と非同期ジョブの契約管理。xref:batch/index.adoc[バッチ・非同期ジョブ] を参照
+
+|`wiki`
+|`docs/wiki/`（文書の置き場）
+|繰り返し使う手順と、あるべき姿に関わらない知識の管理。xref:wiki/index.adoc[wiki] を参照
 |===
 
 == ノード
@@ -57,3 +61,4 @@
 * xref:events/index.adoc[イベント]
 * xref:pdf/index.adoc[PDF]
 * xref:plan/index.adoc[作業計画]
+* xref:wiki/index.adoc[wiki]

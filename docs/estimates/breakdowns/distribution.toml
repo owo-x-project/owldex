@@ -14,6 +14,10 @@ small-mechanism = 2
 note = "起動時のフックで取得を済ませる。フックそのものは Claude Code の要件で数える"
 small-mechanism = 1
 
+["distribution.mcp-always-current"]
+note = "版のつかない置き場と、宣言の版と違うときに MCP サーバーが自分で取得して確かめて起動し直す仕組み"
+small-mechanism = 1
+
 ["distribution.no-stale-versions"]
 note = "使われていない版だけを消す片付け"
 small-mechanism = 1

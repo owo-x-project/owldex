@@ -27,10 +27,11 @@ pub use declaration::{
     Declaration, OFFICIAL_PLUGINS, Source, parse as parse_declarations, read_declarations,
 };
 
+static RELEASE_VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
 /// 配布の版。実行ファイルの版とは独立し、起動スクリプトと MCP の宣言が渡す。
 pub fn release_version() -> &'static str {
-    static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    VERSION.get_or_init(|| {
+    RELEASE_VERSION.get_or_init(|| {
         let value = std::env::var("OWLDEX_RELEASE_VERSION").unwrap_or_default();
         if valid_release_version(&value) {
             value
@@ -40,7 +41,22 @@ pub fn release_version() -> &'static str {
     })
 }
 
-fn valid_release_version(value: &str) -> bool {
+/// `url` から本文を取得する。プラグインの取得と同じく、プロキシの環境変数と OS の証明書ストアを使う。
+/// 誤りは原因の説明。MCP サーバーが自分の実行ファイルを取得するときに使う。
+pub fn download(url: &str, timeout: std::time::Duration) -> Result<Vec<u8>, String> {
+    fetch::fetch(url, timeout)
+}
+
+/// 環境変数の配布の版を使わず、`version` をこのプロセスの配布の版にする。版を読む前に呼ぶ。
+/// MCP サーバーが宣言の版の実行ファイルを用意できず、置いてある版のまま動くときに使う。
+pub fn use_release_version(version: &str) {
+    if valid_release_version(version) {
+        let _ = RELEASE_VERSION.set(version.to_string());
+    }
+}
+
+/// 配布の版の形（`0.4.2` のような 3 つの数）か。
+pub fn valid_release_version(value: &str) -> bool {
     let parts: Vec<_> = value.split('.').collect();
     parts.len() == 3
         && parts.iter().all(|p| {
@@ -429,6 +445,33 @@ impl PluginHost {
         store.remove_unused();
         check_conflicts(this.manifests())?;
         Ok(this)
+    }
+
+    /// 用意できているプラグインだけを読み込み、通信しない。取得かコンパイルがまだのプラグインは読み込まず、
+    /// その名前を返す。パスの宣言は手元にあるので、要ればここでコンパイルする。常駐プロセスが使う。
+    // owldex-impl: plugin-host.runtime-change
+    pub fn load_ready(root: &Path) -> Result<(Self, Vec<String>), Error> {
+        let declarations = read_declarations(root)?;
+        let mut this = Self::empty()?;
+        let store = cache::Store::new(root);
+        let mut plugins = vec![];
+        let mut pending = vec![];
+        for decl in &declarations {
+            let ready =
+                matches!(decl.source, Source::Path(_)) || store.cached_manifest(decl).is_some();
+            if !ready {
+                pending.push(decl.name.clone());
+                continue;
+            }
+            let (manifest, component) = store.prepare(&this, decl)?;
+            plugins.push(Plugin {
+                manifest,
+                component,
+            });
+        }
+        this.plugins = Arc::new(plugins);
+        check_conflicts(this.manifests())?;
+        Ok((this, pending))
     }
 
     pub fn plugins(&self) -> &[Plugin] {
@@ -1019,6 +1062,7 @@ mod tests {
             name: name.to_string(),
             version: "0.1.0".to_string(),
             directory: None,
+            documents: false,
             attached_forms: vec![],
             attributes: vec![],
             check_scope: CheckScope::default(),

@@ -1,6 +1,6 @@
 {
   "name": "owldex-lite-batch",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "owldex の実行ファイルなしで、バッチと非同期ジョブの定義の書き方を案内し、編集の直後に形と依存を確かめる",
   "author": {
     "name": "owoDra"

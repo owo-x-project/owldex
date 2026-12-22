@@ -1,6 +1,6 @@
 {
   "name": "owldex-lite-database",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "owldex の実行ファイルなしで、DBML の DB 定義の書き方を案内し、編集の直後にテーブルと参照を確かめる",
   "author": {
     "name": "owoDra"

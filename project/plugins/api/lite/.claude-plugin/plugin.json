@@ -1,6 +1,6 @@
 {
   "name": "owldex-lite-api",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "owldex の実行ファイルなしで、OpenAPI の API 定義の書き方を案内し、編集の直後に定義と参照を確かめる",
   "author": {
     "name": "owoDra"

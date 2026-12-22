@@ -10,7 +10,7 @@
 * AI はどのツールを使えるか: xref:design.adoc#tools[ファイルを書くツールは `export` と `mv` だけにする]
 * AI に何をいつ読ませるか: xref:design.adoc#guides[要約はフックで渡し、書き方はリソースで読ませる]
 * 編集した後に何が返るか: xref:design.adoc#hooks[フックで案内を渡し、編集の直後に検査の結果を返す]
-* MCP サーバーはいつつながり、切れたらどうなるか: xref:design.adoc#mcp-session[MCP サーバーは何も待たずにつながり、つないでいる間をセッションとする]
+* MCP サーバーはいつつながり、切れたらどうなるか: xref:design.adoc#mcp-session[MCP サーバーは常駐プロセスを待たずにつながり、つないでいる間をセッションとする]
 * 人はどのコマンドを打てるか: xref:design.adoc#human-commands[人が打つコマンド]
 
 == 文書

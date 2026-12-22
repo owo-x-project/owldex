@@ -4,6 +4,12 @@
 
 owldex を開発し、配布物を作成して確認するための仕組みを扱う。利用者に提供する配布の仕様は xref:../distribution/index.adoc[配布] に置く。
 
+== 知りたいこと
+
+* リリースはどう進めるか: xref:design.adoc#release[リリースは、下書きに揃えて検証してから公開する]
+* CI は何を省き、何を必ず動かすか: xref:design.adoc#ci[CI は、変更のある対象だけを検証する]
+* 前のリリースのものを使うのはどんなときか: xref:design.adoc#reuse[変更のない成果物は、前のリリースのものを使う]
+
 == 文書
 
 * xref:requirements.adoc[要件]

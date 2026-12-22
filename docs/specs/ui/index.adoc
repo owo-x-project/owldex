@@ -2,7 +2,17 @@
 :description: 正本を閲覧する Web の UI
 :toc: left
 
-常駐プロセスが localhost で配信する、正本を閲覧するための UI。
+常駐プロセスが localhost で配信する、正本を閲覧、検索し、差分を見るための Web の UI。
+検索の条件の書き方は xref:../search/index.adoc[検索] に、プラグインが表示を渡す形は xref:../plugin-host/index.adoc[プラグインホスト] にある。
+
+== 知りたいこと
+
+* 画面のどこに何があるか: xref:design.adoc#screen[画面]
+* URL は何を表すか: xref:design.adoc#url[URL]
+* 差分をどう見るか: xref:design.adoc#diff[差分は、描画した文書の上か、ソースで見せる]
+* ファイルが変わったら表示はどうなるか: xref:design.adoc#partial-update[移動と更新では、変わる所だけを差し替える]
+* UI から何を書き出せるか: xref:design.adoc#export[書き出しは小窓で形式と対象を選び、ダウンロードで渡す]
+* プラグインの表示はどこに出るか: xref:design.adoc#plugin-placement[プラグインの表示は画面の 4 か所に置く]
 
 == 文書
 

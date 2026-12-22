@@ -2,7 +2,12 @@
 :description: MCP サーバーの宣言と起動、ツール、フック、人が打つコマンド
 :toc: left
 
-== プラグインの構成
+起動時のフックが、実行ファイルを用意し、正本の書き方の案内を AI に渡す。
+MCP サーバーは、AI からのツールの呼び出しを常駐プロセスに取り次ぐ。
+編集の直後のフックが、検査で見つけた問題を AI に返す。
+
+[#plugin-files]
+== プラグインに入れるファイル
 
 Claude Code プラグインは `project/claude-code/` に置き、リポジトリの直下の `.claude-plugin/marketplace.json` が相対パスでこれを指す。
 
@@ -17,7 +22,7 @@ Claude Code プラグインは `project/claude-code/` に置き、リポジト�
 |起動スクリプト（xref:../distribution/design.adoc[配布の設計] を参照）。Claude Code は `bin/` を Bash の `PATH` に足すので、人は `! owldex <コマンド>` と打てる
 
 |`hooks/hooks.json`
-|フックの定義（下の「フック」を参照）と、hooks の module の指定（下の「ステータスライン」を参照）
+|フックの定義（xref:#hooks[フックで案内を渡し、編集の直後に検査の結果を返す] を参照）と、hooks の module の指定（xref:#statusline[ステータスラインには、人が設定した出力の下に URL を足す] を参照）
 
 |`hooks/statusline.tsx`
 |ステータスラインに UI の URL を出す hooks の module
@@ -32,7 +37,8 @@ Claude Code プラグインは `project/claude-code/` に置き、リポジト�
 |MCP サーバーの宣言
 |===
 
-== MCP サーバーの宣言
+[#mcp-declaration]
+== MCP サーバーは、版が上がっても変わらない場所の実行ファイルを直接起動する
 
 Claude Code プラグインの MCP サーバーの宣言は、全 OS で 1 つだけ書き、次の形にする。
 
@@ -51,13 +57,14 @@ Claude Code プラグインの MCP サーバーの宣言は、全 OS で 1 つ�
 `<版>` には、起動スクリプトと同じく、リリースのときに配布の版を書き込む。本体の版とは独立する。
 `command` のパスには版を入れず、版が上がっても宣言の指す場所を変えない。
 
-`command` は、起動スクリプトを通さず、版のつかない置き場の実行ファイルを直接指す（xref:../distribution/design.adoc[配布の設計] の「MCP サーバー用の置き場」を参照）。
+`command` は、起動スクリプトを通さず、版のつかない置き場の実行ファイルを直接指す（xref:../distribution/design.adoc#mcp-copy[MCP サーバー用に、版が上がっても変わらない場所にも置く] を参照）。
 MCP サーバーの宣言は引数の配列の形で、Windows ではこの形で `.cmd` の起動スクリプトを起動できない。
 実行ファイルなら、全 OS で同じ宣言で起動できる。
 Windows では、拡張子のないパスを起動すると `.exe` が補われ、`owldex.exe` が起動する。
 `OWLDEX_PLUGIN_ROOT` は、置いた実行ファイルの版が宣言の版と違うときに、起動スクリプトに入れたチェックサムを読むのに使う。
 
-== MCP サーバーの起動とセッション
+[#mcp-session]
+== MCP サーバーは常駐プロセスを待たずにつながり、つないでいる間をセッションとする
 
 MCP サーバーは、Claude Code に見せる指示文、ツールの一覧、リソースの一覧を固定で持ち、つなぐときに何も待たずに返す。
 常駐プロセスに頼むのは、ツールの呼び出しだけとする。
@@ -65,25 +72,24 @@ MCP サーバーは、Claude Code に見せる指示文、ツールの一覧、�
 
 `owldex mcp` は次の順に動く。
 
-. 版のつかない置き場から起動され、置いた実行ファイルの版が宣言の版と違えば、宣言の版の実行ファイルを用意して、それを起動し直す（xref:../distribution/design.adoc[配布の設計] の「MCP サーバー用の置き場」を参照）。
+. 版のつかない置き場から起動され、置いた実行ファイルの版が宣言の版と違えば、宣言の版の実行ファイルを用意して、それを起動し直す（xref:../distribution/design.adoc#mcp-copy[MCP サーバー用に、版が上がっても変わらない場所にも置く] を参照）。
 . 裏のスレッドで、`CLAUDE_PROJECT_DIR` を含む worktree の直下と、git の共通ディレクトリを決め、常駐プロセスが動いていなければ起動し、対象の worktree の SSE を開く（xref:../workspace/design.adoc[常駐と worktree の設計] を参照）。git のリポジトリの外か、owldex が導入されていなければ、導入されるのを待つ。
 . 標準入出力の JSON-RPC で Claude Code と話す。指示文、ツールの一覧、リソースの一覧は自分で返し、リソースの中身は読まれたときに作り、ツールの呼び出しだけを常駐プロセスの HTTP に取り次ぐ。ツールの呼び出しは、ほかの要求を待たせないよう並べて処理する。
 . 常駐プロセスに届かない呼び出しは、常駐プロセスを起動してから、もう一度だけ頼む。届いたのに失敗した呼び出しは、二重に処理しないよう頼み直さない。owldex が導入されていなければ、ツールは導入されていないことを返す。
 . SSE が切れたら（常駐プロセスが異常終了したら）、常駐プロセスを起動し直してつなぎ直す。つなげなければ、1 秒から 30 秒まで間を延ばしながら試し続け、MCP サーバーは終わらない。常駐プロセスは何もなくても 15 秒ごとに空の知らせを送るので、60 秒何も届かなければ切れたとみなす。
 . Claude Code が終わって標準入力が閉じたら、接続を切って終わる。
 
-これで xref:requirements.adoc#claude-code.mcp-always-connects[MCP サーバーがいつでもすぐにつながること] を満たす。
-
 常駐プロセスは、SSE の接続が続いている間をセッションとみなす。
-これで xref:requirements.adoc#claude-code.mcp-session[MCP サーバーがつないでいる間をセッションとすること] を満たす。
 
 プラグインの増減は、ツールの呼び出しの結果と、リソースの一覧と中身にだけ表れる。
 指示文とツールの一覧は変わらず、リソースの一覧は求められたときの状態から作るので、一覧が変わったことは知らせない。
-これで xref:requirements.adoc#claude-code.runtime-plugin-change[有効なプラグインの変更を起動し直さずに反映すること] を満たす。
 
 MCP サーバーは、JSON-RPC と、常駐プロセスへの HTTP を、標準ライブラリと `serde_json` で読み書きする。
 
-== ツール
+満たす要件: xref:requirements.adoc#claude-code.mcp-always-connects[MCP サーバーはいつでもすぐにつながる]、xref:requirements.adoc#claude-code.mcp-session[MCP サーバーがつないでいる間をセッションとする]、xref:requirements.adoc#claude-code.runtime-plugin-change[有効なプラグインの変更は起動し直さずに反映する]
+
+[#tools]
+== ファイルを書くツールは `export` と `mv` だけにする
 
 本体のツールと、有効なプラグインのコマンドを呼ぶ入り口の `plugin` を出す。ツールの一覧は、有効なプラグインによらず変わらない。
 ツールの説明は、何をするかを一文で書き、引数の細部は引数の説明に書く。説明の文末に「。」を付けない。
@@ -106,18 +112,18 @@ include::../../../project/core/owldex/src/daemon/tools.rs[tag=tools]
 宣言されていて、まだ用意できていないプラグインを渡されたら、準備中であることを誤りとして返す。
 
 ツールは常駐プロセスのメモリ上の文書モデルで答える。
-これで xref:requirements.adoc#claude-code.mcp-server[AI が owldex を MCP サーバーとして使うこと] を満たす。
 
 ファイルを書くツールは `export` と `mv` だけとし、ほかのツールとプラグインのコマンドは読むだけとする。
-これで xref:requirements.adoc#claude-code.mcp-read-only[MCP のツールが書くものを限ること] を満たす。
 
-== 指示文とリソース
+満たす要件: xref:requirements.adoc#claude-code.mcp-server[AI は owldex を MCP サーバーとして使う]、xref:requirements.adoc#claude-code.mcp-read-only[MCP のツールが書くものを限る]
+
+[#guides]
+== 要約はフックで渡し、書き方はリソースで読ませる
 
 起動時などのフックの `additionalContext` に、本体と有効なプラグインの要約とインデクスを載せる。MCP サーバーの指示文は固定とし、フックで案内を受け取っていないときは `owldex://guide/index` を読むよう示す。
 インデクスは、何をするときに何を読むかの組の並びとする。読むものは、リソースか、リポジトリの中のファイルとする。
 案内の全体は `owldex://guide/index`、書き方の中身は個別の MCP リソースとして出す。
 案内には、宣言されていて、まだ用意できていないプラグインも、準備中として載せる。AI はそのプラグインがあることを知り、用意できたら、起動し直さずに呼べる。
-これで xref:requirements.adoc#claude-code.mcp-instructions[有効なプラグインに応じた案内を渡すこと] と xref:requirements.adoc#claude-code.writing-rules[正本の書き方を AI に教えること] を満たす。
 
 フックで渡す案内と `owldex://guide/index` は次の形とする。
 
@@ -186,12 +192,15 @@ include::../../../project/core/owldex/src/guide.rs[tag=code]
 リソースの一覧には、本体の書き方と `owldex://guide/index` と、求められたときに用意できているプラグインの書き方を、名前と `<何をするとき>に読む` という説明を付けて載せる。プラグインの書き方は、`owldex://guide/{plugin}/{name}` のリソースのテンプレートでも示す。テンプレートから URI を作って読むかはクライアントによるので、一覧にも載せる。一覧が変わっても、変わったことは知らせない。
 リソースの中身は、読まれたときに、その worktree の宣言と、取得元とコンパイルの記録が宣言に合う manifest から作り、`text/plain` の文字列で返す。MCP サーバーが自分で作り、常駐プロセスに頼まない。
 
-== フック
+満たす要件: xref:requirements.adoc#claude-code.mcp-instructions[有効なプラグインに応じた案内を渡す]、xref:requirements.adoc#claude-code.writing-rules[正本の書き方を AI に教える]
+
+[#hooks]
+== フックで案内を渡し、編集の直後に検査の結果を返す
 
 フックは、すべて `owldex hook <サブコマンド>` を呼ぶ。
 `owldex hook` は人が打つコマンドではないので、`owldex help` の一覧に出さない。
 `session-start` は、示すものがなければ何も出さずに終わり、示すものは標準出力の JSON で返す。終了コードは常に 0 とし、セッションを止めない。
-起動の書き方は xref:../distribution/design.adoc[配布の設計] の「フックからの起動」による。
+起動の書き方は xref:../distribution/design.adoc#hook-command[フックのコマンドは、どのシェルでも同じに解釈される形で書く] による。
 
 [cols="1,1,3"]
 |===
@@ -199,7 +208,7 @@ include::../../../project/core/owldex/src/guide.rs[tag=code]
 
 |`SessionStart`
 |`session-start`
-|実行ファイルの取得は起動スクリプトが済ませる。実行ファイルを MCP サーバー用の置き場に置く。置けなければ `systemMessage` でユーザーに示す。つなぎ直すようには示さない。プラグインの取得とコンパイルは待たず（常駐プロセスが裏で行う。xref:../plugin-host/design.adoc[プラグインホストの設計] の「取得」）、宣言と取得元とコンパイルの記録が合う manifest と、準備中のプラグインから案内を渡す
+|実行ファイルの取得は起動スクリプトが済ませる。実行ファイルを MCP サーバー用の置き場に置く。置けなければ `systemMessage` でユーザーに示す。つなぎ直すようには示さない。プラグインの取得とコンパイルは待たず（常駐プロセスが裏で行う。xref:../plugin-host/design.adoc#fetch[取得は、手元にないか、取得元が変わったときだけ行う]）、宣言と取得元とコンパイルの記録が合う manifest と、準備中のプラグインから案内を渡す
 
 |`SubagentStart`
 |`subagent-start`
@@ -222,9 +231,10 @@ include::../../../project/core/owldex/src/guide.rs[tag=code]
 . 本体の検査の結果から、書いたファイルと、それを参照するファイルの問題を取り出す。見る範囲に書いたファイルがかかるプラグインの検査も走らせ、その問題は絞らずに加える。読んだファイルは、本体とプラグインの問題のうち、そのファイルそのものの問題だけを加える。読むたびに関係のないファイルの問題をくり返し返さないためである。`owldex check` と同じ 1 行 1 件の形で返し、問題がなければ何も返さない。
 . 問題を返すときは、その後ろに、問題を出した本体かプラグインのインデクスの組を、指示文と同じ形で添える。問題とインデクスの間、本体とプラグインの間は空行で分け、プラグインの組は見出しの `[<プラグインの名前>]` の下に並べる。
 
-これで xref:requirements.adoc#claude-code.prepare-on-start[起動時に MCP サーバーの実行ファイルを用意すること] と xref:requirements.adoc#claude-code.check-after-edit[編集の直後に検査を返すこと] を満たす。
+満たす要件: xref:requirements.adoc#claude-code.prepare-on-start[起動時に MCP サーバーの実行ファイルを用意する]、xref:requirements.adoc#claude-code.check-after-edit[編集の直後に検査を返す]
 
-== ステータスライン
+[#statusline]
+== ステータスラインには、人が設定した出力の下に URL を足す
 
 ステータスラインは、Claude Code の hooks の module（`hooks/hooks.json` の `modules` に書く TypeScript のファイル）で出す。
 module は Claude Code の中で動くので、実行ファイルを呼ばない。
@@ -235,14 +245,15 @@ module は次のように動く。
 . セッションが始まったら、2 秒ごとに次を繰り返す。常駐プロセスは MCP サーバーと並んで起動するので、始まったときにはまだ動いていないことがある。
 .. セッションのプロジェクトの場所（`$.session.root()`）で `git rev-parse --path-format=absolute --git-common-dir --git-dir` を動かし、git の共通ディレクトリと、その worktree の git のディレクトリを知る。場所が変わったときだけ動かし直す。リポジトリの外なら URL はない。
 .. 対象の worktree に導入設定があるとき、OS の一時ディレクトリの `daemon.json` を読み、待ち受けのポートを知る（xref:../workspace/design.adoc[常駐と worktree の設計] を参照）。読めなければ、常駐プロセスは動いていないので、URL はない。
-.. URL を `http://127.0.0.1:<ポート>/` とする。git のディレクトリが共通ディレクトリと違えば、ほかの worktree なので、その名前（git のディレクトリの最後の要素）を `/w/<worktree の名前>/` の形で付ける（xref:../ui/design.adoc[UI の設計] の「URL」を参照）。
+.. URL を `http://127.0.0.1:<ポート>/` とする。git のディレクトリが共通ディレクトリと違えば、ほかの worktree なので、その名前（git のディレクトリの最後の要素）を `/w/<worktree の名前>/` の形で付ける（xref:../ui/design.adoc#url[URL] を参照）。
 .. URL が変わったら `$.state` に書く。
 . ステータスラインを描くとき（`ui.render` の `StatusLine`）に、URL があれば、ステータスラインのコマンドの出力の下に 1 行を足す。URL がなければ、何も変えない。
 
 足す行は、UI の目立たせる色（`#2f6fed`）を背景にした白い太字の ` owldex ` と、URL のリンクとする。
 
-これで xref:requirements.adoc#claude-code.statusline-url[ステータスラインに UI の URL を出すこと] を満たす。
+満たす要件: xref:requirements.adoc#claude-code.statusline-url[ステータスラインに UI の URL を出す]
 
+[#human-commands]
 == 人が打つコマンド
 
 [cols="1,3"]
@@ -272,4 +283,5 @@ module は次のように動く。
 人はプラグインの表示を UI で見る。
 
 人が打つ `owldex` は、Claude Code が Bash の `PATH` に足すプラグインの `bin/` の起動スクリプトで動き、owldex は人の `PATH` を書き換えない。
-これで xref:requirements.adoc#claude-code.human-cli[人が Claude Code の中から owldex を打てること] を満たす。
+
+満たす要件: xref:requirements.adoc#claude-code.human-cli[人は Claude Code の中から owldex を打てる]

@@ -2,7 +2,12 @@
 :description: 起動スクリプトが実行ファイルを取得し、確かめ、起動する仕組み
 :toc: left
 
-== 公開の場所
+Claude Code プラグインには起動スクリプトだけを入れ、Claude Code の起動時のフックで、その OS の実行ファイルを GitHub Releases から取得する。
+セッションの途中でプラグインが更新されたときは、MCP サーバーが新しい版を取得する。
+取得したものは、起動スクリプトが持つチェックサムで確かめてから使う。
+
+[#releases]
+== 実行ファイルは GitHub Releases に置く
 
 実行ファイルは、owldex のリポジトリ（`owo-x-project/owldex`）の GitHub Releases に置く。
 取得の URL は `https://github.com/owo-x-project/owldex/releases/download/v<版>/owldex-<ターゲット>` とする。
@@ -31,7 +36,8 @@ Linux 向けは musl で静的にリンクし、ディストリビューショ�
 
 owldex は `MIT OR Apache-2.0`（MIT と Apache-2.0 のどちらかを選べる形）で配る。
 
-== 起動スクリプト
+[#launchers]
+== 起動スクリプトが実行ファイルを取得し、確かめて起動する
 
 プラグインの `bin/` に、2 つの起動スクリプトを置く。
 
@@ -52,11 +58,9 @@ cmd は、改行が LF だけのバッチファイルでラベルを探し損ね
 `.gitattributes` で `*.cmd` の改行を CRLF に固定する。
 取得、確かめ、置くこと、片付けは、`owldex.cmd` の後ろに置いた PowerShell の部分が行う。cmd はその手前で終わり、PowerShell は自分のファイルからその部分を読んで実行する。
 この PowerShell は Windows に入っている Windows PowerShell で、起動する前に `PSModulePath` を空にする。PowerShell 7 から起動されると、引き継いだ `PSModulePath` のために自分のモジュール（`Get-FileHash` など）を読めないからである。
-これで xref:requirements.adoc#distribution.launchers[どのシェルからでも起動できること] を満たす。
 
 どちらも、自分の版の番号と、ターゲットごとのチェックサム（SHA-256）を中に直接持つ。
 リリースのときに、版の番号とチェックサムを書き込む。
-これで xref:requirements.adoc#distribution.verify[プラグインに入れたチェックサムで確かめること] を満たす。
 
 起動スクリプトは次の順に動く。
 
@@ -68,12 +72,13 @@ cmd は、改行が LF だけのバッチファイルでラベルを探し損ね
 . `last-used` の更新時刻が 30 日より古いか、`last-used` のないほかの版のディレクトリを消し、実行ファイルを起動する。消せないもの（Windows で動いている実行ファイルなど）は残す。
 
 取得するのは、最初に決めたターゲットの実行ファイル 1 つだけとする。
-これで xref:requirements.adoc#distribution.own-platform-only[自分の OS の実行ファイルだけを取得すること] を満たす。
 
 使っている版は起動のたびに `last-used` が新しくなるので、新旧の版が同時に使われていても互いを消さない。
-これで xref:requirements.adoc#distribution.no-stale-versions[古い版を溜めないこと] を満たす。
 
-== 取得に使う道具
+満たす要件: xref:requirements.adoc#distribution.launchers[どのシェルからでも起動できる]、xref:requirements.adoc#distribution.verify[取得したものを確かめる]、xref:requirements.adoc#distribution.own-platform-only[自分の OS の実行ファイルだけを取得する]、xref:requirements.adoc#distribution.no-stale-versions[古い版を溜めない]
+
+[#tools]
+== 取得とチェックサムの計算には OS の道具を使う
 
 OS に標準で入っている道具を使う。
 
@@ -100,7 +105,8 @@ OS に標準で入っている道具を使う。
 
 どの道具もなければ、必要な道具の名前を示して止まる。
 
-== 置き場
+[#cache]
+== 実行ファイルは OS のキャッシュ用の場所に版ごとに置く
 
 取得した実行ファイルは、OS のキャッシュ用の場所に版ごとに置く。
 
@@ -121,7 +127,8 @@ OS に標準で入っている道具を使う。
 Claude Code のフックと、人が Claude Code の中で打った `owldex` は、同じ決まりで同じ場所にたどり着く。
 人が打ったコマンドにはプラグインのデータ用の環境変数が渡るとは限らないので、それに頼らない。
 
-== MCP サーバー用の置き場
+[#mcp-copy]
+== MCP サーバー用に、版が上がっても変わらない場所にも置く
 
 MCP サーバーの宣言は全 OS で 1 つなので、OS ごとに違う置き場を指せない。
 また、版の入ったパスを指すと、版が上がったあとの最初の起動や、セッションの途中でプラグインが更新されたときに、宣言の指す場所にまだ実行ファイルがなく、MCP サーバーの起動に失敗する。
@@ -155,18 +162,22 @@ MCP サーバー（`owldex mcp`）は、版のつかない置き場から起動�
 
 チェックサムは取得元から取らず、プラグインに入れた起動スクリプトから読むので、xref:requirements.adoc#distribution.verify[取得したものを確かめること] を保つ。
 宣言の指す場所には、その導入先で初めて使うときのほかは、いつも実行ファイルがある。初めて使う最初の 1 回は、フックより先に MCP サーバーが起動されると失敗するが、ユーザーには知らせない。
-これで xref:requirements.adoc#distribution.mcp-always-current[版が変わっても MCP サーバーを起動できること] を満たす。
 
 MCP サーバーの宣言については xref:../claude-code/design.adoc[Claude Code との統合の設計] を参照。
 
-== 取得の時機
+満たす要件: xref:requirements.adoc#distribution.mcp-always-current[版が変わっても MCP サーバーを起動できる]
+
+[#fetch-timing]
+== 取得は起動時のフックで済ませ、途中の更新は MCP サーバーが取得する
 
 Claude Code が起動すると、フックが起動スクリプトを通して `owldex hook session-start` を実行する。
 フックはサンドボックスの外で動くので、このときに取得と置き場への書き込みが済み、続けて MCP サーバー用の置き場に置かれる。
-セッションの途中でプラグインが更新されたときは、フックが動かないので、MCP サーバーが自分で宣言の版を用意する（上の「MCP サーバー用の置き場」を参照）。
-これで xref:requirements.adoc#distribution.fetch-on-start[使う前に取得を済ませること] を満たす。
+セッションの途中でプラグインが更新されたときは、フックが動かないので、MCP サーバーが自分で宣言の版を用意する（xref:#mcp-copy[MCP サーバー用に、版が上がっても変わらない場所にも置く] を参照）。
 
-== フックからの起動
+満たす要件: xref:requirements.adoc#distribution.fetch-on-start[使う前に取得を済ませる]
+
+[#hook-command]
+== フックのコマンドは、どのシェルでも同じに解釈される形で書く
 
 フックのコマンドは、引数の配列を使わないシェルの形で、次のように書く。
 
@@ -200,7 +211,8 @@ Windows では、引数の配列を使う形で `.cmd` を起動できない。
 フックの中で作業ディレクトリが変わるので、owldex は対象のディレクトリを、フックの入力の `cwd`、フックに渡る `CLAUDE_PROJECT_DIR`、作業ディレクトリの順に、先にあるものから知る。
 起動スクリプトは先に `CLAUDE_PROJECT_DIR` を基に導入設定を確認する。導入設定がない対象では、実行ファイルの取得前にフックを終える。
 
-== 配布の版とライセンス
+[#version-and-license]
+== 配布の版は本体の版と分け、ライセンスの一覧を添える
 
 配布の版は GitHub Releases のタグと Claude Code プラグインの版を表し、本体および公式プラグインの版とは独立する。
 起動スクリプトと MCP の宣言は配布の版を環境変数 `OWLDEX_RELEASE_VERSION` で渡す。公式プラグインの取得先、MCP サーバー用の置き場、常駐プロセスの世代には配布の版を使う。
@@ -218,7 +230,8 @@ Windows では、引数の配列を使う形で `.cmd` を起動できない。
 |図のプラグイン
 |`go-licenses` が wasm 向けの依存から集めた Go のモジュールのライセンスと、Go 自身のライセンス。`go-licenses` は `go.mod` の `tool` に版を固定して足す
 |===
-これで xref:requirements.adoc#distribution.license-notice[同梱したもののライセンスを示すこと] を満たす。
 
 全 OS での取得と起動の確認は xref:requirements.adoc#distribution.verified-before-delivery[全 OS で確かめてから届ける] を満たす。
 開発者が行うリリース作業は xref:../development/design.adoc[開発・保守の設計] を参照。
+
+満たす要件: xref:requirements.adoc#distribution.license-notice[同梱したもののライセンスを示す]

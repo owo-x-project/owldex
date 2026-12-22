@@ -4,7 +4,7 @@
 :wiki-type: task
 :wiki-verified: 2026-12-21 ai
 
-満たす条件は xref:../specs/development/requirements.adoc#development.release-complete[成果物が揃ってから公開する] に、ワークフローが行うことは xref:../specs/development/design.adoc[開発・保守の設計] の「リリースの流れ」にある。
+満たす条件は xref:../specs/development/requirements.adoc#development.release-complete[成果物が揃ってから公開する] に、ワークフローが行うことは xref:../specs/development/design.adoc#release[リリースは、下書きに揃えて検証してから公開する] にある。
 
 == 前提
 

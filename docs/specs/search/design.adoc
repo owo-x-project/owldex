@@ -2,7 +2,11 @@
 :description: 索引の形、本文の探し方、条件の書き方、コードからの参照の拾い方
 :toc: left
 
-== 索引の形
+正本、文書の置き場の文書、コードからの参照をメモリに読み込み、検索のたびに本文を頭から部分一致で探す。
+索引はファイルに残さず、変わったファイルの分だけ作り直す。
+
+[#index]
+== 索引はメモリの上にだけ置く
 
 索引は常駐プロセスのメモリの上にだけ置き、ディスクに書かない。
 起動のたびに、すべての正本を読んで文書モデルを作り直し、合わせて次の表を作る。
@@ -22,9 +26,11 @@
 |===
 
 ファイルが変わったら、そのファイルの分だけ作り直す。
-これで xref:requirements.adoc#search.disposable-index[索引は捨てられるキャッシュとすること] を満たす。
 
-== 本文の探し方
+満たす要件: xref:requirements.adoc#search.disposable-index[索引は捨てられるキャッシュとする]
+
+[#text-match]
+== 本文は語の区切りに頼らず部分一致で探す
 
 本文の全文の索引は作らず、検索のたびにメモリの上の文書モデルの本文を頭から部分一致で探す。
 本文は AsciiDoc のソースをそのまま探すので、文書の頭の属性、アンカー、リンク先の文字列にも一致する。
@@ -39,9 +45,10 @@
 語の全体と一致したかは、一致した所の前後の文字が語をなす文字かで決める。
 かな、漢字、ハングルは語をなす文字に数えないので、日本語、中国語、韓国語の語は、いつも語の全体と一致したものとして扱う。
 
-これで xref:requirements.adoc#search.japanese[日本語の文を探せること] と xref:requirements.adoc#search.fast[すぐに結果を返すこと] を満たす。
+満たす要件: xref:requirements.adoc#search.japanese[日本語の文を探せる]、xref:requirements.adoc#search.fast[すぐに結果を返す]
 
-== 条件
+[#conditions]
+== 条件は AND と除外だけで組み合わせる
 
 条件はすべて AND で組み合わせ、それぞれの条件を否定して除くこともできる。
 OR と括弧は使わない。
@@ -83,7 +90,6 @@ OR と括弧は使わない。
 文書の置き場の文書は、文書と節だけを結果の単位にし、要件は返さない。
 置き場の文書の中の参照も逆引きの表に入れるので、`refs:` で正本の要件や文書を指している置き場の文書も見つかる。
 結果のパスは、worktree の直下からのパスで返す。
-これで xref:requirements.adoc#search.places[文書の置き場も探せること] を満たす。
 
 節は、見出しの前の `[#id]` などの行から、同じか上の段の次の見出しの前までとする。
 
@@ -110,19 +116,20 @@ MCP の `refs` は、参照先の条件だけで探す。
 正本の箇所に加えて、コードからの参照も返す。
 文書を指定すると、その文書の要件を指すコードからの参照を返す。
 
-これで xref:requirements.adoc#search.conditions[条件を組み合わせて探せること] と xref:requirements.adoc#search.references[参照している箇所を探せること] を満たす。
+満たす要件: xref:requirements.adoc#search.places[文書の置き場も探せる]、xref:requirements.adoc#search.conditions[条件を組み合わせて探せる]、xref:requirements.adoc#search.references[参照している箇所を探せる]
 
-== コードからの参照
+[#code-refs]
+== 単独の行に書いたコメントだけを参照とする
 
 xref:../conventions/index.adoc#conventions.code-reference[コードからは `owldex-test:` と `owldex-impl:` のコメントで要件を指す] の規約に沿って書いたコメントを、検索、UI、プラグインに渡す一覧、検査で同じものとして使う。
 
-=== 調べるファイル
+=== `docs/` の外の、git が無視していないファイルを調べる
 
 `docs/` の外にあって、git が無視していないすべてのファイルを調べる。submodule の中のファイルも含める。
-ファイルの一覧の取り方は xref:../workspace/design.adoc[常駐と worktree の設計] の「git の使い方」にある。
+ファイルの一覧の取り方は xref:../workspace/design.adoc#git[git は読み取りのコマンドだけを使う] にある。
 先頭の 8 KiB に NUL のバイトがあるファイルと、UTF-8 として読めないファイルは飛ばす。
 
-=== 見分け方
+=== 行頭のコメントの記号で見分ける
 
 ファイルの中身から `owldex-test:` と `owldex-impl:` をバイト列のまま探し、見つかったファイルについてだけ行を調べる。
 次の形の行だけを、コードからの参照とする。
@@ -138,7 +145,7 @@ xref:../conventions/index.adoc#conventions.code-reference[コードからは `ow
 行頭で見分けるので、文字列のリテラルの中の `"// owldex-test: …"` や、コードの後ろに続けたコメントは拾わない。
 ID が正本にあるかどうかは確かめず、それは検査が受け持つ。
 
-=== 走査
+=== 走査は裏で行い、表示と検査を待たせない
 
 起動したときに、すべてのファイルを、ファイルごとに標準ライブラリのスレッドで並べて調べる。
 走査は裏で行い、終わるまでの間も正本の表示と検査を待たせない。

@@ -30,6 +30,3 @@ Claude Code に owldex を導入済みの場合は、プロジェクトの導入
 
 [[detach.preview]]変更内容を確認できる::
 `owldex detach --dry-run` は、作成・更新・取り外しの対象と、停止するプラグインの処理を表示する。`owldex attach --dry-run` は、導入するプラグインと設定の作成を表示する。いずれもプロジェクトのファイルを書き換えない。
-
-== 文書
-

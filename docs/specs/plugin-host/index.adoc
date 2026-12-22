@@ -2,7 +2,18 @@
 :description: wasm プラグインを読み込み、owldex を拡張させる仕組み
 :toc: left
 
-wasm プラグインを置き、読み込み、検査や表示や書き出しを拡張させる仕組み。
+wasm プラグインを取得して読み込み、検査、表示、書き出し、MCP のツール、AI への案内を拡張させる仕組み。
+公式プラグインのそれぞれが何をするかは含まない（xref:../plugins/index.adoc[公式プラグイン] にある）。
+
+== 知りたいこと
+
+* 使うプラグインをどう宣言するか: xref:design.adoc#declaration[公式のプラグインは名前だけ、自作のものは取得元を宣言する]
+* プラグインは何を実装するか: xref:design.adoc#component[1 つのプラグインは 1 つのコンポーネントで、使う機能だけを実装する]
+* プラグインは何を読めて、何を読めないか: xref:design.adoc#files[ファイルは本体を通し、git が無視しないものだけを読む]
+* どんな表示を出せるか: xref:design.adoc#render[表示は、断片、標準の部品、独自の部品のどれかで返す]
+* 取得に失敗したらどうなるか: xref:design.adoc#fetch[取得は、手元にないか、取得元が変わったときだけ行う]
+* wasm はどこに置かれ、いつ消えるか: xref:design.adoc#storage[wasm は git の共通ディレクトリに置き、worktree で共有する]
+* どの版のインターフェースなら読み込めるか: xref:design.adoc#wit-version[WIT は、1.0 までは最新の版だけを受け付ける]
 
 == 文書
 

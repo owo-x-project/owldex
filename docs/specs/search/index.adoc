@@ -2,7 +2,15 @@
 :description: 正本を条件で探す機能
 :toc: left
 
-正本を条件の組み合わせで探す機能。
+正本の文書、節、要件を、語と条件で探す。
+UI の検索欄と MCP の `search` で同じ条件を使え、MCP の `refs` では参照している箇所だけを探せる。
+
+== 知りたいこと
+
+* どんな条件を、どう書くか: xref:design.adoc#conditions[条件は AND と除外だけで組み合わせる]
+* 日本語や表記の揺れをどう扱うか: xref:design.adoc#text-match[本文は語の区切りに頼らず部分一致で探す]
+* コードのどのコメントを拾うか: xref:design.adoc#code-refs[単独の行に書いたコメントだけを参照とする]
+* 索引はどこにあり、いつ作り直すか: xref:design.adoc#index[索引はメモリの上にだけ置く]
 
 == 文書
 

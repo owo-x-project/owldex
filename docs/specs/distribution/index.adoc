@@ -6,6 +6,14 @@ Claude Code プラグインから、各 OS の実行ファイルを導入先に�
 プラグインに入れる起動スクリプト、実行ファイルの取得と確認、取得したものの置き場、フックから起動スクリプトを呼ぶ方法、リリースの手順と確認を含む。
 フックやコマンドで owldex が何をするかは含まない（xref:../claude-code/index.adoc[Claude Code との統合] にある）。
 
+== 知りたいこと
+
+* どの OS と CPU に配るか: xref:design.adoc#releases[実行ファイルは GitHub Releases に置く]
+* 実行ファイルはどこに置かれるか: xref:design.adoc#cache[実行ファイルは OS のキャッシュ用の場所に版ごとに置く]
+* すり替えられた実行ファイルをどう防ぐか: xref:requirements.adoc#distribution.verify[取得したものを確かめる]
+* 古い版はいつ消えるか: xref:design.adoc#launchers[起動スクリプトが実行ファイルを取得し、確かめて起動する]
+* 何の道具が要るか: xref:design.adoc#tools[取得とチェックサムの計算には OS の道具を使う]
+
 == 文書
 
 * xref:requirements.adoc[要件]

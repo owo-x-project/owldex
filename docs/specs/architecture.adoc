@@ -2,9 +2,10 @@
 :description: owldex を構成する要素と、それぞれの受け持ち
 :toc: left
 
-== 構成要素
-
 owldex は、Rust で作る 1 つの実行ファイルと、それを Claude Code から使うための Claude Code プラグインからなる。
+実行ファイルは、リポジトリごとに 1 つの常駐プロセスとして動き、人には UI を、AI には MCP のツールを出す。
+
+== 構成要素
 
 image::owldex.context.d2[owldex と外との関係]
 
@@ -48,6 +49,7 @@ image::owldex.component.d2[owldex の構成要素と依存]
 * 公式プラグインに同梱したフォントのライセンスの文面は、そのプラグインの GitHub Releases に添える。
 * UI には、Inter、Noto Sans JP、Noto Serif JP、JetBrains Mono の可変の書体を同梱する。
 
+[#places]
 == 置き場
 
 [cols="2,1,3"]

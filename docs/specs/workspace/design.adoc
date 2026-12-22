@@ -2,7 +2,12 @@
 :description: 常駐プロセスを 1 つに保つ仕組みと、worktree の扱い方
 :toc: left
 
-== 状態の置き場
+常駐プロセスは、最初に必要になったときに起動し、OS のファイルロックでリポジトリごとに 1 つに保つ。
+導入済みの worktree のファイルを見張り、変わったファイルを読み直して検査し、UI に知らせる。
+MCP サーバーと UI の接続がなくなったら止まる。
+
+[#state]
+== 錠と状態は OS の一時ディレクトリに置く
 
 git の共通ディレクトリの絶対パスを SHA-256 で識別し、OS の一時ディレクトリに置く。
 
@@ -13,9 +18,10 @@ git の共通ディレクトリの絶対パスを SHA-256 で識別し、OS の�
 └── next-version  入れ替わる先の owldex の版。入れ替わりの間だけ置く
 ----
 
-これで xref:requirements.adoc#workspace.clean-worktree[作業ツリーを汚さないこと] を満たす。
+満たす要件: xref:requirements.adoc#workspace.clean-worktree[作業ツリーに常駐の状態を置かない]
 
-== 起動と停止
+[#lifecycle]
+== 必要になったら起動し、接続がなくなったら止まる
 
 . Claude Code が MCP サーバー（`owldex mcp`）を起動すると、MCP サーバーは錠が取れるかを確かめる。取れれば、常駐プロセス（`owldex daemon`）を呼んだプロセスから切り離して起動する。錠はほかのプロセスが持っていれば、そのまま進む。
 . 起動した常駐プロセスは、錠を取り、localhost のポートを 1 つ待ち受けてから `daemon.json` を書く。錠を取れなければ、ほかの常駐プロセスが動いているので、何もせずに終わる。並んで起動しても、錠を取れるのは 1 つだけである。
@@ -28,9 +34,10 @@ git の共通ディレクトリの絶対パスを SHA-256 で識別し、OS の�
 
 人が `owldex webui` を打ったときも、同じ手順で常駐プロセスを起動する。UI のページは SSE でつなぎ、ページを開いている間は止まらない。
 
-これで xref:requirements.adoc#workspace.one-process[1 つだけ動かすこと] と xref:requirements.adoc#workspace.lifecycle[使われている間だけ動くこと] を満たす。
+満たす要件: xref:requirements.adoc#workspace.one-process[リポジトリごとに常駐プロセスを 1 つだけ動かす]、xref:requirements.adoc#workspace.lifecycle[使われている間だけ動く]
 
-== 版の入れ替わり
+[#upgrade]
+== 新しい版がつなぐと、古い版の常駐プロセスと入れ替わる
 
 MCP サーバーと `owldex webui` は、つなぐ前に `daemon.json` の配布の版を自分の配布の版と比べる。同じ実行ファイルを再利用したリリースでも配布の版が新しければ入れ替える。
 
@@ -48,9 +55,10 @@ MCP サーバーと `owldex webui` は、つなぐ前に `daemon.json` の配布
 
 版は番号の大小だけで比べる。手元でビルドし直しても版の番号が同じなら、入れ替わらない。
 
-これで xref:requirements.adoc#workspace.newest-version[新しい版の本体に入れ替わること] を満たす。
+満たす要件: xref:requirements.adoc#workspace.newest-version[新しい版の本体に入れ替わる]
 
-== 待ち受け
+[#listen]
+== 1 つのポートで UI、MCP サーバー、フックを受ける
 
 常駐プロセスは、`127.0.0.1` の空いているポートを 1 つだけ待ち受け、UI、MCP サーバー、ツールの直後のフックがここにつなぐ。
 
@@ -84,7 +92,8 @@ MCP サーバーと `owldex webui` は、つなぐ前に `daemon.json` の配布
 常駐プロセスは、どの worktree の頼みかをそのパスで決める。
 知らない worktree なら、worktree の一覧を取り直してからもう一度探す。
 
-== worktree の追従
+[#worktrees]
+== git の管理ディレクトリを見張り、worktree の増減に追従する
 
 常駐プロセスは `<git の共通ディレクトリ>/worktrees/` を見張り、worktree の追加と削除を知る。
 その中が変わったら `git worktree list --porcelain` で一覧を取り直し、導入済みの worktree を読んで見張り、消えた worktree を手放す。
@@ -92,10 +101,12 @@ MCP サーバーと `owldex webui` は、つなぐ前に `daemon.json` の配布
 
 worktree の名前は、その worktree の `.git` のファイルが指す `<git の共通ディレクトリ>/worktrees/<名前>` の名前とする。
 worktree ごとに、プラグイン、文書モデル、コードからの参照、検索の索引、検査の結果を持つ。
-加わった worktree のファイルも、次の「ファイルの見張り」のとおりに見張る。
-これで xref:requirements.adoc#workspace.all-worktrees[導入済みの worktree を受け持つこと] を満たす。
+加わった worktree のファイルも、xref:#watch[git が無視しないファイルのあるディレクトリだけを見張る] のとおりに見張る。
 
-== ファイルの見張り
+満たす要件: xref:requirements.adoc#workspace.all-worktrees[導入済みの worktree を受け持つ]
+
+[#watch]
+== git が無視しないファイルのあるディレクトリだけを見張る
 
 ファイルの変更は `notify` で見張り、`notify-debouncer-mini` で 100 ms の間の変更をまとめて 1 回で処理する。
 変わったパスごとに、ファイルがあれば読み直し、なければ消す。
@@ -109,8 +120,7 @@ git が無視するディレクトリ（ビルドの出力や依存のパッケ�
 
 ディレクトリの中を読むときは、`.git` を持つディレクトリ（入れ子のリポジトリや worktree）には入らない。ただし、索引にある submodule には入る。
 submodule の中のパスを git が無視するかは、その submodule の中で確かめる。
-ファイルの一覧も submodule の中を含めて取る（次の「git の使い方」を参照）ので、コードからの参照、検索、UI、プラグインが読める範囲も submodule の中に及ぶ。
-これで xref:requirements.adoc#workspace.submodules[submodule の中も worktree の一部として扱うこと] を満たす。
+ファイルの一覧も submodule の中を含めて取る（xref:#git[git は読み取りのコマンドだけを使う] を参照）ので、コードからの参照、検索、UI、プラグインが読める範囲も submodule の中に及ぶ。
 見張りは 1 つずつ足さず、その時に足すディレクトリをまとめて 1 回で足す（外すときも同じ）。macOS の FSEvents は見張るディレクトリを変えるたびに監視の流れを作り直すので、1 つずつ足すと、ディレクトリの多いリポジトリでは見張りを始めるまでに数十秒かかる。
 変更を見落としたと `notify` が知らせたときは、導入済みの worktree を読み直す。
 
@@ -131,13 +141,16 @@ submodule の中のパスを git が無視するかは、その submodule の中
 |===
 
 文書モデルは変わったファイルだけを読み直し、検査は文書モデル全体にし直す。
-プラグインの検査は、見る範囲に変わったファイルがかかるものと、前回の検査で読んだファイルが変わったものだけを呼ぶ（xref:../plugin-host/design.adoc[プラグインホストの設計] の「検査」を参照）。
+プラグインの検査は、見る範囲に変わったファイルがかかるものと、前回の検査で読んだファイルが変わったものだけを呼ぶ（xref:../plugin-host/design.adoc#check[検査は、関わるファイルが変わったときだけ呼ぶ] を参照）。
 ファイルが消えたときと、ファイルからテストのコメントがなくなったときは、見る範囲にかかったかを今のファイルからは決められないので、すべてのプラグインの検査を呼ぶ。
 
 そのあと、UI に変わったパスを知らせる（xref:../ui/design.adoc[UI の設計] を参照）。
 ツールの直後のフックから頼まれたファイルは、見張りが気付く前に読み直す。見張りがあとで同じファイルをもう一度読み直しても、結果は変わらない。
 
-== git の使い方
+満たす要件: xref:requirements.adoc#workspace.submodules[submodule の中も worktree の一部として扱う]
+
+[#git]
+== git は読み取りのコマンドだけを使う
 
 使うのは次の読み取りのコマンドだけとする。
 
@@ -174,4 +187,5 @@ submodule の中のパスを git が無視するかは、その submodule の中
 |===
 
 リポジトリを書き換える git のコマンドは使わない。
-これで xref:requirements.adoc#workspace.git-read-only[git を読み取りだけに使うこと] を満たす。
+
+満たす要件: xref:requirements.adoc#workspace.git-read-only[git を読み取りだけに使う]

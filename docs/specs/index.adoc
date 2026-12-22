@@ -22,6 +22,15 @@ owldex が受け持たないこと::
 常駐プロセス:: リポジトリごとに 1 つだけ動く owldex のプロセス。導入済みの worktree を受け持つ。
 プラグイン:: wasm 形式で作る owldex の拡張。一度ビルドすれば、どの OS でも動く。
 
+== 知りたいこと
+
+* 導入先に何が要るか: xref:requirements.adoc#no-extra-dependency[Claude Code のほかに依存を求めない]
+* 何がどこに置かれるか: xref:architecture.adoc#places[置き場]
+* 正本をどう書くか: xref:conventions/index.adoc[正本の規約]
+* 検査は何を確かめるか: xref:check/index.adoc#check.scope[形式と参照だけを確かめる]
+* どんなプラグインがあるか: xref:plugins/index.adoc[公式プラグイン]
+* やめるときはどうするか: xref:detach/index.adoc#detach.handoff[正本と管理データを元の場所で使い続ける]
+
 == 文書
 
 * xref:requirements.adoc[要件]

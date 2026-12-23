@@ -190,9 +190,21 @@ pub fn unwrap_marks(nodes: &mut [Node]) {
 }
 
 /// 箇条書きと囲みの中を、印のあるものだけにする。番号付きのリストは、番号がずれるので絞らない。
+/// 注記のように文がそのまま入る囲みは、文が欠けるので絞らない。
 fn keep_marked_items(e: &mut Element) {
+    let only_blocks = |c: &Element| {
+        c.children.iter().all(|n| match n {
+            Node::Element(b) => matches!(
+                b.name.as_str(),
+                "p" | "div" | "ul" | "ol" | "dl" | "table" | "details"
+            ),
+            Node::Text(t) => t.trim().is_empty(),
+            Node::Raw(_) => false,
+        })
+    };
     for c in e.elements_mut() {
-        if (c.name == "ul" || c.has_class("content")) && c.children.iter().any(is_marked) {
+        let narrow = c.name == "ul" || (c.has_class("content") && only_blocks(c));
+        if narrow && c.children.iter().any(is_marked) {
             c.children.retain(is_marked);
         }
         keep_marked_items(c);
@@ -1069,6 +1081,26 @@ mod tests {
             to_html(&marked_blocks(&new)),
             "<div class=\"openblock diff-mod\"><div class=\"content\"><div class=\"ulist\"><ul><li><p>二<ins>つ</ins>。</p></li></ul></div></div></div>"
         );
+    }
+
+    // owldex-test: ui.outline
+    #[test]
+    fn 注記や詩や引用の文は_変わった所だけに欠けさせない() {
+        for (open, close) in [
+            ("NOTE: ", ""),
+            ("[verse]\n____\n", "\n____"),
+            ("[quote]\n____\n", "\n____"),
+            ("====\n", "\n===="),
+        ] {
+            let doc = |word: &str| {
+                format!("== 節\n\n前。\n\n{open}初めの文と `code` と{word}文と終わり。{close}\n")
+            };
+            let out = to_html(&marked_blocks(&parse(&diff(&doc("古い"), &doc("新しい")))));
+            for want in ["初めの文と", "code", "文と終わり。", "<ins>"] {
+                assert!(out.contains(want), "{open}: {want} がない: {out}");
+            }
+            assert!(!out.contains("前。"), "{out}");
+        }
     }
 
     #[test]

@@ -345,11 +345,12 @@ fn open_in_doc(look: &Look, e: &Entry) -> Markup {
     }
 }
 
-/// 開いたときに取る本文。
+/// 開いたときに取る本文。比べる相手が変わると本文のリンクも変わるので、取り直す印に取得先も含める。
 fn body(look: &Look, e: &Entry) -> Markup {
+    let url = (look.body_url)(&e.key);
     html! {
-        div .item-body data-version=(e.version) {
-            p .item-pending role="status" data-part-url=((look.body_url)(&e.key)) { "読み込み中…" }
+        div .item-body data-version={ (e.version) " " (url) } {
+            p .item-pending role="status" data-part-url=(url) { "読み込み中…" }
         }
     }
 }

@@ -1550,6 +1550,13 @@ fn 一覧で差分を見て_題だけの変更や消えた文書や見た目に�
     let rest = page.find("id=\"rest:a\"").unwrap();
     assert!(one < rest && rest < page.find("id=\"item:a.two\"").unwrap());
     assert!(!page.contains("id=\"rest:a\" open"), "{page}");
+    // 本文のリンクは比べる相手で変わるので、変わっていない項目も、差分に切り替えたら取り直す。
+    let version = |page: &str| {
+        let item = between(page, "id=\"item:a.two\"", "</details>").to_string();
+        let v = item.split("data-version=\"").nth(1).unwrap();
+        v.split('"').next().unwrap().to_string()
+    };
+    assert_ne!(version(page), version(&ui.page("/outline")));
     // 差分のまま、変わった要件の全文を取れる。
     let body = ui.page("/outline?diff=origin/main&item=a.one");
     assert!(body.contains("<ins>新しい</ins>"), "{body}");

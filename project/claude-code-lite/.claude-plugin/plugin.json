@@ -1,6 +1,6 @@
 {
   "name": "owldex-lite",
-  "version": "0.7.2",
+  "version": "0.7.3",
   "description": "owldex の実行ファイルなしで、正本の書き方を案内し、編集の直後に文書と参照を確かめる",
   "author": {
     "name": "owoDra"

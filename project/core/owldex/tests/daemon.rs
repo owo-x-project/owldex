@@ -201,17 +201,20 @@ fn 無視するディレクトリと入れ子のリポジトリの中は扱わ�
     assert!(!out.contains("nested/"), "{out}");
     assert!(!out.contains("target/deep"), "{out}");
 
-    // 入れ子のリポジトリが丸ごとなくなり、同じ名前のふつうのディレクトリができたら扱う。
-    let away = main.with_file_name(format!(
-        "{}-away",
-        main.file_name().unwrap().to_string_lossy()
-    ));
-    let _ = std::fs::remove_dir_all(&away);
-    std::fs::rename(&nested, &away).unwrap();
-    std::fs::create_dir_all(nested.join("src")).unwrap();
-    std::fs::write(nested.join("src/plain.rs"), bad).unwrap();
-    let out = wait_check(&mut mcp, "nested/src/plain.rs", true);
-    assert!(out.contains("nested/src/plain.rs"), "{out}");
+    // Windows では、中を 1 段ずつ見張っているディレクトリの名前を変えられないので、確かめない。
+    if !cfg!(windows) {
+        // 入れ子のリポジトリが丸ごとなくなり、同じ名前のふつうのディレクトリができたら扱う。
+        let away = main.with_file_name(format!(
+            "{}-away",
+            main.file_name().unwrap().to_string_lossy()
+        ));
+        let _ = std::fs::remove_dir_all(&away);
+        std::fs::rename(&nested, &away).unwrap();
+        std::fs::create_dir_all(nested.join("src")).unwrap();
+        std::fs::write(nested.join("src/plain.rs"), bad).unwrap();
+        let out = wait_check(&mut mcp, "nested/src/plain.rs", true);
+        assert!(out.contains("nested/src/plain.rs"), "{out}");
+    }
 
     // 外から移してきたディレクトリは、中のファイルの知らせがなくても読む。移して出したら消す。
     let outside = main.with_file_name(format!(
@@ -224,7 +227,11 @@ fn 無視するディレクトリと入れ子のリポジトリの中は扱わ�
     std::fs::rename(outside.join("in"), main.join("moved")).unwrap();
     let out = wait_check(&mut mcp, "moved/deep/m.rs", true);
     assert!(out.contains("moved/deep/m.rs"), "{out}");
-    std::fs::rename(main.join("moved"), outside.join("out")).unwrap();
+    if cfg!(windows) {
+        std::fs::remove_dir_all(main.join("moved")).unwrap();
+    } else {
+        std::fs::rename(main.join("moved"), outside.join("out")).unwrap();
+    }
     let out = wait_check(&mut mcp, "moved/deep/m.rs", false);
     assert!(!out.contains("moved/deep/m.rs"), "{out}");
 

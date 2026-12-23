@@ -45,6 +45,7 @@
   --mono: "JetBrains Mono Variable", "Noto Sans JP Variable", ui-monospace, Menlo, Consolas, monospace;
   --panel-w: 620px;
   --ease: cubic-bezier(.2, .8, .2, 1);
+  --note-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 13.5a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1M14 10.5a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1'/%3E%3C/svg%3E");
   color-scheme: light;
 }
 
@@ -509,6 +510,34 @@ html.dragging { cursor: col-resize; user-select: none; }
   white-space: normal;
   pointer-events: none;
 }
+/* 根拠などの脚注。文の末尾に薄い印だけを置き、中身は印の近くの小窓に出す。 */
+.fnote { white-space: nowrap; }
+.fnote > .note-mark {
+  display: inline-block;
+  width: 1.15em;
+  height: 1.15em;
+  margin: 0 0 0 .1em;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--faint);
+  vertical-align: -.2em;
+  cursor: pointer;
+}
+.note-mark::before {
+  content: "";
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: currentColor;
+  -webkit-mask: var(--note-icon) center / 80% no-repeat;
+  mask: var(--note-icon) center / 80% no-repeat;
+}
+.fnote > .note-mark:is(:hover, :focus-visible, .open) { color: var(--accent); }
+#note-pop { max-width: min(22rem, calc(100vw - 16px)); padding: 8px 12px; font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
+#note-pop a { color: var(--accent); }
+#note-pop .note-site { margin-left: .5em; color: var(--soft); font-size: 12px; }
 /* ほかの文書への参照は、行き先の最上位のノードの色の点を前に置く。色相はノードごとに決まる。 */
 .doc a.xref::before {
   content: "";

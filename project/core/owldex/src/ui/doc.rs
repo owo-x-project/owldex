@@ -13,7 +13,111 @@ use super::{
 /// 文書の本文の HTML を作り、木にする。`spec_path` は `docs/specs/` からのパス、
 /// `root` は include を読む worktree の直下。
 pub fn render(source: &str, spec_path: &str, root: &Path) -> Vec<Node> {
-    html::parse(&render_html(source, spec_path, root))
+    parse(&render_html(source, spec_path, root))
+}
+
+/// `render_html` の結果を木にし、脚注を文の末尾の印に替える。差分を取る前に替えるので、
+/// 脚注が 1 つ増えて番号がずれただけの文を、変わったものとしない。
+pub fn parse(html: &str) -> Vec<Node> {
+    let mut nodes = html::parse(html);
+    footnote_marks(&mut nodes);
+    nodes
+}
+
+// owldex-impl: ui.evidence
+/// 末尾の脚注の一覧を除き、文中の番号を、中身を持った印にする。
+/// リンクが 1 つだけならその資料を開くリンクに、ほかは中身を開いたままにするボタンにする。
+fn footnote_marks(nodes: &mut Vec<Node>) {
+    let mut notes: BTreeMap<String, Vec<Node>> = BTreeMap::new();
+    nodes.retain(|n| {
+        let Node::Element(e) = n else { return true };
+        if e.attr("id") != Some("footnotes") {
+            return true;
+        }
+        for note in e.elements().filter(|e| e.has_class("footnote")) {
+            if let Some(id) = note.attr("id") {
+                notes.insert(format!("#{id}"), note_body(note));
+            }
+        }
+        false
+    });
+    if notes.is_empty() {
+        return;
+    }
+    html::walk_mut(nodes, &mut |e| {
+        if e.name != "sup" || !(e.has_class("footnote") || e.has_class("footnoteref")) {
+            return;
+        }
+        let body = e
+            .elements()
+            .find_map(|a| a.attr("href"))
+            .and_then(|href| notes.get(href));
+        if let Some(body) = body {
+            *e = footnote_mark(body.clone());
+        }
+    });
+}
+
+/// 脚注の一覧の 1 項目から、頭の番号と「. 」を除いた中身。
+fn note_body(note: &Element) -> Vec<Node> {
+    let mut body = note.children.clone();
+    if let Some(i) = body
+        .iter()
+        .position(|n| matches!(n, Node::Element(e) if e.name == "a"))
+    {
+        body.drain(..=i);
+    }
+    if let Some(Node::Text(t)) = body.first_mut() {
+        *t = t.strip_prefix(". ").unwrap_or(t).to_string();
+    }
+    if let Some(Node::Text(t)) = body.last_mut() {
+        *t = t.trim_end().to_string();
+    }
+    body.retain(|n| !matches!(n, Node::Text(t) if t.is_empty()));
+    body
+}
+
+fn footnote_mark(mut body: Vec<Node>) -> Element {
+    html::walk_mut(&mut body, &mut |e| {
+        if e.name == "a" && e.attr("href").is_some_and(is_web) {
+            e.set_attr("target", "_blank");
+            e.set_attr("rel", "noopener noreferrer");
+        }
+    });
+    let mut text = String::new();
+    html::collect_text(&body, &mut text);
+    let single = match body.as_slice() {
+        [Node::Element(a)] if a.name == "a" => a.attr("href").filter(|h| is_web(h)),
+        _ => None,
+    };
+    let mut mark = match single {
+        Some(href) => {
+            let mut a = Element::new("a");
+            a.set_attr("href", href);
+            a.set_attr("target", "_blank");
+            a.set_attr("rel", "noopener noreferrer");
+            a
+        }
+        None => {
+            let mut b = Element::new("button");
+            b.set_attr("type", "button");
+            b
+        }
+    };
+    mark.set_attr("class", "note-mark");
+    mark.set_attr("aria-label", &text);
+    let mut hidden = Element::new("span");
+    hidden.set_attr("class", "note-body");
+    hidden.set_attr("hidden", "");
+    hidden.children = body;
+    let mut note = Element::new("span");
+    note.set_attr("class", "fnote");
+    note.children = vec![Node::Element(mark), Node::Element(hidden)];
+    note
+}
+
+fn is_web(href: &str) -> bool {
+    href.starts_with("https://") || href.starts_with("http://")
 }
 
 pub fn render_html(source: &str, spec_path: &str, root: &Path) -> String {
@@ -448,6 +552,50 @@ mod tests {
         let source = format!("= A\n\n----\ninclude::../../../../{name}[]\n----\n");
         let out = html::to_html(&render(&source, "a/index.adoc", &root));
         assert!(!out.contains("秘密"), "{out}");
+    }
+
+    // owldex-test: ui.evidence
+    #[test]
+    fn 脚注を文の末尾の印にし_末尾の一覧を出さない() {
+        let html = |body: &str| {
+            html::to_html(&render(
+                &format!("= A\n\n{body}\n"),
+                "a/index.adoc",
+                &std::env::temp_dir(),
+            ))
+        };
+        let one = html("上限は 30 秒footnote:[https://e.com/a[資料]]とする。");
+        assert!(!one.contains("footnote"), "{one}");
+        assert!(
+            one.contains(
+                "上限は 30 秒<span class=\"fnote\"><a href=\"https://e.com/a\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"note-mark\" aria-label=\"資料\"></a><span class=\"note-body\" hidden=\"\"><a href=\"https://e.com/a\" target=\"_blank\" rel=\"noopener noreferrer\">資料</a></span></span>とする。"
+            ),
+            "{one}"
+        );
+        // 資料が複数あるか、リンクのない注なら、開いたままにできるボタンにする。
+        for body in [
+            "文footnote:[https://e.com/a[A], https://e.com/b[B]]。",
+            "文footnote:[ただの注]。",
+        ] {
+            let out = html(body);
+            assert!(
+                out.contains("<button type=\"button\" class=\"note-mark\""),
+                "{out}"
+            );
+        }
+    }
+
+    // owldex-test: ui.evidence
+    #[test]
+    fn 前に脚注が増えて番号がずれただけの文を_変わったものとしない() {
+        let nodes =
+            |body: &str| render(&format!("= A\n\n{body}\n"), "a.adoc", &std::env::temp_dir());
+        let old = nodes("一つ目。\n\n二つ目footnote:[https://e.com/b[B]]。");
+        let mut new =
+            nodes("一つ目footnote:[https://e.com/a[A]]。\n\n二つ目footnote:[https://e.com/b[B]]。");
+        super::super::diff::mark(&old, &mut new);
+        let out = html::to_html(&new);
+        assert_eq!(out.matches("diff-mod").count(), 1, "{out}");
     }
 
     #[test]

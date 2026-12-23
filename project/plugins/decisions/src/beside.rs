@@ -1,6 +1,6 @@
 //! 記録を `about` の指す正本の横に示す表示。wasm の外でも確かめられるよう、host に頼らない。
 
-use crate::rules::resolve;
+use crate::rules::{Source, resolve, sources};
 
 /// 正本の横に示す 1 件の記録。
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -10,6 +10,8 @@ pub struct Entry {
     pub anchor: Option<String>,
     pub rejected: String,
     pub reason: String,
+    /// 理由の裏付けになる外の資料
+    pub sources: Vec<Source>,
 }
 
 /// `files`（worktree の直下からのパスと中身の組）の記録のうち、`about` が `document`
@@ -40,6 +42,7 @@ pub fn entries(files: &[(String, String)], document: &str) -> Vec<Entry> {
                 anchor: anchor.filter(|a| !a.is_empty()),
                 rejected: field("rejected").unwrap_or_default(),
                 reason: field("reason").unwrap_or_default(),
+                sources: sources(&value).unwrap_or_default(),
             });
         }
     }
@@ -54,10 +57,11 @@ pub fn markup(entries: &[Entry]) -> Option<String> {
     let mut html = String::from("<section class=\"decisions\"><h2>採らなかった案</h2>");
     for e in entries {
         html.push_str(&format!(
-            "<article id=\"decision-{}\"><h3>{}</h3><p>{}</p>",
+            "<article id=\"decision-{}\"><h3>{}</h3><p>{}{}</p>",
             escape(&e.id),
             escape(&e.rejected),
-            escape(&e.reason)
+            escape(&e.reason),
+            mark(&e.sources)
         ));
         if let Some(anchor) = &e.anchor {
             html.push_str(&format!(
@@ -69,6 +73,32 @@ pub fn markup(entries: &[Entry]) -> Option<String> {
     }
     html.push_str("</section>");
     Some(html)
+}
+
+/// 理由の末尾に置く印。本体が正本の脚注に付ける印と同じ形にし、同じ見た目と動きにする。
+fn mark(sources: &[Source]) -> String {
+    let link = |s: &Source, class: &str, text: &str| {
+        format!(
+            "<a href=\"{}\" target=\"_blank\" rel=\"noopener noreferrer\"{class}>{text}</a>",
+            escape(&s.url)
+        )
+    };
+    let titles: Vec<String> = sources.iter().map(|s| escape(&s.title)).collect();
+    let label = format!(" class=\"note-mark\" aria-label=\"{}\"", titles.join("、"));
+    let mark = match sources {
+        [] => return String::new(),
+        [one] => link(one, &label, ""),
+        _ => format!("<button type=\"button\"{label}></button>"),
+    };
+    let body: Vec<String> = sources
+        .iter()
+        .zip(&titles)
+        .map(|(s, title)| link(s, "", title))
+        .collect();
+    format!(
+        "<span class=\"fnote\">{mark}<span class=\"note-body\" hidden>{}</span></span>",
+        body.join("、")
+    )
 }
 
 fn escape(s: &str) -> String {

@@ -33,4 +33,4 @@ unknown::[]
 fn main() {}
 ----
 
-* 項目 https://example.com[リンク]
+* 項目 https://example.com[リンク]footnote:[注]

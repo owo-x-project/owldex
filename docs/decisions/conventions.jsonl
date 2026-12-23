@@ -9,3 +9,5 @@
 {"id": "single-code-marker", "about": "conventions/index.adoc#conventions.code-reference", "rejected": "テストと実装を同じ `owldex:` で指し、どちらかは `rules` のルールの対象で決める", "reason": "テストか実装かを確実に知っているのは書く人だけで、パスや言語の慣習では区別しきれない"}
 {"id": "contracts-document", "about": "conventions/index.adoc#conventions.file-kinds", "rejected": "設計の要らない決まり（上限の数など）を contracts.adoc という別の種類の文書に書く", "reason": "決まりと要件の境目がはっきりせず、書くたびにどちらに入れるか迷う。後から設計が要るようになると文書を移して ID を変えることになり、設計の漏れの検査の抜け道にもなる"}
 {"id": "agreed-text-in-text-file", "about": "conventions/index.adoc#conventions.code-text", "rejected": "コードと正本の両方で使う文面を、専用のテキストファイルに分けて置く", "reason": "ユーザーは、文面をコードの中に置いたまま、タグで囲んだ範囲を正本から include で示す形を選んだ"}
+{"id": "evidence-everywhere", "about": "conventions/index.adoc#conventions.evidence", "rejected": "すべての記述に、根拠のリンクを積極的に添えるよう勧める", "reason": "正本の多くは自分たちの合意で、外部の根拠がない。広く勧めると、AI が裏付けにならない飾りのリンクや、開いていないページの URL を付けやすい。ユーザーは、外部の事実に頼る記述に絞る形を選んだ"}
+{"id": "evidence-dead-link-check", "about": "conventions/index.adoc#conventions.evidence", "rejected": "根拠のリンクが切れていないかを、検査で通信して確かめる", "reason": "編集のたびの検査が通信を待つことになり、外部のサイトの都合やネットワークの有無で結果が変わる。検査は手元のファイルだけで決まるものに限る"}

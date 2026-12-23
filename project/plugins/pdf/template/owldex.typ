@@ -19,7 +19,7 @@
   ),
 )
 
-#let run(r) = {
+#let run(r) = if "note" in r { footnote(r.note.map(run).join()) } else {
   let body = if r.at("c", default: false) { code(r.s, brk: r.at("brk", default: false)) } else { r.s }
   if r.at("b", default: false) { body = strong(body) }
   if r.at("i", default: false) { body = emph(body) }
@@ -172,6 +172,7 @@
   set par(justify: true, leading: 0.9em, spacing: 1.1em)
   show raw: set text(font: ("DejaVu Sans Mono", "Noto Sans JP"))
   show link: set text(fill: accent)
+  show footnote.entry: set text(size: 8pt)
   set list(indent: 0.4em, body-indent: 0.6em)
   set enum(indent: 0.4em, body-indent: 0.6em)
   set table(align: left + top)

@@ -170,7 +170,26 @@ ID は示さず、見出しにポインターを重ねたときに、ID をコ�
 |頭に、行き先の最上位のノードごとの色の点を付ける。色はノードごとに色相を変えて決める
 |===
 
-満たす要件: xref:requirements.adoc#ui.requirement-cards[要件を見出しで示す]、xref:requirements.adoc#ui.no-requirement-ids[要件の ID を画面に出さない]、xref:requirements.adoc#ui.prose-marks[文を目で追いやすくする]
+脚注は、番号と末尾の一覧を除き、鎖の形の薄い印に替える。
+
+[source,html]
+----
+<span class="fnote">
+  <a class="note-mark" href="…" target="_blank" rel="noopener noreferrer" aria-label="<脚注の文字>"></a>
+  <span class="note-body" hidden><脚注の中身></span>
+</span>
+----
+
+. 脚注の中身がリンク 1 つだけなら印を `<a>` にし、ほかは `<button>` にする
+. 差分を表示するときは、比べる前の両方の版で印に替える。脚注が増えて番号がずれただけの文を、変わったものとしないためである
+. 中身は 1 つの小窓（`popover`）に写し、印のすぐ下に出す。下に収まらなければ上に出す。表の横スクロールの枠に切り取られないよう、最前面の層を使う
+. 小窓のリンクには、サイトの名前を URL のホスト名で添える。資料が複数あれば 1 行に 1 つずつ並べる
+. ポインターで出した小窓は、印と小窓の外に出て 160 ミリ秒たつと閉じる。ボタンの印を押すと、外を押すか、Esc を押すか、スクロールするまで開いたままにする
+
+プラグインは、HTML の断片に同じ形を書けば、同じ見た目と動きになる。
+用語の定義に付いた脚注は、定義を文字だけのツールチップで示すので除く。
+
+満たす要件: xref:requirements.adoc#ui.requirement-cards[要件を見出しで示す]、xref:requirements.adoc#ui.no-requirement-ids[要件の ID を画面に出さない]、xref:requirements.adoc#ui.prose-marks[文を目で追いやすくする]、xref:requirements.adoc#ui.evidence[根拠は文の末尾の小さな印だけで示し、そこから資料をすぐに開ける]
 
 === 右のパネル
 

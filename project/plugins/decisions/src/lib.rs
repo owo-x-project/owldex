@@ -1,4 +1,4 @@
-//! 公式プラグイン `decisions`。`docs/decisions/` の取捨選択の記録の `about` の先と `id` の重なりを検査する。
+//! 公式プラグイン `decisions`。`docs/decisions/` の取捨選択の記録の `about` の先、`id` の重なり、`sources` の形を検査する。
 
 pub mod beside;
 pub mod rules;
@@ -58,18 +58,20 @@ const WRITING: &str = r#"検討して採らなかった案は、次の 2 つを�
   - `about`: 何についての取捨選択か。`docs/specs/` からの相対パスで、必要なら `#<ID>` を付ける
   - `rejected`: 採らなかった案
   - `reason`: 理由になった外の事実を、具体的に短く書く。道具の版や測った条件など、変われば結論も変わりうる条件も書く
+  - `sources`: 省略できる。`reason` の外の事実を裏付ける公式の文書などを、`title` と `url` の組の並びで書く。事実そのものは `reason` に書く。資料の選び方は `owldex://guide/evidence` を読む
 - 採らなかった案を後で採ったら、その記録を消し、採った結論を正本に書く
 
 例
 
 ```json
-{"id": "no-card-number-storage", "about": "commerce/checkout/design.adoc#commerce.checkout.card-payment", "rejected": "カード番号を自分のデータベースに保存する", "reason": "保存すると PCI DSS への準拠が要り、使っている決済代行の規約もトークンでの保持を求めている"}
+{"id": "no-card-number-storage", "about": "commerce/checkout/design.adoc#commerce.checkout.card-payment", "rejected": "カード番号を自分のデータベースに保存する", "reason": "保存すると PCI DSS への準拠が要り、使っている決済代行の規約もトークンでの保持を求めている", "sources": [{"title": "PCI Data Security Standard", "url": "https://www.pcisecuritystandards.org/standards/pci-dss/"}]}
 ```"#;
 
 const READING: &str = r#"案を比べる・選ぶときは、`docs/decisions/` のうち関わる記録を読む。記録は案を外す根拠ではなく、前に採らなかった理由が今回にも当てはまるかを確かめる手がかりとして使う
 
 確かめ方
 - 記録にある案も候補から外さない。理由が今回の条件にも当てはまるかを、道具の版、外の制約、測った値、今回の目的で確かめる
+- `sources` があれば開き、理由になった事実が今も変わっていないかを確かめる
 - 当てはまると確かめたら、確かめた事実を添えて採らない。「前に採らなかったから」は理由にしない
 - 当てはまらないか、確かめられないなら、候補に残し、前と何が違うかをユーザーに示す
 - 理由がユーザーの好みなら、AI が判断せず、今回にも当てはまるかをユーザーに聞く"#;

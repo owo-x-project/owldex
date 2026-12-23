@@ -618,7 +618,7 @@ impl Ctx<'_> {
                         Some(doc::render_html(&doc.source, spec_path, &self.snap.root))
                     })
                     .unwrap_or_default();
-                html::parse(&raw)
+                doc::parse(&raw)
             };
             match &old {
                 Some((Some(old_src), old_root)) => {

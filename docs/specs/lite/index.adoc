@@ -70,7 +70,7 @@ Edit と Write で受け持ちの場所のファイルを直した直後に、�
 |xref:../plugins/plan/index.adoc#plugins.plan.check[ファイル名と見出しを検査する] のうち、`file-name`、`duplicate-number`、`after-target`、`after-same-assignee`、`missing-heading`、`carryover-section`
 
 |`owldex-lite-decisions`
-|xref:../plugins/decisions/index.adoc#plugins.decisions.check[`about` の先と `id` の重なりを検査する] と、1 行が `id`、`about`、`rejected`、`reason` の 4 つの文字列だけを持つ JSON のオブジェクトであること
+|xref:../plugins/decisions/index.adoc#plugins.decisions.check[`about` の先、`id` の重なり、`sources` の形を検査する] と、1 行が `id`、`about`、`rejected`、`reason` の 4 つの文字列と、省略できる `sources` だけを持つ JSON のオブジェクトであること
 
 |`owldex-lite-diagram`
 |すべての `architecture.adoc` が `component` の図を、ルートの `architecture.adoc` が `context` の図を示していること。

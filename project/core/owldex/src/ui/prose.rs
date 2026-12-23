@@ -61,17 +61,43 @@ pub fn glossary(source: &str) -> Vec<(String, String)> {
             && !term.trim().is_empty()
             && !term.starts_with("[[")
         {
-            out.push((term.trim().to_string(), def.trim().replace('`', "")));
+            out.push((term.trim().to_string(), plain(def)));
             current = Some(out.len() - 1);
         } else if let Some(i) = current {
             let def = &mut out[i].1;
             if !def.is_empty() {
                 def.push(' ');
             }
-            def.push_str(&line.trim().replace('`', ""));
+            def.push_str(&plain(line));
         }
     }
     out
+}
+
+/// 定義の 1 行から \` と脚注を除く。定義はツールチップに文字だけで出すので、脚注は示せない。
+fn plain(line: &str) -> String {
+    let mut out = String::new();
+    let mut rest = line.trim();
+    while let Some(at) = rest.find("footnote:") {
+        let Some(open) = rest[at..].find('[') else {
+            break;
+        };
+        // 中のリンクの `[…]` を数え、対になる `]` までを除く。
+        let mut depth = 0;
+        let close = rest[at + open..].char_indices().find(|(_, c)| {
+            match c {
+                '[' => depth += 1,
+                ']' => depth -= 1,
+                _ => {}
+            }
+            depth == 0
+        });
+        let Some((close, _)) = close else { break };
+        out.push_str(&rest[..at]);
+        rest = &rest[at + open + close + 1..];
+    }
+    out.push_str(rest);
+    out.replace('`', "")
 }
 
 // owldex-impl: ui.prose-marks
@@ -92,7 +118,10 @@ fn walk(nodes: &mut Vec<Node>, terms: &[&(String, String)], seen: &mut BTreeSet<
                 if e.name == "h2" {
                     seen.clear();
                 }
-                if !SKIP.contains(&e.name.as_str()) && !e.has_class("plugin-view") {
+                if !SKIP.contains(&e.name.as_str())
+                    && !e.has_class("plugin-view")
+                    && !e.has_class("fnote")
+                {
                     walk(&mut e.children, terms, seen);
                 }
                 i += 1;
@@ -234,7 +263,7 @@ mod tests {
 
     #[test]
     fn 用語の一覧を_用語の節の説明リストから集める() {
-        let src = "= 例\n\n== 用語\n\n正本:: `docs/specs/` の文書。\n続く行。\nノード:: まとまり。\n\n== ほか\n\n外:: 拾わない。\n";
+        let src = "= 例\n\n== 用語\n\n正本:: `docs/specs/` の文書。\n続く行。\nノード:: まとまりfootnote:[https://e.com[題]]。\n\n== ほか\n\n外:: 拾わない。\n";
         assert_eq!(
             glossary(src),
             [

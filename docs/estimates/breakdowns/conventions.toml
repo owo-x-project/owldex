@@ -72,6 +72,10 @@ rule = 1
 ["conventions.useful-facts"]
 note = "残す事実の方針で、検査しない"
 
+["conventions.evidence"]
+note = "根拠の添え方と資料の選び方の案内。検査しない"
+guide = 1
+
 ["conventions.findable"]
 note = "見出しと並べ方の方針で、検査しない"
 

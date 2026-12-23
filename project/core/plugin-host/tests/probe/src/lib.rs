@@ -157,6 +157,9 @@ fn walk(block: &host::Block, depth: usize, out: &mut Vec<String>) {
     if !content.is_empty() {
         line.push_str(&format!(" content={content}"));
     }
+    for f in block.footnotes() {
+        line.push_str(&format!(" footnote@{}={}", f.after, runs(&f.body)));
+    }
     let source = block.source();
     if !source.is_empty() {
         line.push_str(&format!(" source={source:?}"));

@@ -17,3 +17,4 @@
 {"id": "ui-export-write-to-repository", "about": "ui/requirements.adoc#ui.export", "rejected": "UI から書き出したものを、コマンドと同じくリポジトリの中（既定は .owldex/out/<形式>/）に書き、書き出し先を小窓の欄で変えられるようにする", "reason": "ユーザーは、ブラウザから書き出したものはダウンロードで受け取る形を選んだ"}
 {"id": "ui-export-target-tree", "about": "ui/requirements.adoc#ui.export", "rejected": "書き出しの小窓に正本の木を出し、どのノードや文書でも対象に選べるようにする", "reason": "ユーザーは、今の文書、今のノード、正本の全体の 3 つから選び、ほかの所はその文書へ移ってから書き出す形を選んだ"}
 {"id": "ui-export-choice-format-name", "about": "ui/design.adoc", "rejected": "書き出しの小窓の選択肢に、形式の名前（pdf、estimate-csv など）か、形式の AI 向けの説明をそのまま出す", "reason": "ユーザーは実物を見て、形式ではなく何を書き出すかが分かる短い名前を選択肢に出すよう求めた。AI 向けの説明は長く、選択肢に向かない"}
+{"id": "evidence-list-at-end", "about": "ui/requirements.adoc#ui.evidence", "rejected": "画面でも、文中に番号を並べ、文書の末尾に根拠の一覧を出す", "reason": "番号を押しても末尾へ飛ぶだけで、資料を開くまでに一手間増える。ユーザーは、文書全体の根拠を見渡せなくなることを承知のうえで、印と吹き出しだけにする形を選んだ"}

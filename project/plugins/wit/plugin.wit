@@ -286,6 +286,13 @@ interface host {
         link: option<link>,
     }
 
+    /// 文に付いた脚注
+    record footnote {
+        /// content の先頭から何個目の一続きの後ろに付くか
+        after: u32,
+        body: list<inline-run>,
+    }
+
     resource block {
         kind: func() -> block-kind;
         span: func() -> span;
@@ -299,6 +306,8 @@ interface host {
         attributes: func() -> list<attribute>;
         /// 段落、リストの項目、表のセルなどの文
         content: func() -> list<inline-run>;
+        /// content に付いた脚注。付いた順に並べる
+        footnotes: func() -> list<footnote>;
         /// listing、literal などの、書かれたままの中身
         source: func() -> string;
         /// block-macro の名前

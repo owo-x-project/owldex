@@ -6,6 +6,10 @@ screen = 2
 note = "用語の定義、かぎ括弧、括弧の中、数値、リンクの行き先の色の印"
 mechanism = 1
 
+["ui.evidence"]
+note = "脚注を文の末尾の印に替え、中身を小窓で出す"
+small-mechanism = 1
+
 ["ui.minimal"]
 note = "見た目の方針で、作業は各ページで数える"
 

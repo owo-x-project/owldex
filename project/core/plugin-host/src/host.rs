@@ -733,6 +733,17 @@ impl host::HostBlock for State {
         runs(&self.block(&r).content)
     }
 
+    fn footnotes(&mut self, r: Resource<BlockRep>) -> Vec<host::Footnote> {
+        self.block(&r)
+            .footnotes
+            .iter()
+            .map(|f| host::Footnote {
+                after: f.after as u32,
+                body: runs(&f.body),
+            })
+            .collect()
+    }
+
     fn source(&mut self, r: Resource<BlockRep>) -> String {
         self.block(&r).source.clone()
     }

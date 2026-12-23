@@ -100,10 +100,11 @@ fn tool_names(mcp: &mut Mcp) -> Vec<String> {
 }
 
 /// 本体のリソース。
-const CORE_RESOURCES: [&str; 4] = [
+const CORE_RESOURCES: [&str; 5] = [
     "owldex://guide/conventions",
     "owldex://guide/code",
     "owldex://guide/conversation",
+    "owldex://guide/evidence",
     "owldex://guide/index",
 ];
 
@@ -196,6 +197,7 @@ fn 見せるものは固定で_つないでいる間に宣言したプラグイ�
             "owldex://guide/conventions",
             "owldex://guide/code",
             "owldex://guide/conversation",
+            "owldex://guide/evidence",
             "owldex://guide/index",
             "owldex://guide/probe/usage"
         ]

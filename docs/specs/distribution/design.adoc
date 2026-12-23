@@ -156,7 +156,7 @@ ${CLAUDE_PLUGIN_DATA}/
 MCP サーバー（`owldex mcp`）は、版のつかない置き場から起動されたとき、宣言の `OWLDEX_RELEASE_VERSION` と `release` を比べる。
 
 . 同じなら、そのまま動く。
-. 違えば、`${CLAUDE_PLUGIN_DATA}/<宣言の版>/owldex` を用意する。なければ、`OWLDEX_PLUGIN_ROOT` の起動スクリプト（`bin/owldex`）から版の番号と自分のターゲットのチェックサムを読み、起動スクリプトと同じ URL から取得して確かめ、一時ファイルから名前を変えて置く。起動スクリプトの版が宣言の版と違うか、チェックサムが合わなければ使わない。取得は、Claude Code が接続を打ち切る 30 秒より短い 20 秒で打ち切る。
+. 違えば、`${CLAUDE_PLUGIN_DATA}/<宣言の版>/owldex` を用意する。なければ、`OWLDEX_PLUGIN_ROOT` の起動スクリプト（`bin/owldex`）から版の番号と自分のターゲットのチェックサムを読み、起動スクリプトと同じ URL から取得して確かめ、一時ファイルから名前を変えて置く。起動スクリプトの版が宣言の版と違うか、チェックサムが合わなければ使わない。取得は、Claude Code が接続を打ち切る 30 秒footnote:[https://code.claude.com/docs/en/mcp#failed-first-connections[Connect Claude Code to tools via MCP: Failed first connections]]より短い 20 秒で打ち切る。
 . 版の実行ファイルを版のつかない置き場に置き直して `release` を書き、版の実行ファイルを同じ引数で起動し直す。Unix では今のプロセスを置き換え、Windows では子として起動して標準入出力を引き継ぎ、終わるのを待ってその終了コードで終わる。
 . 用意できなければ、その旨を標準エラー出力に示し、置いてある版のまま動く。このとき、常駐プロセスの世代と公式のプラグインの取得にも、宣言の版ではなく置いてある版を使う。常駐プロセスは、起動した MCP サーバーと同じ配布の版を環境変数で受け取る。
 
@@ -206,7 +206,7 @@ Claude Code が起動すると、フックが起動スクリプトを通して `
 |===
 
 引用符で囲んだパスをそのまま書くと、PowerShell は起動せずに文字列として表示する。
-Windows では、引数の配列を使う形で `.cmd` を起動できない。
+Windows では、引数の配列を使う形で `.cmd` を起動できないfootnote:[https://code.claude.com/docs/en/hooks#exec-form-and-shell-form[Hooks reference: Exec form and shell form]]。
 そのため、パスを `cd` に渡し、起動は引用符の要らない相対パスで行う。
 フックの中で作業ディレクトリが変わるので、owldex は対象のディレクトリを、フックの入力の `cwd`、フックに渡る `CLAUDE_PROJECT_DIR`、作業ディレクトリの順に、先にあるものから知る。
 起動スクリプトは先に `CLAUDE_PROJECT_DIR` を基に導入設定を確認する。導入設定がない対象では、実行ファイルの取得前にフックを終える。

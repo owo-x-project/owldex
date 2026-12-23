@@ -1,5 +1,5 @@
 # owldex-impl: lite.check
-# docs/decisions/ の記録の、1 行の形と id の重なり、about の行き先を確かめる。
+# docs/decisions/ の記録の、1 行の形と id の重なり、about の行き先、sources の形を確かめる。
 # 標準入力に、リポジトリの直下からの docs/decisions/*.jsonl のパスを 1 行に 1 つずつ受け取る。
 # 見つけた問題を `<パス>:<行>: error[decisions/<規則>]: <説明>` の形で標準出力に出す。
 
@@ -32,9 +32,53 @@ function read_string(    c, out) {
     return 0
 }
 
-# 1 行を、文字列の値だけを持つ JSON のオブジェクトとして読む。読めなければ理由を返す。
-function parse(    key, count, c) {
+# pos から JSON の値を 1 つ読み飛ばす。閉じていなければ 0 を返す。
+function skip_value(    depth, c) {
+    depth = 0
+    while (pos <= length(text)) {
+        c = substr(text, pos, 1)
+        if (c == "\"") { if (!read_string()) return 0 }
+        else if (c == "[" || c == "{") { depth++; pos++ }
+        else if (c == "]" || c == "}") { if (depth == 0) return 1; depth--; pos++ }
+        else if (c == "," && depth == 0) return 1
+        else { pos++; continue }
+        if (depth == 0) return 1
+    }
+    return 0
+}
+
+function take(c) {
+    skip_space()
+    if (substr(text, pos, 1) != c) return 0
+    pos++
+    skip_space()
+    return 1
+}
+
+# pos から `sources` の値を読む。`title` と `url` だけを持つオブジェクトの並びでなければ理由を返す。
+function read_sources(    form, key, item) {
+    form = "`sources` の 1 件は、文字列の `title` と `url` だけを持つ形にする"
+    if (!take("[") || substr(text, pos, 1) == "]") return "`sources` は 1 件以上の並びにする。資料がなければ `sources` を書かない"
+    do {
+        split("", item)
+        if (!take("{")) return form
+        do {
+            if (!read_string()) return form
+            key = value
+            if ((key != "title" && key != "url") || (key in item) || !take(":") || !read_string() || value ~ /^[ \t]*$/) return form
+            item[key] = value
+        } while (take(","))
+        if (!take("}") || !("title" in item) || !("url" in item)) return form
+        if (item["url"] !~ /^https?:\/\//) return "`sources` の `url` は `https://` か `http://` で始める"
+    } while (take(","))
+    return take("]") ? "" : form
+}
+
+# 1 行を、`sources` のほかは文字列の値だけを持つ JSON のオブジェクトとして読む。読めなければ理由を返す。
+# `sources` の形の誤りは source_error に入れ、続きを読む。
+function parse(    key, count, c, start) {
     split("", record)
+    source_error = ""
     pos = 1
     skip_space()
     if (substr(text, pos, 1) != "{") return "JSON のオブジェクトにする"
@@ -49,7 +93,13 @@ function parse(    key, count, c) {
         if (substr(text, pos, 1) != ":") return "項目の名前の後に `:` を書く"
         pos++
         skip_space()
-        if (!read_string()) return "`" key "` の値を JSON の文字列で書く"
+        if (key == "sources") {
+            start = pos
+            source_error = read_sources()
+            pos = start
+            if (!skip_value()) return "`sources` の値を閉じる"
+            value = "-"
+        } else if (!read_string()) return "`" key "` の値を JSON の文字列で書く"
         if (key in record) return "`" key "` が重なっている"
         record[key] = value
         count++
@@ -103,10 +153,11 @@ function check(file,    lineno, reason, n, i, key, keys) {
             if (!(keys[i] in record) || record[keys[i]] == "") report(file, lineno, "invalid-record", "`" keys[i] "` を書く")
         }
         for (key in record) {
-            if (key != "id" && key != "about" && key != "rejected" && key != "reason") {
-                report(file, lineno, "invalid-record", "`" key "` は書かない。項目は `id`、`about`、`rejected`、`reason` だけにする")
+            if (key != "id" && key != "about" && key != "rejected" && key != "reason" && key != "sources") {
+                report(file, lineno, "invalid-record", "`" key "` は書かない。項目は `id`、`about`、`rejected`、`reason`、`sources` だけにする")
             }
         }
+        if (source_error != "") report(file, lineno, "source-form", source_error)
         if ("id" in record && record["id"] != "") {
             if (record["id"] !~ /^[a-z0-9]+(-[a-z0-9]+)*$/) {
                 report(file, lineno, "invalid-record", "`id` は小文字の英字、数字、ハイフンで書く")

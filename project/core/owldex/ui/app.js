@@ -505,6 +505,101 @@
     pop.style.left = `${Math.max(8, Math.min(left, innerWidth - pop.offsetWidth - 8))}px`;
   }, true);
 
+  // ---- 根拠などの脚注 ----
+
+  // 印ごとの中身を、1 つの小窓に写して最前面に出す。表の横スクロールの枠に切り取られない。
+  let notePop = null;
+  let noteMark = null;
+  let notePinned = false;
+  let noteClosing = false;
+  let noteTimer = 0;
+
+  function hideNote() {
+    clearTimeout(noteTimer);
+    noteMark?.classList.remove('open');
+    noteMark = null;
+    notePinned = false;
+    if (notePop?.matches(':popover-open')) notePop.hidePopover();
+  }
+
+  function showNote(mark, pinned) {
+    clearTimeout(noteTimer);
+    if (noteMark === mark && notePop?.matches(':popover-open')) {
+      notePinned ||= pinned;
+      return;
+    }
+    const body = mark.parentElement?.querySelector('.note-body');
+    if (!body) return;
+    hideNote();
+    if (!notePop) {
+      notePop = document.createElement('div');
+      notePop.id = 'note-pop';
+      notePop.className = 'pop';
+      notePop.setAttribute('popover', 'manual');
+      document.body.append(notePop);
+    }
+    // 複数の資料は、間の区切りを改行に替えて 1 行に 1 つずつ並べる。
+    notePop.replaceChildren(...[...body.childNodes].map((n) =>
+      n.nodeType === Node.TEXT_NODE && /^[\s,、]+$/.test(n.data) ? document.createElement('br') : n.cloneNode(true)));
+    notePop.querySelectorAll('a[href^="http"]').forEach((a) => {
+      const site = document.createElement('span');
+      site.className = 'note-site';
+      site.textContent = new URL(a.href).hostname;
+      a.after(site);
+    });
+    noteMark = mark;
+    notePinned = pinned;
+    mark.classList.add('open');
+    notePop.showPopover();
+    const r = mark.getBoundingClientRect();
+    const below = r.bottom + 6;
+    const top = below + notePop.offsetHeight > innerHeight - 8 ? r.top - notePop.offsetHeight - 6 : below;
+    notePop.style.top = `${Math.max(8, top)}px`;
+    notePop.style.left = `${Math.max(8, Math.min(r.left, innerWidth - notePop.offsetWidth - 8))}px`;
+  }
+
+  document.addEventListener('pointerover', (e) => {
+    if (e.pointerType === 'touch' || !(e.target instanceof Element)) return;
+    const mark = e.target.closest('.note-mark');
+    if (mark && !(notePinned && noteMark !== mark)) { showNote(mark, false); return; }
+    if (e.target.closest('#note-pop')) { clearTimeout(noteTimer); return; }
+    // 印から小窓へ移る間に閉じないよう、少し待つ。
+    if (noteMark && !notePinned) {
+      clearTimeout(noteTimer);
+      noteTimer = setTimeout(hideNote, 160);
+    }
+  });
+  document.addEventListener('focusin', (e) => {
+    if (!(e.target instanceof Element)) return;
+    const mark = e.target.closest('.note-mark');
+    // Esc で閉じて印に戻ったときは、開き直さない。
+    if (noteClosing) return;
+    if (mark?.matches(':focus-visible')) showNote(mark, false);
+    else if (!mark && !e.target.closest('#note-pop')) hideNote();
+  });
+  document.addEventListener('click', (e) => {
+    if (!(e.target instanceof Element)) return;
+    const mark = e.target.closest('button.note-mark');
+    if (mark) {
+      if (noteMark === mark && notePinned) { hideNote(); return; }
+      showNote(mark, true);
+      // キーボードで開いたら、中のリンクへ進めるようにする。
+      if (e.detail === 0) notePop?.querySelector('a')?.focus();
+    } else if (!e.target.closest('#note-pop')) hideNote();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !noteMark) return;
+    const mark = noteMark;
+    const inside = notePop?.contains(document.activeElement);
+    hideNote();
+    if (inside) {
+      noteClosing = true;
+      mark.focus();
+      noteClosing = false;
+    }
+  });
+  document.addEventListener('scroll', (e) => { if (e.target !== notePop) hideNote(); }, true);
+
   // ---- 検索欄 ----
 
   let searchTimer = 0;

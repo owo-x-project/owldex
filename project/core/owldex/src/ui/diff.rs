@@ -1,4 +1,5 @@
 //! 差分。描画した文書の上の強調と、行ごとの比べ。
+// owldex-impl: ui.diff
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -121,7 +122,11 @@ pub fn plain_lines(text: &str) -> Vec<Line> {
 pub fn mark(old: &[Node], new: &mut Vec<Node>) {
     let old_reqs = requirements(old);
     let new_reqs: BTreeSet<String> = requirements(new).into_keys().collect();
-    let ctx = Ctx { old_reqs, new_reqs };
+    let ctx = Ctx {
+        old_reqs,
+        new_reqs,
+        sections: Sections::pair(old, new),
+    };
     align(old, new, &ctx);
 }
 
@@ -130,6 +135,169 @@ struct Ctx {
     old_reqs: BTreeMap<String, (Element, Option<Element>)>,
     /// 新しい版の要件の ID。
     new_reqs: BTreeSet<String>,
+    sections: Sections,
+}
+
+/// 見出しを持つ節か。
+fn is_section(e: &Element) -> bool {
+    e.first_class()
+        .strip_prefix("sect")
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn is_heading(e: &Element) -> bool {
+    matches!(e.name.as_str(), "h1" | "h2" | "h3" | "h4" | "h5" | "h6")
+}
+
+fn heading(section: &Element) -> Option<&Element> {
+    section.elements().find(|c| is_heading(c))
+}
+
+fn section_id(section: &Element) -> &str {
+    heading(section).and_then(|h| h.attr("id")).unwrap_or("")
+}
+
+/// 文書全体での、2 つの版の節の対応。節は見出しの `id` で指す。
+#[derive(Default)]
+struct Sections {
+    /// 新しい版の節の `id` から、古い版の節。
+    old_of: BTreeMap<String, Element>,
+    /// 古い版の節の `id` から、新しい版の節の `id`。
+    new_of: BTreeMap<String, String>,
+}
+
+/// 対応付ける前の節。
+struct Section<'a> {
+    element: &'a Element,
+    id: &'a str,
+    title: String,
+    parent: Option<usize>,
+    /// 見出しを除いた中身の、続く 2 文字の組の数。
+    pairs: BTreeMap<(char, char), usize>,
+}
+
+impl Section<'_> {
+    /// 中身の近さ（続く 2 文字の組が重なる割合）。どちらかの中身が空なら 0。
+    fn closeness(&self, other: &Self) -> f64 {
+        let total = self.pairs.values().sum::<usize>() + other.pairs.values().sum::<usize>();
+        if total == 0 {
+            return 0.0;
+        }
+        let common: usize = self
+            .pairs
+            .iter()
+            .filter_map(|(k, n)| other.pairs.get(k).map(|m| n.min(m)))
+            .sum();
+        2.0 * common as f64 / total as f64
+    }
+}
+
+fn collect_sections<'a>(nodes: &'a [Node], parent: Option<usize>, out: &mut Vec<Section<'a>>) {
+    for n in nodes {
+        let Node::Element(e) = n else { continue };
+        if !is_section(e) || section_id(e).is_empty() {
+            collect_sections(&e.children, parent, out);
+            continue;
+        }
+        let mut pairs = BTreeMap::new();
+        for body in e.elements().filter(|c| !is_heading(c)) {
+            let chars: Vec<char> = body
+                .text()
+                .split_whitespace()
+                .flat_map(str::chars)
+                .collect();
+            for w in chars.windows(2) {
+                *pairs.entry((w[0], w[1])).or_default() += 1;
+            }
+        }
+        out.push(Section {
+            element: e,
+            id: section_id(e),
+            title: heading(e).map(Element::text).unwrap_or_default(),
+            parent,
+            pairs,
+        });
+        let at = out.len() - 1;
+        collect_sections(&e.children, Some(at), out);
+    }
+}
+
+impl Sections {
+    /// 同じ親の下の同じ見出しどうしを先に、残りを中身の近さで対応付ける。
+    fn pair(old: &[Node], new: &[Node]) -> Self {
+        const SAME: f64 = 0.5;
+        let (mut olds, mut news) = (vec![], vec![]);
+        collect_sections(old, None, &mut olds);
+        collect_sections(new, None, &mut news);
+        let mut old_at: Vec<Option<usize>> = vec![None; news.len()];
+        let mut used = vec![false; olds.len()];
+        // 親は子より前に並ぶので、頭から順に見れば、親の対応が先に決まっている。
+        let by_title = |old_at: &mut Vec<Option<usize>>, used: &mut Vec<bool>| {
+            for (n, new) in news.iter().enumerate() {
+                if old_at[n].is_some() {
+                    continue;
+                }
+                let parent = match new.parent {
+                    None => None,
+                    Some(p) => match old_at[p] {
+                        Some(o) => Some(o),
+                        None => continue,
+                    },
+                };
+                let hit = olds.iter().enumerate().position(|(o, old)| {
+                    !used[o] && old.parent == parent && old.title == new.title
+                });
+                if let Some(o) = hit {
+                    old_at[n] = Some(o);
+                    used[o] = true;
+                }
+            }
+        };
+        by_title(&mut old_at, &mut used);
+        let mut near = vec![];
+        for (n, new) in news
+            .iter()
+            .enumerate()
+            .filter(|(n, _)| old_at[*n].is_none())
+        {
+            for (o, old) in olds.iter().enumerate().filter(|(o, _)| !used[*o]) {
+                let c = new.closeness(old);
+                if c >= SAME {
+                    near.push((new.title == old.title, c, n, o));
+                }
+            }
+        }
+        near.sort_by(|a, b| {
+            b.0.cmp(&a.0)
+                .then(b.1.total_cmp(&a.1))
+                .then((a.2, a.3).cmp(&(b.2, b.3)))
+        });
+        for (_, _, n, o) in near {
+            if old_at[n].is_none() && !used[o] {
+                old_at[n] = Some(o);
+                used[o] = true;
+            }
+        }
+        // 見出しが変わった節の下の、同じ見出しの節。
+        by_title(&mut old_at, &mut used);
+        let mut out = Self::default();
+        for (n, o) in old_at.iter().enumerate() {
+            if let Some(o) = o {
+                let (new, old) = (&news[n], &olds[*o]);
+                out.old_of.insert(new.id.to_string(), old.element.clone());
+                out.new_of.insert(old.id.to_string(), new.id.to_string());
+            }
+        }
+        out
+    }
+
+    fn old_of(&self, new: &Element) -> Option<&Element> {
+        is_section(new).then(|| self.old_of.get(section_id(new)))?
+    }
+
+    fn remains(&self, old: &Element) -> bool {
+        is_section(old) && self.new_of.contains_key(section_id(old))
+    }
 }
 
 /// 木の中の要件（`<dt><a id="ID">` とそれに続く `<dd>`）。
@@ -185,18 +353,32 @@ fn req_key(dt: &Element) -> Key {
     }
 }
 
-/// ブロックを対応付ける鍵。節は見出し、ほかは種類。
-fn block_key(e: &Element) -> String {
-    let class = e.first_class();
-    if class.starts_with("sect") {
-        let title = e
-            .elements()
-            .find(|c| c.name.starts_with('h'))
-            .map(|h| h.text())
-            .unwrap_or_default();
-        return format!("{class}:{title}");
+/// 古い版のブロックを対応付ける鍵。節は対応する新しい版の節、ほかは種類。
+fn old_key(e: &Element, ctx: &Ctx) -> String {
+    if is_section(e) {
+        let id = section_id(e);
+        return match ctx.sections.new_of.get(id) {
+            Some(new) => format!("section:{new}"),
+            None => format!("gone:{id}"),
+        };
     }
-    format!("{}.{class}", e.name)
+    kind_key(e)
+}
+
+/// 新しい版のブロックを対応付ける鍵。
+fn new_key(e: &Element) -> String {
+    if is_section(e) {
+        return format!("section:{}", section_id(e));
+    }
+    kind_key(e)
+}
+
+fn kind_key(e: &Element) -> String {
+    // 節の深さが変わっても、見出しどうしを比べる。
+    if is_heading(e) {
+        return "heading".to_string();
+    }
+    format!("{}.{}", e.name, e.first_class())
 }
 
 /// 兄弟の並び `old` と `new` を対応付け、`new` に印を付ける。
@@ -213,11 +395,11 @@ fn align(old: &[Node], new: &mut Vec<Node>, ctx: &Ctx) {
         .enumerate()
         .filter_map(|(i, n)| matches!(n, Node::Element(_)).then_some(i))
         .collect();
-    let old_keys: Vec<String> = old_els.iter().map(|e| block_key(e)).collect();
+    let old_keys: Vec<String> = old_els.iter().map(|e| old_key(e, ctx)).collect();
     let new_keys: Vec<String> = new_idx
         .iter()
         .map(|&i| match &new[i] {
-            Node::Element(e) => block_key(e),
+            Node::Element(e) => new_key(e),
             _ => String::new(),
         })
         .collect();
@@ -264,11 +446,13 @@ fn align(old: &[Node], new: &mut Vec<Node>, ctx: &Ctx) {
                 }
                 DiffTag::Delete | DiffTag::Insert | DiffTag::Replace => {
                     for oi in so {
-                        removed.push((sn.start, removed_copy(old_els[oi])));
+                        if let Some(e) = removed_rest(old_els[oi], ctx) {
+                            removed.push((sn.start, e));
+                        }
                     }
                     for ni in sn {
                         if let Node::Element(e) = &mut new[new_idx[ni]] {
-                            e.add_class("diff-ins");
+                            mark_added(e, ctx);
                         }
                     }
                 }
@@ -302,13 +486,127 @@ fn removed_copy(e: &Element) -> Element {
     e
 }
 
+/// 消えたブロックのうち、新しい版のほかの場所にもない部分。すべて残っていれば `None`。
+fn removed_rest(e: &Element, ctx: &Ctx) -> Option<Element> {
+    if ctx.sections.remains(e) {
+        return None;
+    }
+    if !survives(e, ctx) {
+        return Some(removed_copy(e));
+    }
+    let mut out = e.clone();
+    if e.first_class() == "dlist" {
+        let dl = find_dl_mut(&mut out)?;
+        let rest: Vec<Node> = items(dl)
+            .into_iter()
+            .filter(|(key, _, _)| !matches!(key, Key::Req(id) if ctx.new_reqs.contains(id)))
+            .flat_map(|(_, dt, dd)| std::iter::once(dt).chain(dd))
+            .map(|x| Node::Element(x.clone()))
+            .collect();
+        if rest.is_empty() {
+            return None;
+        }
+        dl.children = rest;
+    } else {
+        out.children = e
+            .elements()
+            .filter_map(|c| removed_rest(c, ctx))
+            .map(Node::Element)
+            .collect();
+        if out.children.is_empty() {
+            return None;
+        }
+    }
+    Some(removed_copy(&out))
+}
+
+/// 消えたブロックの中に、新しい版に残っている節か要件があるか。
+fn survives(e: &Element, ctx: &Ctx) -> bool {
+    match e.first_class() {
+        "dlist" => find_dl(e).is_some_and(|dl| {
+            items(dl)
+                .iter()
+                .any(|(key, _, _)| matches!(key, Key::Req(id) if ctx.new_reqs.contains(id)))
+        }),
+        "sectionbody" => e.elements().any(|c| survives(c, ctx)),
+        _ => is_section(e) && (ctx.sections.remains(e) || e.elements().any(|c| survives(c, ctx))),
+    }
+}
+
+/// 足されたブロックに印を付ける。中に古い版の節か要件があれば、それは移る前のものと比べ、残りだけに印を付ける。
+fn mark_added(e: &mut Element, ctx: &Ctx) {
+    if let Some(old) = ctx.sections.old_of(e) {
+        compare(old, e, ctx);
+    } else if !existed(e, ctx) {
+        e.add_class("diff-ins");
+    } else if e.first_class() == "dlist" {
+        if let Some(dl) = find_dl_mut(e) {
+            align_items(&Element::new("dl"), dl, ctx);
+        }
+    } else {
+        for c in e.elements_mut() {
+            mark_added(c, ctx);
+        }
+    }
+}
+
+/// 足されたブロックの中に、古い版にもあった節か要件があるか。
+fn existed(e: &Element, ctx: &Ctx) -> bool {
+    match e.first_class() {
+        "dlist" => find_dl(e).is_some_and(|dl| {
+            items(dl)
+                .iter()
+                .any(|(key, _, _)| matches!(key, Key::Req(id) if ctx.old_reqs.contains_key(id)))
+        }),
+        "sectionbody" => e.elements().any(|c| existed(c, ctx)),
+        _ => {
+            is_section(e)
+                && (ctx.sections.old_of(e).is_some() || e.elements().any(|c| existed(c, ctx)))
+        }
+    }
+}
+
+/// 節の中身を、`like` と同じ包み方にして返す。
+/// 最も浅い節だけが中身を `sectionbody` に包むので、深さが変わった節はそのままでは対応付かない。
+fn section_children(e: &Element, like: &Element) -> Vec<Node> {
+    let body = |e: &Element| e.elements().any(|c| c.first_class() == "sectionbody");
+    let mut out = vec![];
+    match (body(e), body(like)) {
+        (true, false) => {
+            for n in &e.children {
+                match n {
+                    Node::Element(c) if c.first_class() == "sectionbody" => {
+                        out.extend(c.children.iter().cloned());
+                    }
+                    n => out.push(n.clone()),
+                }
+            }
+        }
+        (false, true) => {
+            let mut wrap = Element::new("div");
+            wrap.add_class("sectionbody");
+            for n in &e.children {
+                match n {
+                    Node::Element(c) if is_heading(c) => out.push(n.clone()),
+                    n => wrap.children.push(n.clone()),
+                }
+            }
+            out.push(Node::Element(wrap));
+        }
+        _ => out.extend(e.children.iter().cloned()),
+    }
+    out
+}
+
 /// 対応付けた 2 つのブロックを比べる。
 fn compare(old: &Element, new: &mut Element, ctx: &Ctx) {
     if same(old, new) {
         return;
     }
     let class = new.first_class().to_string();
-    if class.starts_with("sect") || class == "sectionbody" {
+    if is_section(new) {
+        align(&section_children(old, new), &mut new.children, ctx);
+    } else if class == "sectionbody" {
         align(&old.children, &mut new.children, ctx);
     } else if class == "dlist"
         && let (Some(od), Some(nd)) = (find_dl(old), find_dl_mut(new))
@@ -702,6 +1000,92 @@ mod tests {
             "<div class=\"dlist\"><dl><dt><a id=\"a.y\"></a>Y</dt><dd><p>2</p></dd><dt><a id=\"a.x\"></a>X</dt><dd><p>1</p></dd></dl></div>",
         );
         assert!(!out.contains("diff-"), "{out}");
+    }
+
+    /// 本文だけを書いた正本を描画して比べる。
+    fn diff(old: &str, new: &str) -> String {
+        let nodes = |body: &str| {
+            crate::ui::doc::render(&format!("= A\n\n{body}\n"), "a.adoc", &std::env::temp_dir())
+        };
+        let mut out = nodes(new);
+        mark(&nodes(old), &mut out);
+        to_html(&out)
+    }
+
+    const X: &str = "[[a.x]]要件 X::\n部屋は 30 分単位で予約できる。\n\n";
+    const Y: &str = "[[a.y]]要件 Y::\n前の日までなら取り消せる。\n\n";
+
+    // owldex-test: ui.diff
+    #[test]
+    fn 要件を新しい小見出しの下へ移しても_見出しだけを足されたものとする() {
+        let out = diff(
+            &format!("== 要件\n\n{X}{Y}"),
+            &format!("== 要件\n\n=== 予約\n\n{X}=== 取り消し\n\n{Y}"),
+        );
+        assert_eq!(out.matches("diff-").count(), 2, "{out}");
+        assert_eq!(out.matches(" class=\"diff-ins\">").count(), 2, "{out}");
+        assert_eq!(out.matches("要件 X").count(), 1, "{out}");
+        // 小見出しをなくしたときは、見出しだけが消える。
+        let out = diff(
+            &format!("== 要件\n\n=== 予約\n\n{X}=== 取り消し\n\n{Y}"),
+            &format!("== 要件\n\n{X}{Y}"),
+        );
+        assert_eq!(out.matches("要件 X").count(), 1, "{out}");
+        assert!(!out.contains("diff-ins"), "{out}");
+        assert!(out.contains("予約</h3>"), "{out}");
+    }
+
+    // owldex-test: ui.diff
+    #[test]
+    fn 移した要件は_変わった文字と_足した要件と_消した要件だけに印を付ける() {
+        let out = diff(
+            &format!("== 要件\n\n{X}{Y}[[a.z]]要件 Z::\n消える文。\n"),
+            &format!(
+                "== 要件\n\n=== 予約\n\n{}[[a.w]]要件 W::\n足した文。\n\n=== 取り消し\n\n{Y}",
+                X.replace("30", "15")
+            ),
+        );
+        assert!(out.contains("<del>30</del><ins>15</ins>"), "{out}");
+        assert_eq!(out.matches("<dt").count(), 4, "{out}");
+        assert_eq!(out.matches("dlist diff-del").count(), 1, "{out}");
+        assert_eq!(out.matches("hdlist1 diff-ins").count(), 1, "{out}");
+        assert_eq!(out.matches("取り消せる").count(), 1, "{out}");
+    }
+
+    // owldex-test: ui.diff
+    #[test]
+    fn 見出しが変わった節は_見出しの文字だけに印を付ける() {
+        let body = "予約は 30 分単位で、最長 4 時間までとする。\n\n=== 例\n\n短い。\n";
+        let out = diff(
+            &format!("== 予約の長さ\n\n{body}\n== 残り\n\n別の話を書く。"),
+            &format!("== 予約の単位\n\n{body}\n== 残り\n\n別の話を書く。"),
+        );
+        assert_eq!(out.matches("diff-").count(), 1, "{out}");
+        assert!(
+            out.contains("予約の<del>長さ</del><ins>単位</ins>"),
+            "{out}"
+        );
+        // 深さが変わっても、中身は変わったものとしない。
+        let out = diff(
+            "== 親\n\n親の文。\n\n== 子\n\n予約は 30 分単位とする。",
+            "== 親\n\n親の文。\n\n=== 子\n\n予約は 30 分単位とする。",
+        );
+        assert_eq!(out.matches("予約は").count(), 1, "{out}");
+        assert!(
+            !out.contains("diff-ins") && !out.contains("diff-del"),
+            "{out}"
+        );
+    }
+
+    // owldex-test: ui.diff
+    #[test]
+    fn 中身の違う節は_消えて足されたものとする() {
+        let out = diff(
+            "== 予約\n\n部屋は 30 分単位で予約できる。",
+            "== 請求\n\n月末に合計を締めて送る。",
+        );
+        assert_eq!(out.matches("sect1 diff-del").count(), 1, "{out}");
+        assert_eq!(out.matches("sect1 diff-ins").count(), 1, "{out}");
     }
 
     #[test]

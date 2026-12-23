@@ -465,10 +465,19 @@ fn req_key(dt: &Element) -> Key {
     }
 }
 
+/// `id` のない節（`:!sectids:` の文書など）を対応付ける鍵。同じ並びの中の、見出しの文字で対応付ける。
+fn titled_key(section: &Element) -> String {
+    let title = heading(section).map(Element::text).unwrap_or_default();
+    format!("titled:{title}")
+}
+
 /// 古い版のブロックを対応付ける鍵。節は対応する新しい版の節、ほかは種類。
 fn old_key(e: &Element, ctx: &Ctx) -> String {
     if is_section(e) {
         let id = section_id(e);
+        if id.is_empty() {
+            return titled_key(e);
+        }
         return match ctx.sections.new_of.get(id) {
             Some(new) => format!("section:{new}"),
             None => format!("gone:{id}"),
@@ -480,7 +489,12 @@ fn old_key(e: &Element, ctx: &Ctx) -> String {
 /// 新しい版のブロックを対応付ける鍵。
 fn new_key(e: &Element) -> String {
     if is_section(e) {
-        return format!("section:{}", section_id(e));
+        let id = section_id(e);
+        return if id.is_empty() {
+            titled_key(e)
+        } else {
+            format!("section:{id}")
+        };
     }
     kind_key(e)
 }
@@ -718,7 +732,7 @@ fn compare(old: &Element, new: &mut Element, ctx: &Ctx) {
     let class = new.first_class().to_string();
     if is_section(new) {
         align(&section_children(old, new), &mut new.children, ctx);
-    } else if class == "sectionbody" {
+    } else if class == "sectionbody" || new.attr("id") == Some("preamble") {
         align(&old.children, &mut new.children, ctx);
     } else if class == "dlist"
         && let (Some(od), Some(nd)) = (find_dl(old), find_dl_mut(new))
@@ -1101,6 +1115,27 @@ mod tests {
             }
             assert!(!out.contains("前。"), "{out}");
         }
+    }
+
+    // owldex-test: ui.diff
+    // owldex-test: ui.outline
+    #[test]
+    fn 文書の頭の段落は_変わったものだけに印を付ける() {
+        let doc = |two: &str| format!("一つめ。\n\n{two}\n\n三つめ。\n\n== 節\n\n文。");
+        let out = diff(&doc("二つめ。"), &doc("二つめの文。"));
+        assert_eq!(out.matches("diff-").count(), 1, "{out}");
+        assert!(out.contains("二つめ<ins>の文</ins>。"), "{out}");
+    }
+
+    // owldex-test: ui.diff
+    #[test]
+    fn 見出しに_id_のない文書でも_同じ節を対応付ける() {
+        let doc = |word: &str| format!(":!sectids:\n\n== 節\n\n{word}。\n\n== 次\n\n同じ。");
+        let same = diff(&doc("文"), &doc("文"));
+        assert!(!same.contains("diff-"), "{same}");
+        let out = diff(&doc("文"), &doc("新しい文"));
+        assert_eq!(out.matches("diff-").count(), 1, "{out}");
+        assert!(out.contains("<ins>新しい</ins>文。"), "{out}");
     }
 
     #[test]

@@ -937,6 +937,11 @@ impl Ctx<'_> {
                     let title = d.title.as_ref().map_or(d.path.as_str(), |(t, _)| t);
                     o.titles.insert(d.path.clone(), title.to_string());
                 }
+                // 図などはほかのファイルから描くので、本文が同じでも、正本が変わるたびに取り直す。
+                for d in &self.snap.ws.documents {
+                    let lines: Vec<usize> = self.plugin_calls(d).into_iter().map(|c| c.0).collect();
+                    o.refresh_at(&d.path, &lines, self.snap.generation);
+                }
                 if let Some(target) = target {
                     self.compare_heads(&mut o, &docs, &gone, target);
                 }
@@ -1048,7 +1053,7 @@ impl Ctx<'_> {
                 docs.push((path, vec![]));
             }
         }
-        let old: Vec<Vec<html::Node>> = docs
+        let mut old: Vec<Vec<html::Node>> = docs
             .iter()
             .map(|(path, nodes)| {
                 let (text, root) = self.old_text(target, &owldex_model::worktree_path(path));
@@ -1062,11 +1067,33 @@ impl Ctx<'_> {
                 }
             })
             .collect();
-        let old_reqs = old.iter().flat_map(|n| diff::requirements(n)).collect();
-        let new_reqs = docs
+        // リンクの書き方の違いだけで変わったものとしないように、両方の版で同じ形にする。
+        for (old, (path, new)) in old.iter_mut().zip(docs.iter_mut()) {
+            for n in old.iter_mut().chain(new.iter_mut()) {
+                if let html::Node::Element(e) = n {
+                    doc::rebase_links(e, path, path, &BTreeMap::new());
+                }
+            }
+        }
+        let places: BTreeMap<String, String> = docs
             .iter()
-            .flat_map(|(_, n)| diff::requirements(n).into_keys())
+            .flat_map(|(path, n)| {
+                let ids = diff::requirements(n).into_keys();
+                ids.map(move |id| (id, path.clone()))
+            })
             .collect();
+        let mut old_reqs = BTreeMap::new();
+        for (old, (path, _)) in old.iter().zip(docs.iter()) {
+            for (id, (mut dt, mut dd)) in diff::requirements(old) {
+                if let Some(now) = places.get(&id).filter(|now| *now != path) {
+                    for e in std::iter::once(&mut dt).chain(&mut dd) {
+                        doc::rebase_links(e, path, now, &places);
+                    }
+                }
+                old_reqs.insert(id, (dt, dd));
+            }
+        }
+        let new_reqs = places.into_keys().collect();
         for (old, (_, new)) in old.iter().zip(docs.iter_mut()) {
             diff::mark_among(old, new, &old_reqs, &new_reqs);
             diff::unwrap_marks(new);
@@ -1225,9 +1252,18 @@ impl Ctx<'_> {
                 None if path.is_empty() => doc,
                 None => return,
             };
+            let to_doc = href.starts_with('#') && !id.is_empty();
             if let Some((url, key)) = place(path, id) {
                 e.set_attr("href", &url);
                 e.set_attr("data-point", &key);
+            } else if to_doc && self.snap.ws.document(doc).is_some() {
+                // 点にしない見出しへのリンクは、このページに先がないので、文書で開く。
+                let url = format!(
+                    "{}{}#{id}",
+                    doc_url(&self.snap.prefix(), doc),
+                    self.keep_query()
+                );
+                e.set_attr("href", &url);
             }
         });
     }

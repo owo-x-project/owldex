@@ -31,6 +31,8 @@ pub struct Entry {
     pub marked: Option<(String, String)>,
     /// 本文が変わったかを見分ける値。
     pub version: String,
+    /// 本文のブロックのソースの行。
+    pub lines: Vec<usize>,
 }
 
 /// 文書の頭で変わった題や属性。
@@ -76,6 +78,15 @@ impl Outline {
         }
     }
 
+    /// 文書 `doc` の `lines` の行にあるブロックを含む項目を、`generation` が変わるたびに取り直させる。
+    pub fn refresh_at(&mut self, doc: &str, lines: &[usize], generation: u64) {
+        for e in self.entries.iter_mut().filter(|e| e.doc == doc) {
+            if e.lines.iter().any(|l| lines.contains(l)) {
+                e.version = format!("{}-{generation}", e.version);
+            }
+        }
+    }
+
     pub fn changed(&self, requirement: bool, change: Change) -> usize {
         self.entries
             .iter()
@@ -87,6 +98,15 @@ impl Outline {
 fn entry(doc: &str, u: &Unit, section: &str) -> Entry {
     let gone = u.change == Some(Change::Gone) || u.point() == Some(true);
     let body = map::to_html(&u.body);
+    let mut lines = vec![];
+    for n in &u.body {
+        super::html::walk(std::slice::from_ref(*n), &mut |e| {
+            lines.extend(
+                e.attr("data-source-line")
+                    .and_then(|l| l.parse::<usize>().ok()),
+            );
+        });
+    }
     let mut hash = DefaultHasher::new();
     body.hash(&mut hash);
     Entry {
@@ -103,6 +123,7 @@ fn entry(doc: &str, u: &Unit, section: &str) -> Entry {
         change: if gone { Some(Change::Gone) } else { u.change },
         marked: u.change.map(|_| (map::to_html(&u.title), body)),
         version: format!("{:016x}", hash.finish()),
+        lines: if gone { vec![] } else { lines },
     }
 }
 
@@ -154,8 +175,11 @@ pub fn draw(o: &Outline, look: &Look) -> Markup {
             || o.heads.iter().any(|h| parent(&h.doc) == path)
             || o.silent.iter().any(|d| parent(d) == path)
     };
-    let (first, rest): (Vec<&str>, Vec<&str>) = nodes
-        .keys()
+    // 文字列のまま並べると `ui-kit` が `ui` と `ui/forms` の間に入るので、区切りごとに比べる。
+    let mut order: Vec<&str> = nodes.keys().copied().collect();
+    order.sort_by(|a, b| a.split('/').cmp(b.split('/')));
+    let (first, rest): (Vec<&str>, Vec<&str>) = order
+        .into_iter()
         .partition(|p| look.against.is_none() || touched(p));
     html! {
         div .outline .comparing[look.against.is_some()] data-depth=(depth) {
@@ -439,5 +463,19 @@ mod tests {
                 ("下", Change::Added)
             ]
         );
+    }
+
+    // owldex-test: ui.outline
+    // owldex-test: ui.live-update
+    #[test]
+    fn 図のある本文は_正本が変わるたびに取り直す() {
+        let mut o = outline(
+            None,
+            "= A\n\n== 図\n\nimage::x.flow.d2[流れ]\n\n== 文\n\n文。\n",
+        );
+        let before: Vec<String> = o.entries.iter().map(|e| e.version.clone()).collect();
+        o.refresh_at("a/requirements.adoc", &[5], 3);
+        let now: Vec<&str> = o.entries.iter().map(|e| e.version.as_str()).collect();
+        assert_eq!(now, [&format!("{}-3", before[0]), before[1].as_str()]);
     }
 }

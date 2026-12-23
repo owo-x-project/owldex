@@ -1562,6 +1562,61 @@ fn 一覧で差分を見て_題だけの変更や消えた文書や見た目に�
     assert!(body.contains("<ins>新しい</ins>"), "{body}");
 }
 
+// owldex-test: ui.outline
+// owldex-test: ui.map-diff
+#[test]
+fn ほかの文書へ移っただけの要件を変わったものとせず_ノードは親のすぐ下に並べる() {
+    let main = repo("outline-move");
+    let specs = main.join("docs/specs");
+    let write = |path: &str, text: &str| {
+        std::fs::create_dir_all(specs.join(path).parent().unwrap()).unwrap();
+        std::fs::write(specs.join(path), text).unwrap();
+    };
+    let link = "== まとめ\n\n=== 中\n\n文。\n\n== 案内\n\nxref:#_まとめ[まとめ] を見る。\n";
+    write("m/index.adoc", &format!("= M\n:description: M\n\n{link}"));
+    write("m-kit/index.adoc", "= KIT\n:description: K\n\n文。\n");
+    write("m/sub/index.adoc", "= SUB\n:description: S\n\n文。\n");
+    let moved = |one: &str, two: &str| {
+        format!(
+            "\n== 要件\n\n[[m.one]]移る要件::\nxref:{one}[一つめ] と xref:{two}[もう一方]。\n\n[[m.two]]一緒に移る要件::\n文。\n"
+        )
+    };
+    let head = "= SUB\n:description: S\n\n文。\n";
+    write(
+        "m/sub/index.adoc",
+        &format!("{head}{}", moved("../../a/index.adoc#a.one", "#m.two")),
+    );
+    git(&main, &["add", "-A"]);
+    git(&main, &["commit", "-q", "-m", "old"]);
+    git(&main, &["remote", "add", "origin", "."]);
+    git(&main, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    write("m/sub/index.adoc", head);
+    write(
+        "m/moved.adoc",
+        &format!(
+            "= 移した先\n:description: M\n{}",
+            moved("../a/index.adoc#a.one", "#m.two")
+        ),
+    );
+    let ui = Ui::start(&main);
+    let page = ui.page("/outline?diff=origin/main");
+    for kind in ["増えた", "変わった", "消えた"] {
+        assert!(
+            page.contains(&format!("{kind}要件<b>0</b>")),
+            "{kind}\n{page}"
+        );
+    }
+    let page = ui.page("/outline");
+    let at = |id: &str| page.find(&format!("id=\"node:{id}\"")).unwrap();
+    assert!(at("m") < at("m/sub") && at("m/sub") < at("m-kit"), "{page}");
+    // 一覧の項目にならない見出しへのリンクは、文書で開く。
+    let body = ui.page(&format!("/outline?item=m/index.adoc%23{}", enc("_案内")));
+    assert!(
+        body.contains("href=\"/specs/m/index.adoc#_まとめ\""),
+        "{body}"
+    );
+}
+
 // owldex-test: ui.map
 #[test]
 fn 正本が空でも地図を開ける() {

@@ -3,7 +3,10 @@
 use std::{collections::BTreeMap, path::Path};
 
 use asciidoc_html5::{Options, SafeMode};
-use owldex_model::{parent, paths::normalize};
+use owldex_model::{
+    parent,
+    paths::{normalize, relative},
+};
 
 use super::{
     html::{self, Element, Node},
@@ -244,6 +247,40 @@ fn is_cjk(c: char) -> bool {
 fn is_cjk_punct(c: char) -> bool {
     matches!(c as u32,
         0x3000..=0x303F | 0x30FB | 0xFF01..=0xFF0F | 0xFF1A..=0xFF20 | 0xFF3B..=0xFF40 | 0xFF5B..=0xFF65)
+}
+
+/// 文書 `from` の中の相対リンクを、文書 `to` から見た正規の形にする。
+/// ほかの文書へ移った要件を、リンクの書き方の違いだけで変わったものとしないために使う。
+/// `places` は要件の ID ごとの今の文書。一緒に移った要件へのリンクを、同じものと見る。
+pub fn rebase_links(e: &mut Element, from: &str, to: &str, places: &BTreeMap<String, String>) {
+    let mut rebase = |e: &mut Element| {
+        let attr = match e.name.as_str() {
+            "a" => "href",
+            "img" => "src",
+            _ => return,
+        };
+        let Some(href) = e.attr(attr) else { return };
+        if href.is_empty() || href.starts_with('/') || href.contains(':') {
+            return;
+        }
+        let (path, anchor) = match href.split_once('#') {
+            Some((p, a)) => (p, Some(a)),
+            None => (href, None),
+        };
+        let path = match anchor.and_then(|a| places.get(a)) {
+            Some(place) => place.clone(),
+            None if path.is_empty() => from.to_string(),
+            None => normalize(parent(from), path).unwrap_or_else(|outside| outside),
+        };
+        let href = match anchor {
+            Some(a) if path == to => format!("#{a}"),
+            Some(a) => format!("{}#{a}", relative(to, &path)),
+            None => relative(to, &path),
+        };
+        e.set_attr(attr, &href);
+    };
+    rebase(e);
+    super::html::walk_mut(&mut e.children, &mut rebase);
 }
 
 /// 文書の中の相対リンクを、UI の絶対の URL にする。

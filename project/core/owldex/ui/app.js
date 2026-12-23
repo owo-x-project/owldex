@@ -128,6 +128,7 @@
     const main = document.getElementById('main');
     const incoming = next.getElementById('main');
     if (main && incoming) {
+      if (replaceMain) outline.keep();
       if (replaceMain) main.replaceChildren(...incoming.childNodes);
       else window.Idiomorph.morph(main, incoming, options);
     }
@@ -165,6 +166,7 @@
       else document.body.removeAttribute(name);
     }
     connectEvents();
+    outline.restore();
     enhance(document.body);
     applyParts();
     observeParts();
@@ -191,7 +193,7 @@
   /** `#L<行>` は、その行より前で最も近いブロックへ。ほかはふつうのアンカーへ。 */
   function scrollToHash(hash) {
     const main = document.getElementById('main');
-    if (!hash) { main.scrollTop = outline.top(); return; }
+    if (!hash) { main.scrollTop = 0; outline.settle(main); return; }
     const m = /^#L(\d+)$/.exec(hash);
     let target = null;
     if (m) {
@@ -780,8 +782,10 @@
     let index = partKeys.get(el);
     if (index === undefined) {
       const wrapper = el.closest('.plugin-view');
-      index = wrapper
-        ? `plugin:${pluginPositions.get(wrapper)}:${[...wrapper.querySelectorAll(selector)].indexOf(el)}`
+      // 一覧の本文は開いた順に増えるので、ページの中の順番ではなく、項目の中の順番を使う。
+      const item = el.closest('.outline details[id]');
+      index = item ? `${item.id}:${[...item.querySelectorAll(selector)].indexOf(el)}`
+        : wrapper ? `plugin:${pluginPositions.get(wrapper)}:${[...wrapper.querySelectorAll(selector)].indexOf(el)}`
         : `other:${[...document.querySelectorAll(selector)].filter((p) => !p.closest('.plugin-view')).indexOf(el)}`;
       partKeys.set(el, index);
     }
@@ -1084,7 +1088,7 @@
       for (const selector of ['.std-table', '.std-diagram']) {
         let i = 0;
         document.querySelectorAll(selector).forEach((el) => {
-          if (!el.closest('.plugin-view')) partKeys.set(el, `other:${i++}`);
+          if (!el.closest('.plugin-view, .outline')) partKeys.set(el, `other:${i++}`);
         });
       }
       document.querySelectorAll('.std-table').forEach(applyTable);
@@ -1558,6 +1562,27 @@
     const byDepth = (d, depth) => (d.matches('.node') ? depth !== 'node' && !d.closest('.rest')
       : depth === 'text' && d.matches('.item:is(.added, .modified)'));
 
+    /** 離れたときの、取り終えた本文。戻ったときにすぐ入れて、読んでいた位置をずらさない。 */
+    let bodies = new Map();
+    const nameOf = (body) => `${body.closest('details').id} ${body.dataset.version}`;
+    function keep() {
+      const box = find();
+      if (!box) return;
+      bodies = new Map([...box.querySelectorAll('.item-body')]
+        .filter((b) => !b.querySelector('.item-pending, .plugin-error')).map((b) => [nameOf(b), [...b.childNodes]]));
+      // 画面の外のコードの高さは見積もりなので、一番上に見えている見出しも覚えて、位置を合わせる。
+      const edge = document.getElementById('main').getBoundingClientRect().top;
+      const first = [...box.querySelectorAll('summary')].find((e) => e.getBoundingClientRect().top >= edge
+        && !e.parentElement.parentElement.closest('details:not([open])'));
+      stateOf(box).anchor = first && { id: first.parentElement.id, y: first.getBoundingClientRect().top };
+    }
+    function restore() {
+      for (const b of find()?.querySelectorAll('.item-body') || []) {
+        const nodes = b.querySelector('.item-pending') && bodies.get(nameOf(b));
+        if (nodes) b.replaceChildren(...nodes);
+      }
+    }
+
     /** 差し替えた後に、開いた所と深さを当て直す。 */
     function apply() {
       const box = find();
@@ -1590,9 +1615,16 @@
       const box = find();
       if (box) stateOf(box).top = e.target.scrollTop;
     }, { passive: true });
-    /** 読んでいた位置。一覧でないページでは先頭。 */
-    const top = () => { const box = find(); return box ? stateOf(box).top : 0; };
-    return { apply, top };
+    /** 読んでいた位置に戻す。一覧でないページでは何もしない。 */
+    function settle(main) {
+      const box = find();
+      if (!box) return;
+      const { top, anchor } = stateOf(box);
+      main.scrollTop = top;
+      const el = anchor && document.getElementById(anchor.id)?.querySelector('summary');
+      if (el) main.scrollTop += el.getBoundingClientRect().top - anchor.y;
+    }
+    return { apply, keep, restore, settle };
   })();
 
   // 本文と別に取得する図表。見えているものを優先し、同時実行数を制限する。

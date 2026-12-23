@@ -1,6 +1,6 @@
 {
   "name": "owldex-lite-events",
-  "version": "0.7.3",
+  "version": "0.8.0",
   "description": "owldex の実行ファイルなしで、AsyncAPI と内部イベントの定義の書き方を案内し、編集の直後に定義と参照を確かめる",
   "author": {
     "name": "owoDra"

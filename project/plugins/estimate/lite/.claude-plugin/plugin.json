@@ -1,6 +1,6 @@
 {
   "name": "owldex-lite-estimate",
-  "version": "0.7.3",
+  "version": "0.8.0",
   "description": "owldex の実行ファイルなしで、見積もりの内訳と工数の表の書き方を案内し、編集の直後に形と要件との対応を確かめる",
   "author": {
     "name": "owoDra"

@@ -58,9 +58,22 @@ pub enum Notice {
 pub struct State {
     /// worktree の名前（メインの worktree は空）ごと。
     pub worktrees: BTreeMap<String, Worktree>,
+    unwatched: Unwatched,
 }
 
+/// 見張れなかった worktree の名前と理由。git の共通ディレクトリか、見張りの全体なら、名前は `None`。
+/// 見張りのスレッドは状態の錠がふさがっている間に見張りを始めるので、状態の錠とは別に守る。
+type Unwatched = Arc<Mutex<BTreeMap<Option<String>, String>>>;
+
 impl State {
+    /// `worktree` のファイルの変更に気付けないなら、その理由。
+    pub fn unwatched(&self, worktree: &str) -> Option<String> {
+        let map = self.unwatched.lock().unwrap_or_else(|e| e.into_inner());
+        map.get(&Some(worktree.to_string()))
+            .or_else(|| map.get(&None))
+            .cloned()
+    }
+
     /// `root` を直下とする worktree。
     pub fn worktree_at(&mut self, root: &Path) -> Option<&mut Worktree> {
         let root = repo::canonical(root);
@@ -113,6 +126,7 @@ pub struct Daemon {
     notices: broadcast::Sender<Notice>,
     conns: Mutex<Conns>,
     worker: Mutex<Option<std::sync::mpsc::Sender<watch::Msg>>>,
+    unwatched: Unwatched,
 }
 
 impl Daemon {
@@ -129,6 +143,10 @@ impl Daemon {
             _writer: writer,
             next: Some(next),
         }
+    }
+
+    fn unwatched(&self) -> MutexGuard<'_, BTreeMap<Option<String>, String>> {
+        self.unwatched.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub fn notify(&self, notice: Notice) {
@@ -234,12 +252,14 @@ pub fn run(root: &Path) -> Result<()> {
         .unwrap_or_else(|| found.toplevel.clone());
 
     let (notices, _) = broadcast::channel(256);
+    let unwatched = Unwatched::default();
     let daemon = Arc::new(Daemon {
         common: found.common.clone(),
         main: main.clone(),
         writer: Mutex::new(()),
         state: Mutex::new(State {
             worktrees: BTreeMap::new(),
+            unwatched: unwatched.clone(),
         }),
         ui_cache: crate::ui::Cache::default(),
         notices,
@@ -249,6 +269,7 @@ pub fn run(root: &Path) -> Result<()> {
             stopping: false,
         }),
         worker: Mutex::new(None),
+        unwatched,
     });
 
     let runtime = tokio::runtime::Builder::new_multi_thread()

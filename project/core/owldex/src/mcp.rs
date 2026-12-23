@@ -12,7 +12,7 @@ use std::{
     io::{BufRead, Write},
     path::PathBuf,
     sync::{Arc, Mutex, OnceLock},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use anyhow::{Context, Result, bail};
@@ -26,6 +26,31 @@ const PROTOCOL_VERSIONS: [&str; 4] = ["2025-06-18", "2025-11-25", "2025-03-26", 
 
 /// 導入されていないプロジェクトでツールを呼ばれたときの説明。
 const NOT_ATTACHED: &str = "このプロジェクトには owldex が導入されていない";
+
+/// 接続がこれより短い間に切れたら、常駐プロセスが落ちたとみなし、つなぎ直すまでの間を延ばす。
+const STABLE: Duration = Duration::from_secs(5 * 60);
+/// つなぎ直すまでの間の上限。
+const MAX_WAIT: Duration = Duration::from_secs(5 * 60);
+
+/// つなぎ直すまでの間。1 秒から始め、うまくいかない間は倍に延ばす。
+/// 起動するたびに落ちる常駐プロセスを、休まず起動し直して CPU を使い続けないため。
+struct Backoff(Duration);
+
+impl Backoff {
+    fn new() -> Self {
+        Self(Duration::from_secs(1))
+    }
+
+    /// `lived` の間つながってから切れたか、つなげなかった（0）ときに、次に試すまで待つ時間。
+    fn next(&mut self, lived: Duration) -> Duration {
+        if lived >= STABLE {
+            *self = Self::new();
+        }
+        let wait = self.0;
+        self.0 = (wait * 2).min(MAX_WAIT);
+        wait
+    }
+}
 
 struct Session {
     /// Claude Code のプロジェクトのディレクトリ。
@@ -86,10 +111,11 @@ impl Session {
         Err(last.unwrap_or_else(|| anyhow::anyhow!("常駐プロセスにつなげない")))
     }
 
-    /// 常駐プロセスへの接続を保つ。切れたらつなぎ直し、つなげなければ間を空けて試し続ける。
+    /// 常駐プロセスへの接続を保つ。切れるか、つなげなければ、間を空けて試し続ける。
     /// 導入されていない間は、導入されるのを待つ。
+    // owldex-impl: workspace.restart-backoff
     fn keep_connected(&self) {
-        let mut wait = Duration::from_secs(1);
+        let mut backoff = Backoff::new();
         loop {
             // git のリポジトリの外なら、git を何度も呼ばないよう間を空ける。導入されていなければ、導入設定の
             // ファイルがあるかだけを見て待つ。
@@ -103,15 +129,15 @@ impl Session {
             };
             match self.connect(found) {
                 Ok(mut stream) => {
-                    wait = Duration::from_secs(1);
+                    let start = Instant::now();
                     while stream.next().is_some() {}
+                    std::thread::sleep(backoff.next(start.elapsed()));
                 }
                 Err(e) => {
                     if self.attached().is_some() {
                         eprintln!("owldex: {e:#}");
                     }
-                    std::thread::sleep(wait);
-                    wait = (wait * 2).min(Duration::from_secs(30));
+                    std::thread::sleep(backoff.next(Duration::ZERO));
                 }
             }
         }
@@ -286,4 +312,21 @@ fn handle(session: &Session, message: &Value) -> Option<Value> {
             "error": { "code": code, "message": message },
         }),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // owldex-test: workspace.restart-backoff
+    #[test]
+    fn すぐ切れる間はつなぎ直すまでの間を延ばし_安定してつながったら戻す() {
+        let mut b = Backoff::new();
+        let secs: Vec<u64> = (0..11)
+            .map(|_| b.next(Duration::from_secs(40)).as_secs())
+            .collect();
+        assert_eq!(secs, [1, 2, 4, 8, 16, 32, 64, 128, 256, 300, 300]);
+        assert_eq!(b.next(STABLE).as_secs(), 1);
+        assert_eq!(b.next(Duration::ZERO).as_secs(), 2);
+    }
 }

@@ -171,6 +171,105 @@ fn ファイルの変更で検査の結果が変わり_git_が無視するファ
 
 // owldex-test: workspace.all-worktrees
 #[test]
+fn 無視するディレクトリと入れ子のリポジトリの中は扱わず_管理しているファイルと移してきたものは扱う()
+{
+    let main = git_repo("daemon", "watch-sift");
+    let bad = "// owldex-impl: a.nothing\n";
+    std::fs::create_dir_all(main.join("target")).unwrap();
+    std::fs::write(main.join("target/kept.rs"), "").unwrap();
+    git(&main, &["add", "-f", "target/kept.rs"]);
+    let (mut mcp, _) = Mcp::start(&main);
+
+    // 無視するディレクトリへの書き込みが続いた後でも、その中の git が管理しているファイルは扱う。
+    for i in 0..50 {
+        let dir = main.join(format!("target/deep/{i}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("y.rs"), bad).unwrap();
+    }
+    // submodule ではない、入れ子のリポジトリ。
+    let nested = main.join("nested");
+    std::fs::create_dir_all(nested.join("src")).unwrap();
+    git(&nested, &["init", "-q"]);
+    std::fs::write(nested.join("src/z.rs"), bad).unwrap();
+    std::fs::write(main.join("src/first.rs"), bad).unwrap();
+    wait_check(&mut mcp, "src/first.rs", true);
+    std::fs::write(nested.join("src/again.rs"), bad).unwrap();
+    std::fs::write(main.join("target/deep/again.rs"), bad).unwrap();
+    std::fs::write(main.join("target/kept.rs"), bad).unwrap();
+    let out = wait_check(&mut mcp, "target/kept.rs", true);
+    assert!(out.contains("target/kept.rs"), "{out}");
+    assert!(!out.contains("nested/"), "{out}");
+    assert!(!out.contains("target/deep"), "{out}");
+
+    // 入れ子のリポジトリが丸ごとなくなり、同じ名前のふつうのディレクトリができたら扱う。
+    let away = main.with_file_name(format!(
+        "{}-away",
+        main.file_name().unwrap().to_string_lossy()
+    ));
+    let _ = std::fs::remove_dir_all(&away);
+    std::fs::rename(&nested, &away).unwrap();
+    std::fs::create_dir_all(nested.join("src")).unwrap();
+    std::fs::write(nested.join("src/plain.rs"), bad).unwrap();
+    let out = wait_check(&mut mcp, "nested/src/plain.rs", true);
+    assert!(out.contains("nested/src/plain.rs"), "{out}");
+
+    // 外から移してきたディレクトリは、中のファイルの知らせがなくても読む。移して出したら消す。
+    let outside = main.with_file_name(format!(
+        "{}-outside",
+        main.file_name().unwrap().to_string_lossy()
+    ));
+    let _ = std::fs::remove_dir_all(&outside);
+    std::fs::create_dir_all(outside.join("in/deep")).unwrap();
+    std::fs::write(outside.join("in/deep/m.rs"), bad).unwrap();
+    std::fs::rename(outside.join("in"), main.join("moved")).unwrap();
+    let out = wait_check(&mut mcp, "moved/deep/m.rs", true);
+    assert!(out.contains("moved/deep/m.rs"), "{out}");
+    std::fs::rename(main.join("moved"), outside.join("out")).unwrap();
+    let out = wait_check(&mut mcp, "moved/deep/m.rs", false);
+    assert!(!out.contains("moved/deep/m.rs"), "{out}");
+
+    // 無視するのをやめたら、その後の変更を扱う。
+    std::fs::write(main.join(".gitignore"), "").unwrap();
+    std::fs::write(main.join("src/second.rs"), bad).unwrap();
+    wait_check(&mut mcp, "src/second.rs", true);
+    std::fs::create_dir_all(main.join("target/new")).unwrap();
+    std::fs::write(main.join("target/new/n.rs"), bad).unwrap();
+    let out = wait_check(&mut mcp, "target/new/n.rs", true);
+    assert!(out.contains("target/new/n.rs"), "{out}");
+    mcp.close();
+}
+
+/// 見張りのために開くファイルが、ディレクトリの数に応じて増えない。
+// owldex-test: workspace.watch-scale
+#[cfg(target_os = "macos")]
+#[test]
+fn ディレクトリが多くても見張りで開くファイルは増えない() {
+    let main = git_repo("daemon", "watch-scale");
+    for i in 0..200 {
+        let dir = main.join(format!("src/a/b/c/d{i}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("x.rs"), "").unwrap();
+    }
+    let (mut mcp, _) = Mcp::start(&main);
+    let out = std::process::Command::new("lsof")
+        .args(["-p", &daemon_pid(&main).unwrap().to_string()])
+        .output()
+        .unwrap();
+    let open = String::from_utf8_lossy(&out.stdout).lines().count();
+    assert!((1..200).contains(&open), "開いているファイル: {open}");
+
+    std::fs::write(
+        main.join("src/a/b/c/d199/x.rs"),
+        "// owldex-impl: a.nothing\n",
+    )
+    .unwrap();
+    let out = wait_check(&mut mcp, "d199/x.rs", true);
+    assert!(out.contains("d199/x.rs"), "{out}");
+    mcp.close();
+}
+
+// owldex-test: workspace.all-worktrees
+#[test]
 fn worktree_の追加と削除に追従し_それぞれの正本を受け持つ() {
     let main = git_repo("daemon", "worktrees");
     let (mut mcp, _) = Mcp::start(&main);

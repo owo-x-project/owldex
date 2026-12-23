@@ -519,6 +519,10 @@ impl Mcp {
 
     fn start_cold_with_release(project: &Path, release: &str) -> (Self, serde_json::Value) {
         use std::io::BufRead;
+        // macOS では、並んで起動した MCP サーバーがほかの MCP サーバーの標準入力の口を引き継ぐことがある。
+        // すると、テストが標準入力を閉じても終わらないので、1 つずつ起動する。
+        static SPAWN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let spawning = SPAWN.lock().unwrap_or_else(|e| e.into_inner());
         let mut child = Command::new(env!("CARGO_BIN_EXE_owldex"))
             .arg("mcp")
             .env("OWLDEX_RELEASE_VERSION", release)
@@ -529,6 +533,7 @@ impl Mcp {
             .stderr(std::process::Stdio::inherit())
             .spawn()
             .unwrap();
+        drop(spawning);
         let stdin = child.stdin.take();
         let stdout = child.stdout.take().unwrap();
         let (tx, rx) = std::sync::mpsc::channel();

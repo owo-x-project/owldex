@@ -11,7 +11,7 @@ UI に何を出すかは xref:../ui/index.adoc[UI] に、MCP のツールの中�
 * いつ動き始め、いつ止まるか: xref:design.adoc#lifecycle[必要になったら起動し、接続がなくなったら止まる]
 * 版の違う Claude Code が並んだらどうなるか: xref:design.adoc#upgrade[新しい版がつなぐと、古い版の常駐プロセスと入れ替わる]
 * worktree を足したり消したりしたらどうなるか: xref:design.adoc#worktrees[git の管理ディレクトリを見張り、worktree の増減に追従する]
-* どのファイルの変更に気付くか: xref:design.adoc#watch[git が無視しないファイルのあるディレクトリだけを見張る]
+* どのファイルの変更に気付くか: xref:design.adoc#watch[macOS では worktree を丸ごと、ほかの OS ではディレクトリを 1 つずつ見張る]
 * git に何をするか: xref:design.adoc#git[git は読み取りのコマンドだけを使う]
 * 錠や状態のファイルはどこにあるか: xref:design.adoc#state[錠と状態は OS の一時ディレクトリに置く]
 

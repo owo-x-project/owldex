@@ -1131,6 +1131,9 @@ html.loading-panel #panel-loading .navigation-spinner {
 
 /* 狭い画面では、右のパネルを地図の下に開く。 */
 @media (max-width: 760px) {
+  /* 上の帯に収まらないので、表示の切り替えは帯のすぐ下に置く。 */
+  #bar .views { position: absolute; top: 100%; left: 50%; margin: 0; transform: translateX(-50%); }
+  #main:has(> .map) { padding-top: 44px; }
   body:has(.map) #body { flex-direction: column; }
   body:has(.map) #sep { display: none; }
   body:has(.map) #panel { width: 100%; height: 0; transition: height 320ms var(--ease); }

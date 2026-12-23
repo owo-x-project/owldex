@@ -800,6 +800,7 @@ fn 見積もりのページに見積もり表を出し_差分の設定で選ん�
 // owldex-test: plugins.diagram.errors
 // owldex-test: plugins.diagram.imports
 // owldex-test: ui.live-update
+// owldex-test: ui.map
 #[test]
 fn 図のプラグインは_image_の位置に図を描き_描けない図には説明を出し_取り込んだファイルを書き換えると描き直す()
  {
@@ -822,6 +823,27 @@ fn 図のプラグインは_image_の位置に図を描き_描けない図には
         "{deferred}"
     );
     assert!(ui.page(diagram_part).contains("開発者"));
+
+    // 地図の右のパネルでも、図は文書の URL から取って描く。
+    let map = ui.page("/map");
+    let point = map
+        .split("id=\"point:")
+        .filter_map(|p| p.split('"').next())
+        .find(|k| {
+            let url = format!("/map?at={}", enc(k));
+            k.starts_with("architecture.adoc") && ui.page(&url).contains("std-diagram")
+        })
+        .expect("図のある点がない");
+    let (_, _, body) = ui.get_with(
+        &format!("/map?at={}", enc(point)),
+        "X-Owldex-Deferred: 1\r\n",
+    );
+    let deferred = String::from_utf8(body).unwrap();
+    assert!(!deferred.contains("std-diagram"), "{deferred}");
+    let part = attribute(&deferred, "data-part-url");
+    assert!(part.starts_with("/specs/architecture.adoc?part="), "{part}");
+    assert!(!part.contains("at="), "{part}");
+    assert!(ui.page(part).contains("開発者"));
 
     // 検査と同じ説明を、図の位置に出す。
     let page = ui.page("/specs/a/index.adoc");
@@ -1293,11 +1315,6 @@ fn 正本全体の地図を開き_選んだ点の本文と参照を右のパネ�
     let page = ui.page("/map?at=a/design.adoc");
     let panel = between(&page, "<div class=\"point-panel\">", "</aside>");
     assert!(panel.contains("data-point=\"a.one\">一つめ</a>"), "{panel}");
-    // 図は、地図ではなく文書の URL から取る。
-    let key = enc("a/index.adoc#_表示");
-    let (_, _, raw) = ui.get_with(&format!("/map?at={key}"), "X-Owldex-Deferred: 1\r\n");
-    let page = String::from_utf8(raw).unwrap();
-    assert!(!page.contains("/map?part"), "{page}");
     // 消えた点を指す URL でも、地図は開ける。
     assert!(!ui.page("/map?at=a.gone").contains("panel-inner"));
 }

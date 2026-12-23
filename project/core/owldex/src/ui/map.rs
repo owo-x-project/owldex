@@ -461,7 +461,7 @@ pub fn draw(
             g {
                 @for (s, look) in map.isles.iter().zip(looks) {
                     g .isle id={ "isle:" (s.path) } tabindex="0" role="button" aria-label={ (look.name) " を拡大する" } style={ "--node-hue: " (look.hue) } {
-                        @if !look.description.is_empty() { title { (look.description) } }
+                        title { (look.name) @if !look.description.is_empty() { " — " (look.description) } }
                         circle .under cx=(round(s.x)) cy=(round(s.y)) r=(round(s.r)) {}
                         circle .ground cx=(round(s.x)) cy=(round(s.y)) r=(round(s.r)) {}
                     }

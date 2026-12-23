@@ -796,26 +796,42 @@ fn ring(map: &Map, isle: &Isle, marks: &[Marks]) -> Markup {
     }
 }
 
+/// 重ねたものを示す印の種類。右のパネルで使う。重ねていないときは `None`、印のない点は `plain`。
+pub fn mark_class(
+    point: &Point,
+    at: usize,
+    overlay: &Overlay,
+    candidate: bool,
+) -> Option<&'static str> {
+    Some(match overlay {
+        Overlay::None => return None,
+        Overlay::Diff(_) => match point.change {
+            Some(Change::Added) => "added",
+            Some(Change::Modified) => "modified",
+            Some(Change::Gone) => "gone",
+            None if candidate => "candidate",
+            None => "plain",
+        },
+        Overlay::Code(marks) if point.requirement => marks[at].code_class(),
+        Overlay::Code(_) => "plain",
+    })
+}
+
 /// 右のパネルに出す、選んだ点の状態。
 pub fn state(point: &Point, at: usize, overlay: &Overlay, candidate: bool) -> Markup {
-    let (class, label) = match overlay {
-        Overlay::None => return html! {},
-        Overlay::Diff(_) => match point.change {
-            Some(Change::Added) => ("added", "増えた".to_string()),
-            Some(Change::Modified) => ("modified", "変わった".to_string()),
-            Some(Change::Gone) => ("gone", "消えた".to_string()),
-            None if candidate => ("candidate", "見直しの候補".to_string()),
-            None => return html! {},
-        },
-        Overlay::Code(_) if !point.requirement => return html! {},
-        Overlay::Code(marks) => {
-            let Marks { test, impl_ } = marks[at];
-            let label = match marks[at].kind() {
-                "none" => "コードからの印なし".to_string(),
-                _ => format!("テスト {test}、実装 {impl_}"),
-            };
-            (marks[at].code_class(), label)
+    let Some(class) = mark_class(point, at, overlay, candidate) else {
+        return html! {};
+    };
+    let label = match (class, overlay) {
+        ("added", _) => "増えた".to_string(),
+        ("modified", _) => "変わった".to_string(),
+        ("gone", _) => "消えた".to_string(),
+        ("candidate", _) => "見直しの候補".to_string(),
+        ("code-none", _) => "コードからの印なし".to_string(),
+        (_, Overlay::Code(marks)) if point.requirement => {
+            format!("テスト {}、実装 {}", marks[at].test, marks[at].impl_)
         }
+        _ => return html! {},
     };
     html! { p .point-state { i class=(class) {} (label) } }
 }

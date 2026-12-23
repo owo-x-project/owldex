@@ -1283,7 +1283,8 @@
           { dx: 0, dy: q - 2, left: -w / 2, anchor: 'middle' }, { dx: 0, dy: -q - h + 2, left: -w / 2, anchor: 'middle' },
         ];
         const box = (s) => ({ x: p.x + s.dx + s.left, y: p.y + s.dy, w, h });
-        const spot = spots.find((s) => !hits(box(s), p.d)) || (strong ? spots[0] : null);
+        const inside = (b) => b.x >= 0 && b.y >= 0 && b.x + b.w <= frameBox.width && b.y + b.h <= frameBox.height;
+        const spot = spots.find((s) => inside(box(s)) && !hits(box(s), p.d)) || (strong ? spots[0] : null);
         if (!spot) continue;
         used.push(box(spot));
         const text = el('text', { 'text-anchor': spot.anchor, class: strong ? 'strong' : '' });

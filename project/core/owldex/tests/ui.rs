@@ -1417,6 +1417,7 @@ fn 地図に_ほかの_worktree_や_push_していない差分を重ねる() {
         let page = ui.page(&format!("/map?at=a/design.adoc&{q}"));
         let panel = between(&page, "<div class=\"point-panel\">", "</aside>");
         let to = between(panel, "変わったか消えた参照先", "</ul>");
+        assert!(to.contains("<a class=\"modified\" href="), "{to}");
         assert!(to.contains("data-point=\"a.one\""), "{to}");
     }
     // ふだんの地図に、差分の色は残らない。

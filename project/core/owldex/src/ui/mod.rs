@@ -306,6 +306,8 @@ struct Snap {
     others: Others,
     /// すべての worktree の名前と直下。
     worktrees: Vec<(String, PathBuf)>,
+    /// すべての worktree の名前と正本。
+    specs: BTreeMap<String, Arc<Workspace>>,
 }
 
 impl Snap {
@@ -329,6 +331,11 @@ impl Snap {
                 .worktrees
                 .values()
                 .map(|w| (w.name.clone(), w.root.clone()))
+                .collect(),
+            specs: state
+                .worktrees
+                .values()
+                .map(|w| (w.name.clone(), w.ws.clone()))
                 .collect(),
         })
     }
@@ -887,11 +894,12 @@ impl Ctx<'_> {
                 .filter(|p| p.ends_with(".adoc"))
                 .map(str::to_string)
                 .collect(),
-            Target::Worktree(name, _) => {
-                let ws = self.daemon.lock().worktrees.get(name).map(|w| w.ws.clone());
-                ws.map(|ws| ws.documents.iter().map(|d| d.path.clone()).collect())
-                    .unwrap_or_default()
-            }
+            Target::Worktree(name, _) => self
+                .snap
+                .specs
+                .get(name)
+                .map(|ws| ws.documents.iter().map(|d| d.path.clone()).collect())
+                .unwrap_or_default(),
         }
     }
 
@@ -946,15 +954,22 @@ impl Ctx<'_> {
         } else {
             format!("#{}", point.id)
         };
+        let candidates = match overlay {
+            map::Overlay::Diff(_) => map.candidates(),
+            _ => BTreeMap::new(),
+        };
+        let candidate = candidates.get(&at);
+        let class =
+            |i: usize| map::mark_class(&map.points[i], i, overlay, candidates.contains_key(&i));
         let list = |name: &str, points: &[usize]| {
             html! {
                 @if !points.is_empty() {
                     h3 { (name) }
                     ul .point-links {
-                        @for p in points.iter().map(|i| &map.points[*i]) {
+                        @for (i, p) in points.iter().map(|i| (*i, &map.points[*i])) {
                             @let top = p.doc.split_once('/').map_or("", |(t, _)| t);
                             li {
-                                a href=(self.map_url(&p.key)) data-point=(p.key)
+                                a class=[class(i)] href=(self.map_url(&p.key)) data-point=(p.key)
                                     title=(self.node_title(parent(&p.doc)))
                                     style={ "--node-hue: " (hues.get(top).map_or(220, |(_, h)| *h)) } { (p.label) }
                             }
@@ -962,10 +977,6 @@ impl Ctx<'_> {
                     }
                 }
             }
-        };
-        let candidate = match overlay {
-            map::Overlay::Diff(_) => map.candidates().remove(&at),
-            _ => None,
         };
         Some(Panel {
             tabs: vec![],
@@ -979,7 +990,7 @@ impl Ctx<'_> {
                     }
                     h2 { @if title.is_empty() { (point.label) } @else { (PreEscaped(html::to_html(&title))) } }
                     (map::state(point, at, overlay, candidate.is_some()))
-                    (list("変わったか消えた参照先", candidate.as_deref().unwrap_or(&[])))
+                    (list("変わったか消えた参照先", candidate.map_or(&[], Vec::as_slice)))
                     @if !changed.is_empty() {
                         div .doc { (PreEscaped(html::to_html(&changed))) }
                         h3 { "全文" }

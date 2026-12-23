@@ -1144,14 +1144,6 @@ html.loading-panel #panel-loading .navigation-spinner {
 .map-legend small { margin-left: 8px; font-size: 12px; }
 .map-legend i, .point-state i { display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 50%; background: var(--soft); }
 .map-legend i.open { background: none; border: 1.5px solid var(--soft); }
-:is(.map-legend, .point-state) i.added { background: var(--ins); }
-:is(.map-legend, .point-state) i.modified { background: var(--accent); }
-:is(.map-legend, .point-state) i.candidate { background: var(--candidate); }
-:is(.map-legend, .point-state) i.code-both { background: var(--code-both); }
-:is(.map-legend, .point-state) i.code-test { background: var(--code-test); }
-:is(.map-legend, .point-state) i.code-impl { background: var(--code-impl); }
-:is(.map-legend, .point-state) i.gone { background: none; border: 2px solid var(--del); }
-:is(.map-legend, .point-state) i.code-none { background: none; border: 2px solid var(--code-none); }
 .map-empty { position: absolute; inset: auto 0 24px; margin: 0; text-align: center; color: var(--soft); font-size: 14px; }
 
 /* 選んだ点の中身。 */
@@ -1167,6 +1159,7 @@ html.loading-panel #panel-loading .navigation-spinner {
 .point-links a:hover { background: var(--hover); }
 .point-links a::before {
   content: "";
+  box-sizing: border-box;
   flex: none;
   width: 9px;
   height: 9px;
@@ -1174,6 +1167,17 @@ html.loading-panel #panel-loading .navigation-spinner {
   border-radius: 50%;
   background: hsl(var(--node-hue) 60% var(--xref-l));
 }
+
+/* 重ねたものの印。凡例、選んだ点の状態、参照の一覧で同じものを使う。 */
+:is(.map-legend, .point-state) i.added, .point-links a.added::before { background: var(--ins); }
+:is(.map-legend, .point-state) i.modified, .point-links a.modified::before { background: var(--accent); }
+:is(.map-legend, .point-state) i.candidate, .point-links a.candidate::before { background: var(--candidate); }
+:is(.map-legend, .point-state) i.code-both, .point-links a.code-both::before { background: var(--code-both); }
+:is(.map-legend, .point-state) i.code-test, .point-links a.code-test::before { background: var(--code-test); }
+:is(.map-legend, .point-state) i.code-impl, .point-links a.code-impl::before { background: var(--code-impl); }
+:is(.map-legend, .point-state) i.gone, .point-links a.gone::before { background: none; border: 2px solid var(--del); }
+:is(.map-legend, .point-state) i.code-none, .point-links a.code-none::before { background: none; border: 2px solid var(--code-none); }
+.point-links a.plain::before { background: var(--faint); }
 
 /* 狭い画面では、右のパネルを地図の下に開く。 */
 @media (max-width: 760px) {

@@ -1457,6 +1457,104 @@ fn 地図をコードからの印で色分けし_件数を見出しの印と揃�
     assert!(!main_only.contains("code-both"));
 }
 
+// owldex-test: ui.outline
+#[test]
+fn 正本全体を一覧で開き_本文を項目ごとに取る() {
+    let main = repo("outline");
+    let ui = Ui::start(&main);
+    let page = ui.page("/outline");
+    assert!(
+        page.contains("aria-current=\"page\" href=\"/outline\">一覧</a>"),
+        "{page}"
+    );
+    assert!(ui.page("/map").contains("href=\"/outline\">一覧</a>"));
+    let main_part = between(&page, "<main id=\"main\">", "</main>");
+    // ノードは閉じておき、見出しだけを置く。本文は開いたときに取る。
+    assert!(
+        main_part.contains("<details class=\"node\" id=\"node:a\">"),
+        "{main_part}"
+    );
+    let item = between(main_part, "id=\"item:a.one\"", "</details>");
+    assert!(item.contains("一つめ"), "{item}");
+    assert!(
+        item.contains("href=\"/specs/a/index.adoc#a.one\""),
+        "{item}"
+    );
+    assert!(!main_part.contains("最初の文。"), "{main_part}");
+    let url = item.split("data-part-url=\"").nth(1).unwrap();
+    let url = url.split('"').next().unwrap();
+    let body = ui.page(url);
+    assert!(body.contains("最初の文。次の文。"), "{body}");
+    assert!(!body.contains("<main"), "{body}");
+    // 本文の xref は、一覧の中の項目へ移る。
+    let body = ui.page("/outline?item=a/design.adoc");
+    assert!(body.contains("href=\"/outline#item:a.one\""), "{body}");
+    assert!(!main_part.contains("変わっていない"), "{main_part}");
+}
+
+// owldex-test: ui.outline
+#[test]
+fn 一覧で差分を見て_題だけの変更や消えた文書や見た目に出ない変更も漏らさない() {
+    let main = repo("outline-diff");
+    let specs = main.join("docs/specs");
+    let write = |path: &str, text: &str| {
+        std::fs::create_dir_all(specs.join(path).parent().unwrap()).unwrap();
+        std::fs::write(specs.join(path), text).unwrap();
+    };
+    write("t/index.adoc", "= 題\n:description: 古い説明\n\n文。\n");
+    write(
+        "c/index.adoc",
+        "= 注\n:description: 注\n\n// 古い注\n文。\n",
+    );
+    write(
+        "g/index.adoc",
+        "= 消す\n:description: 消す\n\n== 要件\n\n[[g.one]]消える要件::\n消える文。\n",
+    );
+    git(&main, &["add", "-A"]);
+    git(&main, &["commit", "-q", "-m", "old"]);
+    git(&main, &["remote", "add", "origin", "."]);
+    git(&main, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    write("t/index.adoc", "= 題\n:description: 新しい説明\n\n文。\n");
+    write(
+        "c/index.adoc",
+        "= 注\n:description: 注\n\n// 新しい注\n文。\n",
+    );
+    std::fs::remove_dir_all(specs.join("g")).unwrap();
+    let doc = specs.join("a/index.adoc");
+    let text = std::fs::read_to_string(&doc).unwrap();
+    std::fs::write(
+        &doc,
+        text.replace("最初の文。", "最初の新しい文。")
+            .replace("== 表示", "[[a.three]]三つめ::\n足した文。\n\n== 表示"),
+    )
+    .unwrap();
+    let ui = Ui::start(&main);
+    let page = ui.page("/outline?diff=origin/main");
+    let page = between(&page, "<main id=\"main\">", "</main>");
+    for want in [
+        "<span class=\"added\">増えた要件<b>1</b></span>",
+        "<span class=\"modified\">変わった要件<b>1</b></span>",
+        "<span class=\"gone\">消えた要件<b>1</b></span>",
+        // 変わった段落と、増えた要件の全文は、その場で示す。
+        "最初の<ins>新しい</ins>文。",
+        "足した文。",
+        "消える文。",
+        "文書の説明: <del>古い説明</del> <ins>新しい説明</ins>",
+        "注: 見た目に出ない変更がある。",
+        "id=\"review:a/design.adoc\"",
+    ] {
+        assert!(page.contains(want), "{want}\n{page}");
+    }
+    let one = page.find("id=\"item:a.one\" open").unwrap();
+    // 変わっていない要件は、数を示した折りたたみの中に置く。
+    let rest = page.find("id=\"rest:a\"").unwrap();
+    assert!(one < rest && rest < page.find("id=\"item:a.two\"").unwrap());
+    assert!(!page.contains("id=\"rest:a\" open"), "{page}");
+    // 差分のまま、変わった要件の全文を取れる。
+    let body = ui.page("/outline?diff=origin/main&item=a.one");
+    assert!(body.contains("<ins>新しい</ins>"), "{body}");
+}
+
 // owldex-test: ui.map
 #[test]
 fn 正本が空でも地図を開ける() {
@@ -1464,4 +1562,5 @@ fn 正本が空でも地図を開ける() {
     std::fs::remove_dir_all(main.join("docs/specs")).unwrap();
     let ui = Ui::start(&main);
     assert!(ui.page("/map").contains("まだ要件も節もない"));
+    assert!(ui.page("/outline").contains("まだ要件も節もない"));
 }

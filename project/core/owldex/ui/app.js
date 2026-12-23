@@ -94,11 +94,12 @@
     morphStyle: 'outerHTML',
     callbacks: {
       // 開いている検索の結果は、差し替えで消さない。
-      // 前と同じ絵の地図は、倍率と場所を保つために触らない。
+      // 前と同じ絵の地図は、倍率と場所を保つために触らない。一覧で開いた本文も、変わっていなければ取り直さない。
       beforeNodeMorphed: (from, to) => !(from instanceof Element && (from.id === 'results'
-        || (from.classList.contains('map-view') && from.dataset.version === to.dataset?.version))),
+        || (from.matches('.map-view, .item-body') && from.dataset.version === to.dataset?.version))),
       // 折りたたみと、全画面で開いた図は、画面の上だけの状態なので、差し替えで消さない。
       beforeAttributeUpdated: (name, node) => name !== 'data-folded'
+        && !(name === 'open' && node.closest('.outline'))
         && !(name === 'popover' && node.classList.contains('std-diagram')),
       // 右のパネルは、幅が縮むあいだに中身を消す。
       beforeNodeRemoved: (node) => {
@@ -169,6 +170,7 @@
     observeParts();
     applyExport();
     atlas.apply();
+    outline.apply();
     afterSwap();
   }
 
@@ -189,7 +191,7 @@
   /** `#L<行>` は、その行より前で最も近いブロックへ。ほかはふつうのアンカーへ。 */
   function scrollToHash(hash) {
     const main = document.getElementById('main');
-    if (!hash) { main.scrollTop = 0; return; }
+    if (!hash) { main.scrollTop = outline.top(); return; }
     const m = /^#L(\d+)$/.exec(hash);
     let target = null;
     if (m) {
@@ -200,6 +202,7 @@
     } else {
       target = document.getElementById(decodeURIComponent(hash.slice(1)));
     }
+    for (let d = target?.closest('.outline details'); d; d = d.parentElement.closest('details')) d.open = true;
     if (target) target.scrollIntoView({ block: 'start' });
     else main.scrollTop = 0;
   }
@@ -1538,6 +1541,60 @@
     return { apply };
   })();
 
+  // ---- 正本全体の見出しの一覧 ----
+  // 折りたたみは details なので、ここでは一度に開く深さの切り替えと、開いた所を覚えることだけを受け持つ。
+
+  // owldex-impl: ui.outline
+  const outline = (() => {
+    /** ページと比べる相手ごとの、選んだ深さ、開け閉めした所、読んでいた位置。ほかのページから戻ったときも同じ所を見せる。 */
+    const states = new Map();
+    const find = () => document.querySelector('#main > .outline');
+    function stateOf(box) {
+      const key = location.pathname + '?' + (new URLSearchParams(location.search).get('diff') || '');
+      if (!states.has(key)) states.set(key, { depth: box.dataset.depth, open: new Map(), top: 0 });
+      return states.get(key);
+    }
+    /** 深さだけで決まる、開くかどうか。変わっていない所と全文は、いつも閉じておく。 */
+    const byDepth = (d, depth) => (d.matches('.node') ? depth !== 'node' && !d.closest('.rest')
+      : depth === 'text' && d.matches('.item:is(.added, .modified)'));
+
+    /** 差し替えた後に、開いた所と深さを当て直す。 */
+    function apply() {
+      const box = find();
+      if (!box) return;
+      const state = stateOf(box);
+      for (const d of box.querySelectorAll('details[id]')) {
+        const open = state.open.get(d.id) ?? byDepth(d, state.depth);
+        if (d.open !== open) d.open = open;
+      }
+      for (const b of box.querySelectorAll('.depths button')) {
+        b.classList.toggle('on', b.dataset.depth === state.depth);
+        b.setAttribute('aria-pressed', b.dataset.depth === state.depth);
+      }
+    }
+
+    // toggle は上に伝わらないので、下りの途中で受ける。
+    document.addEventListener('toggle', (e) => {
+      const box = find();
+      if (box && e.target instanceof HTMLDetailsElement && box.contains(e.target)) stateOf(box).open.set(e.target.id, e.target.open);
+    }, true);
+    document.addEventListener('click', (e) => {
+      const button = e.target instanceof Element ? e.target.closest('.outline .depths button') : null;
+      if (!button) return;
+      const state = stateOf(find());
+      state.depth = button.dataset.depth;
+      state.open.clear();
+      apply();
+    });
+    document.getElementById('main').addEventListener('scroll', (e) => {
+      const box = find();
+      if (box) stateOf(box).top = e.target.scrollTop;
+    }, { passive: true });
+    /** 読んでいた位置。一覧でないページでは先頭。 */
+    const top = () => { const box = find(); return box ? stateOf(box).top : 0; };
+    return { apply, top };
+  })();
+
   // 本文と別に取得する図表。見えているものを優先し、同時実行数を制限する。
   let partObserver;
   let partController;
@@ -1565,14 +1622,14 @@
             template.innerHTML = content;
             const wrapper = el.parentElement;
             el.replaceWith(template.content);
-            if (wrapper) applyParts(wrapper);
+            if (wrapper) { enhanceNow(wrapper); applyParts(wrapper); }
           })
           .catch((err) => {
             if (!controller.signal.aborted && el.isConnected) {
               const reason = err instanceof Error ? err.message : String(err);
               el.className = 'plugin-error';
               el.removeAttribute('data-part-url');
-              el.textContent = '図表を取得できませんでした。ページを再読み込みしてください。' + (reason ? '\n' + reason : '');
+              el.textContent = '内容を取得できませんでした。ページを再読み込みしてください。' + (reason ? '\n' + reason : '');
               el.setAttribute('role', 'alert');
             }
           })
@@ -1597,6 +1654,7 @@
   applyParts();
   observeParts();
   atlas.apply();
+  outline.apply();
   afterSwap();
   if (location.hash) scrollToHash(location.hash);
 })();

@@ -358,6 +358,15 @@ fn write_element(e: &Element, out: &mut String) {
     out.push('>');
 }
 
+/// 文字も画像もないか。
+pub fn is_blank(nodes: &[Node]) -> bool {
+    nodes.iter().all(|n| match n {
+        Node::Text(t) => t.trim().is_empty(),
+        Node::Element(e) => e.name != "img" && is_blank(&e.children),
+        Node::Raw(r) => r.trim().is_empty(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

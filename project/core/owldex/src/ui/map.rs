@@ -48,7 +48,11 @@ fn section<'a>(
     let mut body = vec![];
     scan(nodes, whole, &mut body, out);
     out[at].body = body;
-    out[at].change = whole.or_else(|| out[at].modified());
+    // 文書の頭には見出しがないので、すべてが足されたなら、頭そのものが足されたものとする。
+    let head = out[at].id.is_empty() && out[at].is_all(Change::Added);
+    out[at].change = whole
+        .or(head.then_some(Change::Added))
+        .or_else(|| out[at].modified());
 }
 
 /// 足されたか消えたブロックの印。変わっただけのブロックの印は、中の項目には及ばない。
@@ -140,21 +144,54 @@ impl Unit<'_> {
         marked.then_some(Change::Modified)
     }
 
+    /// 本文の要素のすべてに、同じ印が付いているか。
+    fn is_all(&self, change: Change) -> bool {
+        let mut elements = self.body.iter().filter_map(|n| match n {
+            Node::Element(e) => Some(diff::change_of(e)),
+            _ => None,
+        });
+        elements.next() == Some(Some(change)) && elements.all(|c| c == Some(change))
+    }
+
     /// 地図の点にするか。リンクを並べるだけの節と、中身のない節は点にしない。
     /// `gone` なら、消えた印の付いた中身も数える。
     fn is_point(&self, gone: bool) -> bool {
-        const LINKS: [&str; 4] = ["知りたいこと", "文書", "ノード", "要件のとおりに作るもの"];
         if self.requirement {
             return true;
         }
         let mut image = false;
         self.each_element(gone, &mut |e| image |= e.name == "img");
-        !LINKS.contains(&text(&self.title, gone).as_str())
-            && (image || !text(&self.body, gone).is_empty())
+        !self.is_links() && (image || !text(&self.body, gone).is_empty())
+    }
+
+    /// リンクを並べるだけの節か。
+    pub fn is_links(&self) -> bool {
+        const LINKS: [&str; 4] = ["知りたいこと", "文書", "ノード", "要件のとおりに作るもの"];
+        let gone = self.change == Some(Change::Gone);
+        !self.requirement && LINKS.contains(&text(&self.title, gone).as_str())
+    }
+
+    /// 点の名前。要件の ID か、`<文書のパス>#<節の id>`。消えたものは頭に `-` を付ける。
+    pub fn key(&self, doc: &str, gone: bool) -> String {
+        let key = if self.requirement {
+            self.id.clone()
+        } else {
+            place_key(doc, &self.id)
+        };
+        if gone { format!("-{key}") } else { key }
+    }
+
+    /// 見出しの文字。文書の頭は、文書に合わせた名前にする。
+    pub fn label(&self, doc: &str, gone: bool) -> String {
+        match text(&self.title, gone) {
+            t if !t.is_empty() => t,
+            _ if doc.rsplit('/').next() == Some("index.adoc") => "このノードについて".to_string(),
+            _ => "全体の流れ".to_string(),
+        }
     }
 
     /// 点としての残り方。今の版にない点は `Some(true)`、点にしないものは `None`。
-    fn point(&self) -> Option<bool> {
+    pub fn point(&self) -> Option<bool> {
         if self.change != Some(Change::Gone) && self.is_point(false) {
             Some(false)
         } else {
@@ -178,6 +215,13 @@ fn each_element(n: &Node, gone: bool, f: &mut dyn FnMut(&Element)) {
             each_element(c, gone, f);
         }
     }
+}
+
+pub fn to_html(nodes: &[&Node]) -> String {
+    nodes
+        .iter()
+        .map(|n| html::to_html(std::slice::from_ref(*n)))
+        .collect()
 }
 
 /// 文字。`gone` でなければ、消えた印の付いたものを除く。
@@ -299,28 +343,12 @@ impl Map {
                 links.push((at, place_key(&path, &id)));
             }
         });
-        let key = if u.requirement {
-            u.id.clone()
-        } else {
-            place_key(doc, &u.id)
-        };
-        let html = |ns: &[&Node]| {
-            ns.iter()
-                .map(|n| html::to_html(std::slice::from_ref(*n)))
-                .collect()
-        };
         self.points.push(Point {
-            key: if gone { format!("-{key}") } else { key },
+            key: u.key(doc, gone),
             requirement: u.requirement,
-            label: match text(&u.title, gone) {
-                t if !t.is_empty() => t,
-                _ if doc.rsplit('/').next() == Some("index.adoc") => {
-                    "このノードについて".to_string()
-                }
-                _ => "全体の流れ".to_string(),
-            },
+            label: u.label(doc, gone),
             change: if gone { Some(Change::Gone) } else { u.change },
-            marked: u.change.map(|_| (html(&u.title), html(&u.body))),
+            marked: u.change.map(|_| (to_html(&u.title), to_html(&u.body))),
             doc: doc.to_string(),
             id: u.id.clone(),
             to: vec![],
@@ -972,7 +1000,35 @@ mod tests {
         let render = |src: &str| super::super::doc::render(src, path, std::path::Path::new("."));
         let mut nodes = render(new);
         diff::mark(&render(old), &mut nodes);
+        diff::unwrap_marks(&mut nodes);
         Map::build(&[(path.to_string(), nodes)], &[])
+    }
+
+    // owldex-test: ui.map-diff
+    #[test]
+    fn 文書の頭や節の本文だけが足されたり消えたりしても分かる() {
+        let body = "== 節\n\n";
+        let old = format!("= A\n\n{body}=== 中\n\n文。\n");
+        let new = format!("= A\n\n頭の文。\n\n{body}節の文。\n\n=== 中\n\n文。\n");
+        let changes = |m: &Map| -> Vec<(String, Option<Change>)> {
+            m.points.iter().map(|p| (p.key.clone(), p.change)).collect()
+        };
+        assert_eq!(
+            changes(&compare(&old, &new)),
+            [
+                ("a/index.adoc".into(), Some(Change::Added)),
+                ("a/index.adoc#_節".into(), Some(Change::Modified)),
+                ("a/index.adoc#_中".into(), None),
+            ]
+        );
+        assert_eq!(
+            changes(&compare(&new, &old)),
+            [
+                ("a/index.adoc#_中".into(), None),
+                ("-a/index.adoc".into(), Some(Change::Gone)),
+                ("-a/index.adoc#_節".into(), Some(Change::Gone)),
+            ]
+        );
     }
 
     // owldex-test: ui.map-diff

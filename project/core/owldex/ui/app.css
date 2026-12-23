@@ -331,7 +331,7 @@ table.help code { font: 13px var(--mono); color: var(--fg); }
 .switch.on .knob { transform: translateX(20px); }
 
 .seg { display: flex; gap: 4px; padding: 4px; border-radius: 10px; background: var(--field); }
-.seg a {
+.seg :is(a, button) {
   flex: 1;
   height: 32px;
   border-radius: 7px;
@@ -341,7 +341,7 @@ table.help code { font: 13px var(--mono); color: var(--fg); }
   font-size: 13px;
   color: var(--muted);
 }
-.seg a.on { background: var(--bg); color: var(--fg); }
+.seg :is(a, button).on { background: var(--bg); color: var(--fg); }
 
 /* ---- 左のサイドバー ---- */
 
@@ -1047,17 +1047,114 @@ html.loading-panel #panel-loading .navigation-spinner {
   .reference-entry-head h3 { font-size: 21px; }
 }
 @media (max-width: 640px) {
-  body:has(.reference-page, .estimate-page, .map) #bar { height: 56px; padding-inline: 8px; gap: 6px; }
-  body:has(.reference-page, .estimate-page, .map) #bar .ib { width: 34px; height: 36px; }
-  body:has(.reference-page, .estimate-page, .map) #bar .crumbs { overflow: auto; scrollbar-width: none; }
-  body:has(.reference-page, .estimate-page, .map) #bar .search label {
+  body:has(.reference-page, .estimate-page, .map, .outline) #bar { height: 56px; padding-inline: 8px; gap: 6px; }
+  body:has(.reference-page, .estimate-page, .map, .outline) #bar .ib { width: 34px; height: 36px; }
+  body:has(.reference-page, .estimate-page, .map, .outline) #bar .crumbs { overflow: auto; scrollbar-width: none; }
+  body:has(.reference-page, .estimate-page, .map, .outline) #bar .search label {
     width: clamp(65px, 24vw, 150px); height: 36px; padding-inline: 7px;
   }
-  body:has(.reference-page, .estimate-page, .map) #results {
+  body:has(.reference-page, .estimate-page, .map, .outline) #results {
     position: fixed; inset: 53px 8px auto; width: auto;
   }
   #main:has(> .reference-page, > .estimate-page) { padding: 22px 18px 60px; }
-  html.side-pinned #body:has(.reference-page, .estimate-page, .map) { padding-left: 0; }
+  html.side-pinned #body:has(.reference-page, .estimate-page, .map, .outline) { padding-left: 0; }
+}
+
+/* ---- 正本全体の見出しの一覧 ---- */
+
+.outline { max-width: 1160px; margin: 0 auto; }
+.outline summary { list-style: none; cursor: pointer; border-radius: 8px; }
+.outline summary::-webkit-details-marker { display: none; }
+.outline summary:hover { background: var(--hover); }
+.outline :is(summary, .depths button):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.outline-head { display: flex; flex-wrap: wrap; gap: 8px 28px; align-items: baseline; margin: 0 12px 24px; }
+.outline-head h1 { flex: 1; margin: 0; font: 600 28px/1.6 var(--serif); font-feature-settings: "palt" 1; }
+.outline .depths { margin-left: auto; align-self: center; }
+.outline .depths button:not(.on) { background: none; }
+.outline .depths button { padding: 0 14px; border: 0; cursor: pointer; white-space: nowrap; }
+.outline-sum { order: 1; display: flex; flex-wrap: wrap; gap: 4px 28px; align-items: baseline; width: 100%; font-size: 15px; }
+.outline-sum b { margin-left: 6px; font: 500 20px var(--mono); }
+.outline-sum .sections { color: var(--soft); }
+.outline-sum .sections b { font-size: 15px; }
+.outline-sum small { margin-left: 6px; font-size: 12px; }
+.outline-sum .candidate { color: var(--candidate); }
+.outline .added:not(.item) { color: var(--ins); }
+.outline .modified:not(.item) { color: var(--accent); }
+.outline .gone:not(.item) { color: var(--del); }
+.outline .zero.zero { color: var(--faint); }
+.outline-note { margin: 0; padding: 4px 12px; color: var(--soft); font-size: 14px; }
+.outline-note a { margin-left: 8px; color: var(--accent); }
+
+/* 1 段目はノード。 */
+.outline .node > summary {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr) auto;
+  gap: 20px;
+  align-items: baseline;
+  padding: 5px 12px;
+  border-radius: 10px;
+  line-height: 1.7;
+}
+.outline .name { font: 500 17px/1.7 var(--serif); }
+.outline .deep > summary .name { padding-left: 20px; font-size: 15px; }
+.outline .about { overflow: hidden; color: var(--soft); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.outline .count { color: var(--faint); font: 13px var(--mono); }
+.outline .count span + span { margin-left: 12px; }
+.outline .node[open] { margin: 20px 0 44px; }
+.outline .node[open] > summary .name { font-size: 21px; }
+.outline .node[open] > summary .about { white-space: normal; }
+
+/* 2 段目は見出し。まとまりの名前を左の列に、見出しを右に並べる。 */
+.outline .in { padding: 6px 12px 0; }
+.outline .group { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 0 20px; margin: 0 0 12px; }
+.outline .group-name { padding: 5px 0 0 20px; color: var(--soft); font-size: 13px; line-height: 1.8; }
+.outline .items { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 0 28px; align-items: start; }
+.outline .item { min-width: 0; }
+.outline .item > summary { display: flex; gap: 10px; margin: 0 -8px; padding: 4px 8px; font-size: 15px; line-height: 1.6; }
+.outline .item .title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.outline .item .title code { font: .9em var(--mono); }
+.outline .sections .item > summary { color: var(--muted); font-size: 14px; }
+.outline .item[open] { grid-column: 1 / -1; margin: 6px 0 18px; }
+.outline .item[open] > summary { color: var(--fg); font-size: 16px; font-weight: 500; }
+.outline .where { margin-right: 10px; color: var(--soft); font-size: 13px; }
+
+/* 3 段目は本文。 */
+.outline .doc { max-width: 44rem; margin: 4px 0 0; color: var(--body); font-size: 15px; line-height: 1.95; }
+.outline .doc > :last-child { margin-bottom: 0; }
+.outline .doc :is(.table-wrap, .std-table) { position: static; width: auto; min-width: 0; max-width: 100%; translate: none; }
+.outline .item-pending { margin: 4px 0; color: var(--soft); font-size: 14px; }
+.outline .item-doc { display: inline-block; margin: 6px 0 0; color: var(--soft); font-size: 13px; }
+.outline .item-doc:hover, .outline .why a:hover { color: var(--accent); }
+
+/* 差分。変わった見出しだけを縦に並べる。 */
+.outline.comparing .items { display: block; }
+.outline .sign { flex: none; width: 14px; font: 500 15px/1.7 var(--mono); text-align: center; }
+.outline .item.added .sign { color: var(--ins); }
+.outline .item.modified .sign { color: var(--accent); }
+.outline .item.gone .sign, .outline .item.gone > summary .title { color: var(--del); }
+.outline .item.gone > summary .title { text-decoration: line-through; }
+.outline :is(.title, .head-changes) ins { color: var(--ins); background: var(--ins-bg); text-decoration: none; border-radius: 2px; }
+.outline :is(.title, .head-changes) del { color: var(--del); background: var(--del-bg); border-radius: 2px; }
+.outline .item:is(.added, .modified, .gone) > :not(summary) { margin-left: 24px; }
+.outline .rest > summary, .outline .whole > summary { width: fit-content; padding: 4px 8px; color: var(--soft); font-size: 13px; }
+.outline .whole > summary { margin-left: -8px; }
+.outline .in > .rest > summary { margin-left: 232px; }
+.outline #rest { margin-top: 24px; padding-left: 4px; }
+.outline .rest .item > summary { color: var(--soft); }
+.outline-review { margin: 56px 0 0; padding: 0 12px; }
+.outline-review > h2 { margin: 0 0 8px; font: 500 21px/1.6 var(--serif); }
+.outline-review > .outline-note { margin-bottom: 16px; padding-left: 0; }
+.outline .why { margin: 0 0 8px; color: var(--soft); font-size: 13px; line-height: 1.7; }
+.outline .why a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+
+@container (max-width: 700px) {
+  .outline .node > summary { grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; }
+  .outline .about { grid-column: 1 / -1; order: 1; }
+  .outline .deep > summary .about { padding-left: 20px; }
+  .outline .group { grid-template-columns: minmax(0, 1fr); }
+  .outline .group-name { padding-left: 0; }
+  .outline .in > .rest > summary { margin-left: -8px; }
+  .outline-head { margin-inline: 0; }
 }
 
 /* ---- 正本全体の地図 ---- */
@@ -1184,6 +1281,7 @@ html.loading-panel #panel-loading .navigation-spinner {
   /* 上の帯に収まらないので、表示の切り替えは帯のすぐ下に置く。 */
   #bar .views { position: absolute; top: 100%; left: 50%; margin: 0; transform: translateX(-50%); }
   #main:has(> .map) { padding-top: 44px; }
+  #main:has(> .outline) { padding: 68px 16px 64px; }
   body:has(.map) #body { flex-direction: column; }
   body:has(.map) #sep { display: none; }
   body:has(.map) #panel { width: 100%; height: 0; transition: height 320ms var(--ease); }

@@ -10,6 +10,7 @@ mod doc;
 mod html;
 mod icons;
 mod map;
+mod outline;
 mod page;
 mod part;
 mod prose;
@@ -179,6 +180,9 @@ fn serve(
     }
     if rest == "/map" {
         return ctx.map();
+    }
+    if rest == "/outline" {
+        return ctx.outline();
     }
     if let Some(p) = rest.strip_prefix("/places/") {
         return ctx.place(p);
@@ -374,6 +378,12 @@ impl Target {
         }
     }
 }
+
+/// 文書のパスと、描画した本文の並び。
+type Rendered = Vec<(String, Vec<html::Node>)>;
+
+/// 文書のパスと `id` から、地図の点か一覧の項目の URL と名前を返す。
+type Place<'a> = dyn Fn(&str, &str) -> Option<(String, String)> + 'a;
 
 struct Ctx<'a> {
     daemon: &'a Daemon,
@@ -753,16 +763,9 @@ impl Ctx<'_> {
             .iter()
             .map(|s| {
                 let top = s.path.split('/').next().unwrap_or("");
-                let index = self
-                    .snap
-                    .ws
-                    .document(&owldex_model::join(&s.path, "index.adoc"));
                 map::Look {
                     name: self.node_title(&s.path),
-                    description: index
-                        .and_then(|d| d.attributes.iter().find(|a| a.name == "description"))
-                        .map(|a| a.value.clone())
-                        .unwrap_or_default(),
+                    description: self.node_description(&s.path),
                     hue: hues.get(top).map_or(220, |(_, h)| *h),
                 }
             })
@@ -789,20 +792,203 @@ impl Ctx<'_> {
             target.as_ref(),
         );
         self.show_diff(&mut f, branch, target.as_ref());
-        let progress = matches!(overlay, map::Overlay::Code(_));
-        f.views = vec![
-            Item {
-                label: "地図".to_string(),
-                url: self.url_with(&[("color", None)]),
-                current: !progress,
-            },
-            Item {
-                label: "進み具合".to_string(),
-                url: self.url_with(&[("color", Some("code")), ("diff", None), ("view", None)]),
-                current: progress,
-            },
-        ];
+        f.views = self.views(if matches!(overlay, map::Overlay::Code(_)) {
+            "進み具合"
+        } else {
+            "地図"
+        });
         html_response(page::page(&f))
+    }
+
+    /// 正本全体の見せ方の切り替え。
+    fn views(&self, current: &str) -> Vec<Item> {
+        // 進み具合には差分がないので、比べる相手を外す。
+        [
+            ("地図", "/map", None, self.param("diff")),
+            ("進み具合", "/map", Some("code"), None),
+            ("一覧", "/outline", None, self.param("diff")),
+        ]
+        .into_iter()
+        .map(|(label, rest, color, diff)| {
+            // 選んだ点は、地図と進み具合の間でだけ保つ。
+            let at = self.param("at").filter(|_| rest == "/map");
+            Item {
+                label: label.to_string(),
+                url: self.url_at(
+                    rest,
+                    &[("color", color), ("diff", diff), ("view", None), ("at", at)],
+                ),
+                current: label == current,
+            }
+        })
+        .collect()
+    }
+
+    /// 正本全体を見せるページか。
+    fn is_whole(&self) -> bool {
+        matches!(self.rest.as_str(), "/map" | "/outline")
+    }
+
+    // owldex-impl: ui.outline
+    /// `…/outline`。正本全体の見出しの一覧。`?item=<項目>` なら、その項目の本文だけを返す。
+    fn outline(&self) -> Response {
+        let branch = self.branch();
+        let Ok(target) = self.target(branch.as_ref()) else {
+            return not_found();
+        };
+        let map = self.map_of(target.as_ref());
+        let o = self.outline_of(target.as_ref());
+        let page = self.url_at("/outline", &[("item", None)]);
+        let item_url = |key: &str| format!("{page}#{}", url_encode(&format!("item:{key}")));
+        let place = |path: &str, id: &str| {
+            let key = &map.points[map.at_place(path, id)?].key;
+            Some((item_url(key), key.clone()))
+        };
+        let contents = |e: &outline::Entry| {
+            let gone = e.change == Some(diff::Change::Gone);
+            let (_, mut body) =
+                self.contents(&e.doc, &e.id, e.requirement, e.marked.as_ref(), gone)?;
+            self.link_places(&place, &mut body, &e.doc);
+            Some(body)
+        };
+        let doc = |body: &[html::Node]| {
+            html! {
+                div .doc {
+                    @if html::is_blank(body) { p .outline-note { "この節の直下に文はない" } }
+                    @else { (PreEscaped(html::to_html(body))) }
+                }
+            }
+        };
+        if let Some(key) = self.param("item") {
+            let body = o.entries.iter().find(|e| e.key == key).and_then(contents);
+            return body.map_or_else(not_found, |b| html_response(doc(&b)));
+        }
+        let look = outline::Look {
+            node: &|path| (self.node_title(path), self.node_description(path)),
+            changed: &|e| {
+                let body = contents(e).unwrap_or_default();
+                match partly_changed(&body) {
+                    Some(blocks) => (doc(&blocks), true),
+                    // 見出しだけが変わったときは、本文を開いて出さない。
+                    None if e.change == Some(diff::Change::Modified)
+                        && !body.iter().any(diff::is_marked) =>
+                    {
+                        (html! {}, !html::is_blank(&body))
+                    }
+                    None => (doc(&body), false),
+                }
+            },
+            body_url: &|key| self.url_at("/outline", &[("item", Some(key))]),
+            doc_url: &|e| {
+                self.snap.ws.document(&e.doc)?;
+                let gone = e.id.is_empty() || e.change == Some(diff::Change::Gone);
+                let anchor = if gone {
+                    String::new()
+                } else {
+                    format!("#{}", e.id)
+                };
+                Some(format!(
+                    "{}{}{anchor}",
+                    doc_url(&self.snap.prefix(), &e.doc),
+                    self.keep_query()
+                ))
+            },
+            item_url: &item_url,
+            source_url: &|d| self.url_at(&doc_url("", d), &[("view", Some("source"))]),
+            against: self.param("diff"),
+            review: map
+                .candidates()
+                .iter()
+                .filter_map(|(at, to)| {
+                    let key = &map.points[*at].key;
+                    let entry = o.entries.iter().find(|e| e.key == *key)?;
+                    let to = to.iter().map(|t| &map.points[*t]);
+                    Some((
+                        entry,
+                        to.map(|p| (p.key.clone(), p.label.clone())).collect(),
+                    ))
+                })
+                .collect(),
+        };
+        let mut f = self.base_frame(
+            "全体".to_string(),
+            "",
+            None,
+            vec![],
+            self.page_links(),
+            outline::draw(&o, &look),
+            None,
+            target.as_ref(),
+        );
+        self.show_diff(&mut f, branch, target.as_ref());
+        f.views = self.views("一覧");
+        html_response(page::page(&f))
+    }
+
+    /// 一覧の項目。地図と同じく、同じ世代の間は使い回す。
+    fn outline_of(&self, target: Option<&Target>) -> outline::Outline {
+        let key = format!("outline:{:?}:{:?}", self.snap.name, target.map(Target::key));
+        self.daemon
+            .ui_cache
+            .get(self.snap.generation, key, Duration::from_secs(30), || {
+                let (docs, gone) = self.all_documents(target);
+                let mut o = outline::Outline::build(&docs, &gone);
+                for d in &self.snap.ws.documents {
+                    let title = d.title.as_ref().map_or(d.path.as_str(), |(t, _)| t);
+                    o.titles.insert(d.path.clone(), title.to_string());
+                }
+                if let Some(target) = target {
+                    self.compare_heads(&mut o, &docs, &gone, target);
+                }
+                serde_json::to_string(&o).ok()
+            })
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    }
+
+    /// 文書の頭の題と属性を比べ、見た目に出ない変更だけの文書も拾う。
+    fn compare_heads(
+        &self,
+        o: &mut outline::Outline,
+        docs: &Rendered,
+        gone: &Rendered,
+        target: &Target,
+    ) {
+        for (path, _) in docs.iter().chain(gone) {
+            let (old, _) = self.old_text(target, &owldex_model::worktree_path(path));
+            let new = self.snap.ws.document(path);
+            if old.as_deref() == new.map(|d| d.source.as_str()) {
+                continue;
+            }
+            let old = old.map(|t| owldex_model::parse_document(path, t));
+            let (was, now) = (old.as_ref().map(head_of), new.map(head_of));
+            let (was, now) = (was.unwrap_or_default(), now.unwrap_or_default());
+            let mut names: Vec<&String> = was.iter().chain(&now).map(|(n, _)| n).collect();
+            names.sort_by_key(|n| (*n != "文書の題", *n != "文書の説明"));
+            names.dedup();
+            let value = |head: &[(String, String)], name: &str| {
+                head.iter().find(|(n, _)| n == name).map(|(_, v)| v.clone())
+            };
+            let mut rows: Vec<(String, Option<String>, Option<String>)> = vec![];
+            for name in names {
+                let (a, b) = (value(&was, name), value(&now, name));
+                if a != b && rows.iter().all(|r| r.0 != *name) {
+                    rows.push((name.clone(), a, b));
+                }
+            }
+            if !rows.is_empty() {
+                o.heads.push(outline::Head {
+                    doc: path.clone(),
+                    rows,
+                });
+            } else if !o
+                .entries
+                .iter()
+                .any(|e| e.doc == *path && e.change.is_some())
+            {
+                o.silent.push(path.clone());
+            }
+        }
     }
 
     /// 点の要件を指す、テストと実装の数。
@@ -829,31 +1015,33 @@ impl Ctx<'_> {
         self.daemon
             .ui_cache
             .get(self.snap.generation, key, Duration::from_secs(30), || {
-                let mut docs: Vec<(String, Vec<html::Node>)> = self
-                    .snap
-                    .ws
-                    .documents
-                    .iter()
-                    .map(|d| {
-                        let nodes = doc::render(&d.source, &d.path, &self.snap.root);
-                        (d.path.clone(), nodes)
-                    })
-                    .collect();
-                let gone = target.map_or(vec![], |t| self.mark_changes(&mut docs, t));
+                let (docs, gone) = self.all_documents(target);
                 serde_json::to_string(&map::Map::build(&docs, &gone)).ok()
             })
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default()
     }
 
+    /// 描画したすべての文書と、今の版にない文書。比べる相手があれば、差分の印を付ける。
+    fn all_documents(&self, target: Option<&Target>) -> (Rendered, Rendered) {
+        let mut docs: Rendered = self
+            .snap
+            .ws
+            .documents
+            .iter()
+            .map(|d| {
+                let nodes = doc::render(&d.source, &d.path, &self.snap.root);
+                (d.path.clone(), nodes)
+            })
+            .collect();
+        let gone = target.map_or(vec![], |t| self.mark_changes(&mut docs, t));
+        (docs, gone)
+    }
+
     // owldex-impl: ui.map-diff
     /// 描画したすべての文書に差分の印を付け、今の版にない文書を返す。
     /// 要件は文書をまたいで対応付け、ほかの文書へ移っただけのものを消えて足されたものとしない。
-    fn mark_changes(
-        &self,
-        docs: &mut Vec<(String, Vec<html::Node>)>,
-        target: &Target,
-    ) -> Vec<(String, Vec<html::Node>)> {
+    fn mark_changes(&self, docs: &mut Rendered, target: &Target) -> Rendered {
         let now = docs.len();
         for path in self.old_documents(target) {
             if self.snap.ws.document(&path).is_none() {
@@ -881,6 +1069,7 @@ impl Ctx<'_> {
             .collect();
         for (old, (_, new)) in old.iter().zip(docs.iter_mut()) {
             diff::mark_among(old, new, &old_reqs, &new_reqs);
+            diff::unwrap_marks(new);
         }
         docs.split_off(now)
     }
@@ -903,24 +1092,23 @@ impl Ctx<'_> {
         }
     }
 
-    /// 選んだ点の、見出し、本文、参照している所、参照されている所。
-    fn point_panel(
+    /// 要件か節の、見出しと、飾った本文。`marked` は差分の印を付けた見出しと本文。
+    fn contents(
         &self,
-        map: &map::Map,
-        at: usize,
-        overlay: &map::Overlay,
-        hues: &BTreeMap<String, (String, u16)>,
-    ) -> Option<Panel> {
-        let point = &map.points[at];
-        let doc = self.snap.ws.document(&point.doc);
-        let gone = point.change == Some(diff::Change::Gone);
-        let (title, mut body) = match &point.marked {
+        path: &str,
+        id: &str,
+        requirement: bool,
+        marked: Option<&(String, String)>,
+        gone: bool,
+    ) -> Option<(Vec<html::Node>, Vec<html::Node>)> {
+        let doc = self.snap.ws.document(path);
+        let (title, mut body) = match marked {
             Some((title, body)) => (doc::parse(title), doc::parse(body)),
             None => {
                 let nodes = self.rendered(doc?);
                 let unit = map::units(&nodes)
                     .into_iter()
-                    .find(|u| u.id == point.id && u.requirement == point.requirement)?;
+                    .find(|u| u.id == id && u.requirement == requirement)?;
                 let own = |ns: &[&html::Node]| -> Vec<html::Node> {
                     ns.iter().map(|n| (*n).clone()).collect()
                 };
@@ -933,19 +1121,36 @@ impl Ctx<'_> {
             }
             // 消えた中身の行の番号は古い版のものなので、今の版の図などを当てはめない。
             _ => {
-                self.decorate_at(&point.doc, &BTreeMap::new(), &BTreeMap::new(), &mut body);
+                self.decorate_at(path, &BTreeMap::new(), &BTreeMap::new(), &mut body);
             }
         }
-        self.link_points(map, &mut body, &point.doc);
-        // 変わった所だけを先に出し、全文は下に置く。本文のすべてが変わったなら、2 度は出さない。
-        let partly = body
-            .iter()
-            .any(|n| matches!(n, html::Node::Element(e) if diff::change_of(e).is_none()));
-        let changed = if partly {
-            diff::marked_blocks(&body)
-        } else {
-            vec![]
+        Some((title, body))
+    }
+
+    /// 選んだ点の、見出し、本文、参照している所、参照されている所。
+    fn point_panel(
+        &self,
+        map: &map::Map,
+        at: usize,
+        overlay: &map::Overlay,
+        hues: &BTreeMap<String, (String, u16)>,
+    ) -> Option<Panel> {
+        let point = &map.points[at];
+        let doc = self.snap.ws.document(&point.doc);
+        let gone = point.change == Some(diff::Change::Gone);
+        let (title, mut body) = self.contents(
+            &point.doc,
+            &point.id,
+            point.requirement,
+            point.marked.as_ref(),
+            gone,
+        )?;
+        let place = |path: &str, id: &str| {
+            let key = &map.points[map.at_place(path, id)?].key;
+            Some((self.map_url(key), key.clone()))
         };
+        self.link_places(&place, &mut body, &point.doc);
+        let changed = partly_changed(&body).unwrap_or_default();
         let doc_title = doc
             .and_then(|d| d.title.as_ref())
             .map_or_else(|| point.doc.clone(), |(t, _)| t.clone());
@@ -1005,8 +1210,9 @@ impl Ctx<'_> {
         })
     }
 
-    /// 本文の中のリンクのうち、地図の点を指すものを、地図でその点を選ぶリンクにする。
-    fn link_points(&self, map: &map::Map, nodes: &mut [html::Node], doc: &str) {
+    /// 本文の中のリンクのうち、地図の点か一覧の項目を指すものを、`place` の返す URL にする。
+    /// `place` は、文書のパスと `id` から、URL と点の名前を返す。
+    fn link_places(&self, place: &Place, nodes: &mut [html::Node], doc: &str) {
         let specs = format!("{}/specs/", self.snap.prefix());
         html::walk_mut(nodes, &mut |e| {
             if e.name != "a" {
@@ -1019,10 +1225,9 @@ impl Ctx<'_> {
                 None if path.is_empty() => doc,
                 None => return,
             };
-            if let Some(i) = map.at_place(path, id) {
-                let key = &map.points[i].key;
-                e.set_attr("href", &self.map_url(key));
-                e.set_attr("data-point", key);
+            if let Some((url, key)) = place(path, id) {
+                e.set_attr("href", &url);
+                e.set_attr("data-point", &key);
             }
         });
     }
@@ -1832,7 +2037,7 @@ impl Ctx<'_> {
                 self.keep_query()
             )),
             None if self.rest.starts_with("/specs") => Some(self.node_url(node)),
-            None if self.rest == "/map" => Some(self.whole_url()),
+            None if self.is_whole() => Some(self.whole_url()),
             _ => None,
         };
         Frame {
@@ -1840,7 +2045,7 @@ impl Ctx<'_> {
             worktree: self.snap.name.clone(),
             diff_worktree: None,
             crumbs: self.crumbs(node, doc),
-            children: if self.rest == "/map" {
+            children: if self.is_whole() {
                 vec![]
             } else {
                 self.child_nodes(node)
@@ -1849,7 +2054,7 @@ impl Ctx<'_> {
             whole: TreeItem {
                 label: "全体".to_string(),
                 url: self.whole_url(),
-                current: self.rest == "/map",
+                current: self.is_whole(),
                 open: false,
                 changes: 0,
                 items: vec![],
@@ -1979,6 +2184,16 @@ impl Ctx<'_> {
             })
     }
 
+    /// ノードの説明。`index.adoc` の `description`。
+    fn node_description(&self, path: &str) -> String {
+        self.snap
+            .ws
+            .document(&owldex_model::join(path, "index.adoc"))
+            .and_then(|d| d.attributes.iter().find(|a| a.name == "description"))
+            .map(|a| a.value.clone())
+            .unwrap_or_default()
+    }
+
     /// ノードを開く URL。
     fn node_url(&self, path: &str) -> String {
         let slash = if path.is_empty() { "" } else { "/" };
@@ -1993,7 +2208,7 @@ impl Ctx<'_> {
     /// worktree の名前と、ルートから今のノードまでのノードのパンくずリスト。ノードはタイトルで示す。
     fn crumbs(&self, node: &str, doc: Option<&str>) -> Vec<Crumb> {
         let here = doc.map_or_else(|| node.to_string(), str::to_string);
-        let whole = self.rest == "/map";
+        let whole = self.is_whole();
         let mut out = vec![Crumb {
             label: label_of(&self.snap.name).to_string(),
             tip: "worktree を切り替える",
@@ -2245,6 +2460,35 @@ impl Ctx<'_> {
         }
         out
     }
+}
+
+/// 本文の一部だけが変わったなら、変わったブロック。
+fn partly_changed(body: &[html::Node]) -> Option<Vec<html::Node>> {
+    let partly = body
+        .iter()
+        .any(|n| matches!(n, html::Node::Element(e) if diff::change_of(e).is_none()));
+    let blocks = if partly {
+        diff::marked_blocks(body)
+    } else {
+        vec![]
+    };
+    (!blocks.is_empty()).then_some(blocks)
+}
+
+/// 文書の頭の、題と属性。
+fn head_of(d: &owldex_model::Document) -> Vec<(String, String)> {
+    let title = d
+        .title
+        .iter()
+        .map(|(t, _)| ("文書の題".to_string(), t.clone()));
+    let attributes = d.attributes.iter().map(|a| {
+        let name = match a.name.as_str() {
+            "description" => "文書の説明",
+            n => n,
+        };
+        (name.to_string(), a.value.clone())
+    });
+    title.chain(attributes).collect()
 }
 
 pub(crate) fn collect_calls<'a>(blocks: &'a [Block], out: &mut Vec<&'a Block>) {

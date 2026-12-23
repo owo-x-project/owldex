@@ -165,7 +165,42 @@ pub fn is_marked(n: &Node) -> bool {
     matches!(n, Node::Element(e) if change_of(e).is_some() || e.children.iter().any(is_marked))
 }
 
+/// 節の本文や文書の頭を包む入れ物に付いた印を、中のブロックに移す。
+/// 地図と一覧は入れ物を外して読むので、そのままでは印が見えなくなる。
+pub fn unwrap_marks(nodes: &mut [Node]) {
+    for n in nodes {
+        let Node::Element(e) = n else { continue };
+        let wrapper = e.has_class("sectionbody") || e.attr("id") == Some("preamble");
+        if let (true, Some(change)) = (wrapper, change_of(e)) {
+            let mark = match change {
+                Change::Added => "diff-ins",
+                Change::Gone => "diff-del",
+                Change::Modified => "diff-mod",
+            };
+            let class: Vec<&str> = e.attr("class").unwrap_or("").split(' ').collect();
+            let class: Vec<&str> = class.into_iter().filter(|c| *c != mark).collect();
+            let class = class.join(" ");
+            e.set_attr("class", &class);
+            for c in e.elements_mut() {
+                c.add_class(mark);
+            }
+        }
+        unwrap_marks(&mut e.children);
+    }
+}
+
+/// 箇条書きと囲みの中を、印のあるものだけにする。番号付きのリストは、番号がずれるので絞らない。
+fn keep_marked_items(e: &mut Element) {
+    for c in e.elements_mut() {
+        if (c.name == "ul" || c.has_class("content")) && c.children.iter().any(is_marked) {
+            c.children.retain(is_marked);
+        }
+        keep_marked_items(c);
+    }
+}
+
 /// 印の付いたブロックだけを、元の順に取り出す。項目と行は、それだけのリストと表に包む。
+/// 変わった箇条書きは、変わった項目だけにする。
 pub fn marked_blocks(nodes: &[Node]) -> Vec<Node> {
     let mut out = vec![];
     for n in nodes {
@@ -174,13 +209,17 @@ pub fn marked_blocks(nodes: &[Node]) -> Vec<Node> {
             out.extend(marked_blocks(&e.children));
             continue;
         }
-        let mut n = n.clone();
+        let mut e = e.clone();
+        if change_of(&e) == Some(Change::Modified) {
+            keep_marked_items(&mut e);
+        }
         let around: &[&str] = match e.name.as_str() {
             "li" => &["ul"],
             "tr" => &["tbody", "table"],
             "dt" | "dd" => &["dl"],
             _ => &[],
         };
+        let mut n = Node::Element(e);
         for name in around {
             let mut outer = Element::new(name);
             outer.children.push(n);
@@ -997,6 +1036,39 @@ mod tests {
         let mut new = parse(new);
         mark(&old, &mut new);
         to_html(&new)
+    }
+
+    // owldex-test: ui.outline
+    // owldex-test: ui.map-diff
+    #[test]
+    fn 変わったブロックだけを取り出し_箇条書きは変わった項目だけにする() {
+        let old = parse(
+            "<p>前。</p><div class=\"ulist\"><ul><li><p>一。</p></li><li><p>二。</p></li></ul></div><p>後。</p>",
+        );
+        let mut new = parse(
+            "<p>前。</p><div class=\"ulist\"><ul><li><p>一。</p></li><li><p>二つ。</p></li></ul></div><p>後。</p>",
+        );
+        mark(&old, &mut new);
+        assert_eq!(
+            to_html(&marked_blocks(&new)),
+            "<div class=\"ulist diff-mod\"><ul><li><p>二<ins>つ</ins>。</p></li></ul></div>"
+        );
+    }
+
+    // owldex-test: ui.outline
+    #[test]
+    fn 囲みの中の箇条書きも_変わった項目だけにする() {
+        let block = |two: &str| {
+            parse(&format!(
+                "<div class=\"openblock\"><div class=\"content\"><p>前。</p><div class=\"ulist\"><ul><li><p>一。</p></li><li><p>{two}</p></li></ul></div></div></div>"
+            ))
+        };
+        let mut new = block("二つ。");
+        mark(&block("二。"), &mut new);
+        assert_eq!(
+            to_html(&marked_blocks(&new)),
+            "<div class=\"openblock diff-mod\"><div class=\"content\"><div class=\"ulist\"><ul><li><p>二<ins>つ</ins>。</p></li></ul></div></div></div>"
+        );
     }
 
     #[test]

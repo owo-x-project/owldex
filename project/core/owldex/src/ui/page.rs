@@ -220,7 +220,7 @@ pub fn page(f: &Frame) -> Markup {
                             (export_menu(&f.export))
                         }
                         button .ib .diff-btn .on[f.diff.on] type="button" aria-label="差分" title="差分" popovertarget="diff-menu" { (PreEscaped(icons::DIFF)) }
-                        (diff_menu(&f.diff))
+                        (diff_menu(&f.diff, f.views.is_empty()))
                     }
                 }
                 div #body {
@@ -289,7 +289,8 @@ fn tree_item(t: &TreeItem, toc: &[TocEntry]) -> Markup {
     }
 }
 
-fn diff_menu(d: &DiffMenu) -> Markup {
+/// `source` なら、描画とソースを切り替えられる。
+fn diff_menu(d: &DiffMenu, source: bool) -> Markup {
     html! {
         div #diff-menu .pop .diff-menu popover {
             div .row {
@@ -307,9 +308,11 @@ fn diff_menu(d: &DiffMenu) -> Markup {
                     }
                 }
             }
-            div .seg .dim[!d.on] {
-                a .on[!d.source] href=(d.render_url) { "描画" }
-                a .on[d.source] href=(d.source_url) { "ソース" }
+            @if source {
+                div .seg .dim[!d.on] {
+                    a .on[!d.source] href=(d.render_url) { "描画" }
+                    a .on[d.source] href=(d.source_url) { "ソース" }
+                }
             }
         }
     }

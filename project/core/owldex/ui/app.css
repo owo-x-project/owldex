@@ -38,6 +38,12 @@
   --ins-bg: #f0f9f1;
   --del: #b42318;
   --del-bg: #fdf2f2;
+  /* 地図の、見直しの候補と、コードからの印。 */
+  --candidate: #d9822b;
+  --code-both: #1f7a5c;
+  --code-test: #8fcdb4;
+  --code-impl: #d9822b;
+  --code-none: #c0392b;
   --serif: "Noto Serif JP Variable", "Hiragino Mincho ProN", "Yu Mincho", YuMincho, "Noto Serif JP", serif;
   /* 書体はすべて同梱し、どの環境でも同じ見た目にする。英数字は Inter、かなと漢字は Noto Sans JP、見出しは Noto Serif JP、
      コードは JetBrains Mono で組む。欧文の書体を先に並べ、欧文の書体にない文字は和文の書体に回る。後ろの書体は読めないときの控え。 */
@@ -77,6 +83,11 @@
   --ins-bg: rgba(46, 160, 67, 0.16);
   --del: #ff8a80;
   --del-bg: rgba(248, 81, 73, 0.16);
+  --candidate: #e89a4c;
+  --code-both: #58c79f;
+  --code-test: #2f6e58;
+  --code-impl: #e89a4c;
+  --code-none: #ff8a80;
 }
 
 * { box-sizing: border-box; }
@@ -705,8 +716,8 @@ pre:has(> .layer) > code { position: relative; z-index: 1; }
 
 /* ---- 差分の強調 ---- */
 
-.doc ins { color: var(--ins); background: var(--ins-bg); text-decoration: none; border-radius: 2px; }
-.doc del { color: var(--del); background: var(--del-bg); border-radius: 2px; }
+:is(.doc, .point-panel) ins { color: var(--ins); background: var(--ins-bg); text-decoration: none; border-radius: 2px; }
+:is(.doc, .point-panel) del { color: var(--del); background: var(--del-bg); border-radius: 2px; }
 .diff-ins, .diff-del, .diff-mod { position: relative; }
 .doc .diff-ins { background: var(--ins-bg); box-shadow: -12px 0 0 var(--ins-bg), 12px 0 0 var(--ins-bg); border-radius: 2px; }
 .doc .diff-del { background: var(--del-bg); box-shadow: -12px 0 0 var(--del-bg), 12px 0 0 var(--del-bg); color: var(--del); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--del) 40%, transparent); }
@@ -1081,9 +1092,32 @@ html.loading-panel #panel-loading .navigation-spinner {
 .map .dot .hit { fill: transparent; }
 .map .dot .mark { fill: var(--bg); stroke: hsl(var(--node-hue) 45% var(--xref-l)); stroke-width: 1.4; transition: opacity 160ms; }
 .map .dot.requirement .mark { fill: hsl(var(--node-hue) 60% var(--xref-l)); stroke: none; }
-.map .dot:focus-visible .mark, .map .dot.selected .mark { stroke: var(--fg); stroke-width: 2.4; }
-.map .focus .dot:not(.hot, .near) .mark { opacity: .16; }
-.map .focus .trunk { opacity: .08; }
+/* 差分。変わった所と見直しの候補だけに色を付ける。 */
+.map .comparing .ground, .map .progress .ground { fill: var(--field); }
+.map .comparing .isle:not(.quiet) .ground { fill: var(--accent-soft); }
+.map .comparing .trunk { opacity: .14; }
+.map .comparing .name.quiet { opacity: .4; }
+.map .comparing .dot:not(.changed, .candidate) .mark { fill: var(--faint); stroke: none; opacity: .3; }
+.map .comparing .added .mark { fill: var(--ins); stroke: none; }
+.map .comparing .modified .mark { fill: var(--accent); stroke: none; }
+.map .comparing .gone .mark { fill: var(--bg); stroke: var(--del); stroke-width: 2; }
+.map .comparing .candidate .mark { fill: var(--candidate); stroke: none; }
+.map .halo { fill: none; stroke: var(--candidate); stroke-width: 1.6; opacity: .6; }
+.map-relations path { fill: none; stroke: var(--candidate); stroke-width: calc(2px / var(--k)); }
+.map .focus .map-relations { opacity: .15; }
+.map-lines .relation { stroke: var(--candidate); }
+.map .focus .dot:not(.hot, .near) .halo { opacity: .1; }
+/* 進み具合。 */
+.map .progress .dot:not(.requirement) .mark { fill: var(--faint); stroke: none; opacity: .25; }
+.map .progress .code-both .mark { fill: var(--code-both); }
+.map .progress .code-test .mark { fill: var(--code-test); }
+.map .progress .code-impl .mark { fill: var(--code-impl); }
+.map .progress .code-none .mark { fill: var(--bg); stroke: var(--code-none); stroke-width: 1.8; }
+.map .ring { fill: none; stroke: var(--line); stroke-width: 3.5; pointer-events: none; }
+.map .ring.share { stroke: var(--code-both); opacity: .8; }
+.map .map-view .dot:is(:focus-visible, .selected) .mark { stroke: var(--fg); stroke-width: 2.4; }
+.map .map-view.focus .dot:not(.hot, .near) .mark { opacity: .16; }
+.map .map-view.focus .trunk { opacity: .08; }
 .map text {
   fill: var(--fg);
   stroke: var(--bg);
@@ -1105,8 +1139,19 @@ html.loading-panel #panel-loading .navigation-spinner {
   line-height: 1.9;
   pointer-events: none;
 }
-.map-legend i { display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 50%; background: var(--soft); }
+.map-legend p { margin: 0 0 4px; color: var(--fg); font: 600 16px/1.6 var(--serif); }
+.map-legend b { margin-left: 8px; color: var(--fg); font: 500 14px var(--mono); }
+.map-legend small { margin-left: 8px; font-size: 12px; }
+.map-legend i, .point-state i { display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 50%; background: var(--soft); }
 .map-legend i.open { background: none; border: 1.5px solid var(--soft); }
+:is(.map-legend, .point-state) i.added { background: var(--ins); }
+:is(.map-legend, .point-state) i.modified { background: var(--accent); }
+:is(.map-legend, .point-state) i.candidate { background: var(--candidate); }
+:is(.map-legend, .point-state) i.code-both { background: var(--code-both); }
+:is(.map-legend, .point-state) i.code-test { background: var(--code-test); }
+:is(.map-legend, .point-state) i.code-impl { background: var(--code-impl); }
+:is(.map-legend, .point-state) i.gone { background: none; border: 2px solid var(--del); }
+:is(.map-legend, .point-state) i.code-none { background: none; border: 2px solid var(--code-none); }
 .map-empty { position: absolute; inset: auto 0 24px; margin: 0; text-align: center; color: var(--soft); font-size: 14px; }
 
 /* 選んだ点の中身。 */
@@ -1115,6 +1160,7 @@ html.loading-panel #panel-loading .navigation-spinner {
 .point-panel .point-doc:hover { color: var(--fg); }
 .point-panel > h2 { margin: 2px 0 14px; font: 600 20px/1.6 var(--serif); font-feature-settings: "palt" 1; }
 .point-panel > h3 { margin: 28px 0 6px; color: var(--soft); font: 500 13px/1.6 var(--sans); }
+.point-panel .point-state { margin: -8px 0 12px; color: var(--soft); font-size: 13px; }
 .point-panel .doc { margin: 0; max-width: none; }
 .point-links { margin: 0; padding: 0; list-style: none; }
 .point-links a { display: flex; gap: 10px; margin: 0 -8px; padding: 5px 8px; border-radius: 8px; color: var(--fg); font-size: 14px; line-height: 1.6; }

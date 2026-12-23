@@ -1128,12 +1128,17 @@
         return {
           el: a, x: at.e, y: at.f, r: a.querySelector('.mark').r.baseVal.value,
           key: a.id.slice('point:'.length), label: a.getAttribute('aria-label'),
-          requirement: a.classList.contains('requirement'), near: new Set(),
+          requirement: a.classList.contains('requirement'), near: new Set(), to: new Set(),
+          /** 差分で、変わった所か見直しの候補。 */
+          told: a.matches('.changed, .candidate'),
+          /** 進み具合で、印の足りない要件。 */
+          lacking: a.matches('.code-none, .code-impl'),
         };
       });
       for (const d of dots) {
         for (const i of d.el.dataset.to.split(' ').filter(Boolean)) {
           d.near.add(dots[i]);
+          d.to.add(dots[i]);
           dots[i].near.add(d);
         }
       }
@@ -1146,7 +1151,7 @@
         };
       });
       return {
-        svg, version: svg.dataset.version, dots, isles, selected: null, view: null,
+        svg, version: svg.dataset.version, comparing: svg.classList.contains('comparing'), dots, isles, selected: null, view: null,
         camera: svg.querySelector('.map-camera'),
         lines: svg.querySelector('.map-lines'),
         labels: svg.querySelector('.map-labels'),
@@ -1163,6 +1168,9 @@
 
     // -- 強調 --
 
+    /** 見直しの候補と、その元の要件の間の線か。 */
+    const isRelation = (a, b) => a.to.has(b) && a.el.matches('.candidate') && b.el.matches('.requirement:is(.modified, .gone)');
+
     function paint() {
       const on = active();
       map.svg.classList.toggle('focus', !!on);
@@ -1174,7 +1182,9 @@
       map.lines.replaceChildren(...[...(on?.near || [])].map((o) => {
         const cx = (on.x + o.x) / 2 - (o.y - on.y) * 0.14;
         const cy = (on.y + o.y) / 2 + (o.x - on.x) * 0.14;
-        return el('path', { d: `M${on.x} ${on.y}Q${cx} ${cy} ${o.x} ${o.y}` });
+        const line = el('path', { d: `M${on.x} ${on.y}Q${cx} ${cy} ${o.x} ${o.y}` });
+        line.classList.toggle('relation', isRelation(on, o) || isRelation(o, on));
+        return line;
       }));
       labels();
     }
@@ -1208,7 +1218,7 @@
       return out;
     }
 
-    /** 重ならない見出しだけを置く。何も指していないときは、拡大するほど多く出る。 */
+    /** 重ならない見出しだけを置く。何も指していないときは、差分なら変わった所を、ほかは拡大するほど多く出す。 */
     function labels() {
       clearTimeout(labelTimer);
       labelTimer = 0;
@@ -1249,8 +1259,11 @@
       }
 
       const on = active();
-      const rank = (d) => (d === on || d === marked ? 1000 : 0) + (d.requirement ? 20 : 0) + d.near.size;
-      const wanted = on ? [on, ...on.near] : k > 1.7 ? map.dots : [];
+      const rank = (d) => (d === on || d === marked ? 1000 : 0) + (d.told ? 100 : 0)
+        + (d.lacking ? 60 : 0) + (d.requirement ? 20 : 0) + d.near.size;
+      const wanted = on ? [on, ...on.near]
+        : map.comparing ? map.dots.filter((d) => d.told)
+          : k > 1.7 ? map.dots : [];
       const shown = [...new Set([...wanted, ...(marked ? [marked] : [])])]
         .map((d) => ({ d, x: x + d.x * k, y: y + d.y * k, r: d.r * dotScale() * k }))
         .filter((p) => p.x > -40 && p.y > -20 && p.x < frameBox.width + 40 && p.y < frameBox.height + 20)

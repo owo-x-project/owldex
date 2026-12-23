@@ -7,7 +7,7 @@ use owldex_model::{parent, paths::normalize};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    diff,
+    diff::{self, Change},
     html::{self, Element, Node},
 };
 
@@ -18,44 +18,77 @@ pub struct Unit<'a> {
     pub requirement: bool,
     pub title: Vec<&'a Node>,
     pub body: Vec<&'a Node>,
+    /// 差分の印を付けた文書での、変わり方。
+    pub change: Option<Change>,
 }
 
 /// 文書の本文を、頭、節、要件の並びにする。
 pub fn units(nodes: &[Node]) -> Vec<Unit<'_>> {
     let mut out = vec![];
-    section(String::new(), vec![], nodes, &mut out);
+    section(String::new(), vec![], nodes, None, &mut out);
     out
 }
 
-fn section<'a>(id: String, title: Vec<&'a Node>, nodes: &'a [Node], out: &mut Vec<Unit<'a>>) {
+/// `whole` は、含むブロック全体が足されたか消えたときの印。
+fn section<'a>(
+    id: String,
+    title: Vec<&'a Node>,
+    nodes: &'a [Node],
+    whole: Option<Change>,
+    out: &mut Vec<Unit<'a>>,
+) {
     let at = out.len();
     out.push(Unit {
         id,
         requirement: false,
         title,
         body: vec![],
+        change: None,
     });
     let mut body = vec![];
-    scan(nodes, &mut body, out);
+    scan(nodes, whole, &mut body, out);
     out[at].body = body;
+    out[at].change = whole.or_else(|| out[at].modified());
 }
 
-fn scan<'a>(nodes: &'a [Node], body: &mut Vec<&'a Node>, out: &mut Vec<Unit<'a>>) {
+/// 足されたか消えたブロックの印。変わっただけのブロックの印は、中の項目には及ばない。
+fn whole_of(e: &Element) -> Option<Change> {
+    diff::change_of(e).filter(|c| *c != Change::Modified)
+}
+
+fn scan<'a>(
+    nodes: &'a [Node],
+    whole: Option<Change>,
+    body: &mut Vec<&'a Node>,
+    out: &mut Vec<Unit<'a>>,
+) {
     for n in nodes {
         let Node::Element(e) = n else {
             body.push(n);
             continue;
         };
+        let inner = whole.or_else(|| whole_of(e));
         if diff::is_section(e) {
-            let title = diff::heading(e).map_or(vec![], |h| h.children.iter().collect());
-            section(diff::section_id(e).to_string(), title, &e.children, out);
+            let heading = diff::heading(e);
+            let title = heading.map_or(vec![], |h| h.children.iter().collect());
+            let own = inner.or_else(|| heading.and_then(whole_of));
+            let at = out.len();
+            section(
+                diff::section_id(e).to_string(),
+                title,
+                &e.children,
+                inner,
+                out,
+            );
+            // 見出しだけが足された節の下の、移ってきた要件は、足されたものとしない。
+            out[at].change = own.or(out[at].change);
         } else if e.has_class("sectionbody") || e.attr("id") == Some("preamble") {
-            scan(&e.children, body, out);
+            scan(&e.children, inner, body, out);
         } else if diff::is_heading(e) && !e.has_class("discrete") {
             // 節の見出しは、節の題として別に持つ。
         } else {
             let before = out.len();
-            requirements(e, out);
+            requirements(e, inner, out);
             if out.len() == before {
                 body.push(n);
             }
@@ -64,55 +97,105 @@ fn scan<'a>(nodes: &'a [Node], body: &mut Vec<&'a Node>, out: &mut Vec<Unit<'a>>
 }
 
 /// ブロックの中の要件。
-fn requirements<'a>(e: &'a Element, out: &mut Vec<Unit<'a>>) {
+fn requirements<'a>(e: &'a Element, whole: Option<Change>, out: &mut Vec<Unit<'a>>) {
     if e.name == "dl" {
         for (key, dt, dd) in diff::items(e) {
             if let diff::Key::Req(id) = key {
-                out.push(Unit {
+                let mut unit = Unit {
                     id,
                     requirement: true,
                     title: dt
                         .children
                         .iter()
-                        .filter(|n| !matches!(n, Node::Element(a) if a.name == "a" && a.children.is_empty()))
+                        .filter(|n| {
+                            !matches!(n, Node::Element(a) if a.name == "a" && a.children.is_empty())
+                        })
                         .collect(),
                     body: dd.map_or(vec![], |d| d.children.iter().collect()),
+                    change: whole.or_else(|| whole_of(dt)),
+                };
+                unit.change = unit.change.or_else(|| {
+                    if dd.is_some_and(|d| diff::change_of(d).is_some()) {
+                        Some(Change::Modified)
+                    } else {
+                        unit.modified()
+                    }
                 });
+                out.push(unit);
             }
         }
     }
     for c in e.elements() {
-        requirements(c, out);
+        requirements(c, whole.or_else(|| whole_of(c)), out);
     }
 }
 
 impl Unit<'_> {
-    fn text(&self) -> String {
-        text(&self.title)
+    fn modified(&self) -> Option<Change> {
+        let marked = self
+            .title
+            .iter()
+            .chain(&self.body)
+            .any(|n| diff::is_marked(n));
+        marked.then_some(Change::Modified)
     }
 
     /// 地図の点にするか。リンクを並べるだけの節と、中身のない節は点にしない。
-    fn is_point(&self) -> bool {
+    /// `gone` なら、消えた印の付いた中身も数える。
+    fn is_point(&self, gone: bool) -> bool {
         const LINKS: [&str; 4] = ["知りたいこと", "文書", "ノード", "要件のとおりに作るもの"];
         if self.requirement {
             return true;
         }
         let mut image = false;
-        self.each_element(&mut |e| image |= e.name == "img");
-        !LINKS.contains(&self.text().as_str()) && (image || !text(&self.body).is_empty())
+        self.each_element(gone, &mut |e| image |= e.name == "img");
+        !LINKS.contains(&text(&self.title, gone).as_str())
+            && (image || !text(&self.body, gone).is_empty())
     }
 
-    fn each_element(&self, f: &mut dyn FnMut(&Element)) {
+    /// 点としての残り方。今の版にない点は `Some(true)`、点にしないものは `None`。
+    fn point(&self) -> Option<bool> {
+        if self.change != Some(Change::Gone) && self.is_point(false) {
+            Some(false)
+        } else {
+            (self.change.is_some() && self.is_point(true)).then_some(true)
+        }
+    }
+
+    /// 本文の要素。`gone` でなければ、消えた印の付いたものを除く。
+    fn each_element(&self, gone: bool, f: &mut dyn FnMut(&Element)) {
         for n in &self.body {
-            html::walk(std::slice::from_ref(*n), f);
+            each_element(n, gone, f);
         }
     }
 }
 
-fn text(nodes: &[&Node]) -> String {
+fn each_element(n: &Node, gone: bool, f: &mut dyn FnMut(&Element)) {
+    let Node::Element(e) = n else { return };
+    if gone || diff::change_of(e) != Some(Change::Gone) {
+        f(e);
+        for c in &e.children {
+            each_element(c, gone, f);
+        }
+    }
+}
+
+/// 文字。`gone` でなければ、消えた印の付いたものを除く。
+fn text(nodes: &[&Node], gone: bool) -> String {
+    fn go(n: &Node, gone: bool, out: &mut String) {
+        match n {
+            Node::Element(e) if gone || diff::change_of(e) != Some(Change::Gone) => {
+                for c in &e.children {
+                    go(c, gone, out);
+                }
+            }
+            Node::Element(_) => {}
+            n => html::collect_text(std::slice::from_ref(n), out),
+        }
+    }
     let mut out = String::new();
     for n in nodes {
-        html::collect_text(std::slice::from_ref(*n), &mut out);
+        go(n, gone, &mut out);
     }
     out.trim().to_string()
 }
@@ -121,9 +204,13 @@ fn text(nodes: &[&Node]) -> String {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Point {
     /// 要件の ID か、`<文書のパス>#<節の id>`。文書の頭は文書のパス。
+    /// 差分で消えた点は、頭に `-` を付ける。
     pub key: String,
     pub requirement: bool,
     pub label: String,
+    /// 差分での変わり方と、印を付けた見出しと本文の HTML。
+    pub change: Option<Change>,
+    pub marked: Option<(String, String)>,
     /// 文書の `docs/specs/` からのパスと、要件の ID か節の `id`。
     pub doc: String,
     pub id: String,
@@ -167,53 +254,25 @@ fn place_key(doc: &str, id: &str) -> String {
 }
 
 impl Map {
-    /// `docs` は、文書のパスと、描画した本文。
-    pub fn build(docs: &[(&str, Vec<Node>)]) -> Self {
+    /// `docs` は、文書のパスと、描画した本文。差分では印を付けた本文とし、`gone` に今の版にない文書を渡す。
+    pub fn build(docs: &[(String, Vec<Node>)], gone: &[(String, Vec<Node>)]) -> Self {
         let mut map = Self::default();
         let mut links = vec![];
-        for (doc, nodes) in docs {
-            for u in units(nodes).iter().filter(|u| u.is_point()) {
-                let at = map.points.len();
-                u.each_element(&mut |e| {
-                    if let Some(id) = e.attr("id") {
-                        map.inner.entry(place_key(doc, id)).or_insert(at);
-                    }
-                    if e.name == "a"
-                        && let Some((path, id)) = e.attr("href").and_then(|h| target(doc, h))
-                    {
-                        links.push((at, place_key(&path, &id)));
-                    }
-                });
-                map.points.push(Point {
-                    key: if u.requirement {
-                        u.id.clone()
-                    } else {
-                        place_key(doc, &u.id)
-                    },
-                    requirement: u.requirement,
-                    label: match u.text() {
-                        t if !t.is_empty() => t,
-                        _ if doc.rsplit('/').next() == Some("index.adoc") => {
-                            "このノードについて".to_string()
-                        }
-                        _ => "全体の流れ".to_string(),
-                    },
-                    doc: doc.to_string(),
-                    id: u.id.clone(),
-                    to: vec![],
-                    from: vec![],
-                    x: 0.0,
-                    y: 0.0,
-                    r: 0.0,
-                });
+        let units: Vec<(&str, Unit)> = docs
+            .iter()
+            .chain(gone)
+            .flat_map(|(doc, nodes)| units(nodes).into_iter().map(move |u| (doc.as_str(), u)))
+            .collect();
+        // 消えた点は後ろに並べ、残っている点の場所をずらさない。
+        for wanted in [false, true] {
+            for (doc, u) in units.iter().filter(|(_, u)| u.point() == Some(wanted)) {
+                map.add(doc, u, wanted, &mut links);
             }
         }
-        let places: HashMap<String, usize> = map
-            .points
-            .iter()
-            .enumerate()
-            .map(|(i, p)| (place_key(&p.doc, &p.id), i))
-            .collect();
+        let mut places: HashMap<String, usize> = HashMap::new();
+        for (i, p) in map.points.iter().enumerate() {
+            places.entry(place_key(&p.doc, &p.id)).or_insert(i);
+        }
         for (at, to) in links {
             let Some(to) = places.get(&to).or(map.inner.get(&to)).copied() else {
                 continue;
@@ -223,8 +282,75 @@ impl Map {
                 map.points[to].from.push(at);
             }
         }
-        map.place(docs.iter().map(|(d, _)| parent(d)));
+        let nodes: Vec<&str> = docs.iter().map(|(d, _)| parent(d)).collect();
+        map.place(&nodes);
         map
+    }
+
+    fn add(&mut self, doc: &str, u: &Unit, gone: bool, links: &mut Vec<(usize, String)>) {
+        let at = self.points.len();
+        u.each_element(gone, &mut |e| {
+            if let Some(id) = e.attr("id") {
+                self.inner.entry(place_key(doc, id)).or_insert(at);
+            }
+            if e.name == "a"
+                && let Some((path, id)) = e.attr("href").and_then(|h| target(doc, h))
+            {
+                links.push((at, place_key(&path, &id)));
+            }
+        });
+        let key = if u.requirement {
+            u.id.clone()
+        } else {
+            place_key(doc, &u.id)
+        };
+        let html = |ns: &[&Node]| {
+            ns.iter()
+                .map(|n| html::to_html(std::slice::from_ref(*n)))
+                .collect()
+        };
+        self.points.push(Point {
+            key: if gone { format!("-{key}") } else { key },
+            requirement: u.requirement,
+            label: match text(&u.title, gone) {
+                t if !t.is_empty() => t,
+                _ if doc.rsplit('/').next() == Some("index.adoc") => {
+                    "このノードについて".to_string()
+                }
+                _ => "全体の流れ".to_string(),
+            },
+            change: if gone { Some(Change::Gone) } else { u.change },
+            marked: u.change.map(|_| (html(&u.title), html(&u.body))),
+            doc: doc.to_string(),
+            id: u.id.clone(),
+            to: vec![],
+            from: vec![],
+            x: 0.0,
+            y: 0.0,
+            r: 0.0,
+        });
+    }
+
+    fn is_gone(&self, point: usize) -> bool {
+        self.points[point].change == Some(Change::Gone)
+    }
+
+    // owldex-impl: ui.map-diff
+    /// 見直しの候補と、その参照先の変わったか消えた要件。
+    pub fn candidates(&self) -> BTreeMap<usize, Vec<usize>> {
+        self.points
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.change.is_none())
+            .filter_map(|(i, p)| {
+                let changed = |t: &usize| {
+                    let t = &self.points[*t];
+                    t.requirement && matches!(t.change, Some(Change::Modified | Change::Gone))
+                };
+                let to: Vec<usize> = p.to.iter().copied().filter(changed).collect();
+                (!to.is_empty()).then_some((i, to))
+            })
+            .collect()
     }
 
     /// 文書のパスと `id` が指す点。
@@ -237,14 +363,17 @@ impl Map {
 
     // owldex-impl: ui.map-stable
     /// 島と点の場所を決める。`nodes` は島にするノード。
-    fn place<'a>(&mut self, nodes: impl Iterator<Item = &'a str>) {
+    /// 差分で消えた点は、残っている点だけで決めた島の中に足すので、差分を出しても島は動かない。
+    fn place(&mut self, nodes: &[&str]) {
         const GAP: f64 = 9.6;
+        const EDGE: f64 = 12.0;
+        let radius = |n: usize| GAP * ((n + 1) as f64).sqrt() + EDGE;
         let mut inside: BTreeMap<String, Vec<usize>> =
-            nodes.map(|n| (n.to_string(), vec![])).collect();
+            nodes.iter().map(|n| (n.to_string(), vec![])).collect();
         // 島の中では、要件を内側に、節を外側に並べる。
         for wanted in [true, false] {
             for (i, p) in self.points.iter().enumerate() {
-                if p.requirement == wanted {
+                if p.requirement == wanted && !self.is_gone(i) {
                     inside
                         .entry(parent(&p.doc).to_string())
                         .or_default()
@@ -252,10 +381,68 @@ impl Map {
                 }
             }
         }
-        let at: BTreeMap<&str, usize> = inside
-            .keys()
+        let mut isles: Vec<Isle> = inside
+            .iter()
+            .map(|(path, points)| {
+                let (x, y) = home(path);
+                Isle {
+                    path: path.clone(),
+                    x,
+                    y,
+                    r: radius(points.len()),
+                }
+            })
+            .collect();
+        let trunks = self.trunks_between(&isles, |i| !self.is_gone(i));
+        settle(&mut isles, &trunks);
+        for i in (0..self.points.len()).filter(|i| self.is_gone(*i)) {
+            inside
+                .entry(parent(&self.points[i].doc).to_string())
+                .or_default()
+                .push(i);
+        }
+        for (path, points) in &inside {
+            if isles.iter().all(|s| s.path != *path) {
+                let isle = free_spot(&isles, path, radius(points.len()));
+                isles.push(isle);
+            }
+        }
+        for isle in &isles {
+            let points = &inside[&isle.path];
+            // 消えた点の分だけ、間を詰めて島に収める。
+            let gap = GAP.min((isle.r - EDGE) / ((points.len() + 1) as f64).sqrt());
+            for (n, i) in points.iter().enumerate() {
+                // ひまわりの種の並び。隣と黄金角ずつずらすと、どこも同じ混み具合になる。
+                let (turn, far) = (n as f64 * 2.399963, gap * (n as f64 + 0.4).sqrt());
+                let gone = self.is_gone(*i);
+                let p = &self.points[*i];
+                let near: BTreeSet<usize> =
+                    p.to.iter()
+                        .chain(&p.from)
+                        .copied()
+                        .filter(|t| gone || !self.is_gone(*t))
+                        .collect();
+                let base = if p.requirement { 4.2 } else { 3.0 };
+                let p = &mut self.points[*i];
+                p.r = base + ((near.len() as f64).sqrt() * 1.1).min(5.0);
+                p.x = isle.x + turn.cos() * far;
+                p.y = isle.y + turn.sin() * far;
+            }
+        }
+        self.trunks = self.trunks_between(&isles, |_| true);
+        self.isles = isles;
+    }
+
+    /// `wanted` の点の間の線を、島どうしの線にまとめる。
+    fn trunks_between(
+        &self,
+        isles: &[Isle],
+        wanted: impl Fn(usize) -> bool,
+    ) -> Vec<(usize, usize, usize)> {
+        let at: BTreeMap<&str, usize> = isles
+            .iter()
             .enumerate()
-            .map(|(i, p)| (p.as_str(), i))
+            .map(|(i, s)| (s.path.as_str(), i))
             .collect();
         // 互いに参照する 2 点の間も 1 本とする。
         let lines: BTreeSet<(usize, usize)> = self
@@ -263,6 +450,7 @@ impl Map {
             .iter()
             .enumerate()
             .flat_map(|(i, p)| p.to.iter().map(move |t| (i.min(*t), i.max(*t))))
+            .filter(|(a, b)| wanted(*a) && wanted(*b))
             .collect();
         let mut trunks: BTreeMap<(usize, usize), usize> = BTreeMap::new();
         for (p, q) in lines {
@@ -272,37 +460,30 @@ impl Map {
                 *trunks.entry((a.min(b), a.max(b))).or_default() += 1;
             }
         }
-        let mut isles: Vec<Isle> = inside
-            .iter()
-            .map(|(path, points)| {
-                let (x, y) = home(path);
-                Isle {
-                    path: path.to_string(),
-                    x,
-                    y,
-                    r: GAP * ((points.len() + 1) as f64).sqrt() + 12.0,
-                }
-            })
-            .collect();
-        let trunks: Vec<(usize, usize, usize)> =
-            trunks.into_iter().map(|((a, b), n)| (a, b, n)).collect();
-        settle(&mut isles, &trunks);
-        for (isle, points) in isles.iter().zip(inside.values()) {
-            for (n, i) in points.iter().enumerate() {
-                // ひまわりの種の並び。隣と黄金角ずつずらすと、どこも同じ混み具合になる。
-                let (turn, far) = (n as f64 * 2.399963, GAP * (n as f64 + 0.4).sqrt());
-                let p = &mut self.points[*i];
-                let mut near: Vec<usize> = p.to.iter().chain(&p.from).copied().collect();
-                near.sort_unstable();
-                near.dedup();
-                let base = if p.requirement { 4.2 } else { 3.0 };
-                p.r = base + ((near.len() as f64).sqrt() * 1.1).min(5.0);
-                p.x = isle.x + turn.cos() * far;
-                p.y = isle.y + turn.sin() * far;
-            }
-        }
-        self.isles = isles;
-        self.trunks = trunks;
+        trunks.into_iter().map(|((a, b), n)| (a, b, n)).collect()
+    }
+}
+
+/// 今の版にないノードの島を、ほかの島を動かさずに置ける、元の場所に最も近い所。
+fn free_spot(isles: &[Isle], path: &str, r: f64) -> Isle {
+    let (hx, hy) = home(path);
+    let spot = |n: usize| {
+        let (turn, far) = (n as f64 * 2.399963, 8.0 * (n as f64).sqrt());
+        (hx + turn.cos() * far, hy + turn.sin() * far)
+    };
+    let (x, y) = (0..)
+        .map(spot)
+        .find(|(x, y)| {
+            isles
+                .iter()
+                .all(|s| (s.x - x).hypot(s.y - y) >= s.r + r + 12.0)
+        })
+        .expect("外へ広げれば、いつか空いた所に着く");
+    Isle {
+        path: path.to_string(),
+        x,
+        y,
+        r,
     }
 }
 
@@ -433,6 +614,50 @@ pub struct Look {
     pub hue: u16,
 }
 
+/// 地図に重ねるもの。
+pub enum Overlay {
+    None,
+    /// 差分。比べる相手の名前。
+    Diff(String),
+    /// コードからの印。点の順の、要件を指すテストと実装の数。
+    Code(Vec<Marks>),
+}
+
+/// 要件を指す、テストと実装の数。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Marks {
+    pub test: usize,
+    pub impl_: usize,
+}
+
+impl Marks {
+    /// 色分けの種類。凡例もこの順に並べる。
+    const KINDS: [(&'static str, &'static str); 4] = [
+        ("both", "テストと実装"),
+        ("test", "テストだけ"),
+        ("impl", "実装だけ"),
+        ("none", "どちらもない"),
+    ];
+
+    fn code_class(self) -> &'static str {
+        match self.kind() {
+            "both" => "code-both",
+            "test" => "code-test",
+            "impl" => "code-impl",
+            _ => "code-none",
+        }
+    }
+
+    pub fn kind(self) -> &'static str {
+        match (self.test > 0, self.impl_ > 0) {
+            (true, true) => "both",
+            (true, false) => "test",
+            (false, true) => "impl",
+            (false, false) => "none",
+        }
+    }
+}
+
 /// 地図の SVG と凡例。`url` は点を選んだ地図の URL、`selected` は選んでいる点。
 ///
 /// 場所と見出しの大きさはブラウザの JS が倍率に合わせて決めるので、ここでは点と線の元だけを置く。
@@ -440,47 +665,90 @@ pub struct Look {
 pub fn draw(
     map: &Map,
     looks: &[Look],
+    overlay: &Overlay,
     url: &dyn Fn(&str) -> String,
     selected: Option<&str>,
 ) -> Markup {
-    let hue = |doc: &str| {
-        let path = parent(doc);
-        map.isles
-            .iter()
-            .position(|s| s.path == path)
-            .map_or(220, |i| looks[i].hue)
+    let isle_of = |doc: &str| map.isles.iter().position(|s| s.path == parent(doc));
+    let hue = |doc: &str| isle_of(doc).map_or(220, |i| looks[i].hue);
+    let diff = matches!(overlay, Overlay::Diff(_));
+    let candidates = if diff {
+        map.candidates()
+    } else {
+        BTreeMap::new()
+    };
+    // 差分では、変わった所か見直しの候補のある島だけを目立たせる。
+    let quiet = |isle: &Isle| {
+        diff && !map.points.iter().enumerate().any(|(i, p)| {
+            parent(&p.doc) == isle.path && (p.change.is_some() || candidates.contains_key(&i))
+        })
+    };
+    let class = |i: usize| -> String {
+        let p = &map.points[i];
+        let mut class = "dot".to_string();
+        if p.requirement {
+            class += " requirement";
+        }
+        match overlay {
+            Overlay::None => {}
+            Overlay::Diff(_) => match p.change {
+                Some(Change::Added) => class += " changed added",
+                Some(Change::Modified) => class += " changed modified",
+                Some(Change::Gone) => class += " changed gone",
+                None if candidates.contains_key(&i) => class += " candidate",
+                None => {}
+            },
+            Overlay::Code(marks) if p.requirement => {
+                class += " code-";
+                class += marks[i].kind();
+            }
+            Overlay::Code(_) => {}
+        }
+        class
     };
     let picture = html! {
         g .map-camera {
             g {
                 @for (a, b, n) in &map.trunks {
                     @let (a, b) = (&map.isles[*a], &map.isles[*b]);
-                    path .trunk d=(curve(a.x, a.y, b.x, b.y)) stroke-width=(1.0 + (*n as f64 * 1.1).min(7.0)) {}
+                    path .trunk d=(curve((a.x, a.y), (b.x, b.y), 0.1)) stroke-width=(1.0 + (*n as f64 * 1.1).min(7.0)) {}
                 }
             }
             g {
                 @for (s, look) in map.isles.iter().zip(looks) {
-                    g .isle id={ "isle:" (s.path) } tabindex="0" role="button" aria-label={ (look.name) " を拡大する" } style={ "--node-hue: " (look.hue) } {
+                    g .isle .quiet[quiet(s)] id={ "isle:" (s.path) } tabindex="0" role="button" aria-label={ (look.name) " を拡大する" } style={ "--node-hue: " (look.hue) } {
                         title { (look.name) @if !look.description.is_empty() { " — " (look.description) } }
                         circle .under cx=(round(s.x)) cy=(round(s.y)) r=(round(s.r)) {}
                         circle .ground cx=(round(s.x)) cy=(round(s.y)) r=(round(s.r)) {}
+                        @if let Overlay::Code(marks) = overlay { (ring(map, s, marks)) }
+                    }
+                }
+            }
+            g .map-relations {
+                @for (from, to) in &candidates {
+                    @for to in to {
+                        @let (a, b) = (&map.points[*from], &map.points[*to]);
+                        path d=(curve((a.x, a.y), (b.x, b.y), 0.14)) {}
                     }
                 }
             }
             g .map-lines {}
             g {
-                @for p in &map.points {
-                    a .dot .requirement[p.requirement] id={ "point:" (p.key) } href=(url(&p.key)) tabindex="-1"
+                @for (i, p) in map.points.iter().enumerate() {
+                    // 小さい点でも色が見えるよう、変わった所と見直しの候補は大きめにする。
+                    @let r = if diff && (p.change.is_some() || candidates.contains_key(&i)) { p.r.max(5.5) } else { p.r };
+                    a class=(class(i)) id={ "point:" (p.key) } href=(url(&p.key)) tabindex="-1"
                         aria-label=(p.label) data-to=(p.to.iter().map(usize::to_string).collect::<Vec<_>>().join(" "))
                         transform={ "translate(" (round(p.x)) " " (round(p.y)) ")" } style={ "--node-hue: " (hue(&p.doc)) } {
-                        circle .hit r=(round(p.r.max(7.0))) {}
-                        circle .mark r=(round(p.r)) {}
+                        @if candidates.contains_key(&i) { circle .halo r=(round(r + 5.0)) {} }
+                        circle .hit r=(round(r.max(7.0))) {}
+                        circle .mark r=(round(r)) {}
                     }
                 }
             }
             g .map-names aria-hidden="true" {
                 @for (s, look) in map.isles.iter().zip(looks) {
-                    text .name .sub[s.path.contains('/')] { (look.name) }
+                    text .name .sub[s.path.contains('/')] .quiet[quiet(s)] { (look.name) }
                 }
             }
             g .map-labels aria-hidden="true" {}
@@ -489,19 +757,99 @@ pub fn draw(
     .into_string();
     html! {
         div .map data-selected=[selected] {
-            svg .map-view data-version=(version(&picture)) role="group"
+            svg .map-view .comparing[diff] .progress[matches!(overlay, Overlay::Code(_))] data-version=(version(&picture)) role="group"
                 aria-label="正本全体の地図。島は Enter で拡大し、点は矢印キーで移って Enter で開く" {
                 (PreEscaped(picture))
             }
             @if map.points.is_empty() {
                 p .map-empty { "まだ要件も節もない" }
             } @else {
-                div .map-legend {
-                    div { i {} "要件" }
-                    div { i .open {} "設計などの節" }
-                }
+                div .map-legend { (legend(map, overlay, candidates.len())) }
             }
         }
+    }
+}
+
+// owldex-impl: ui.map-coverage
+/// 島の要件のうち、テストか実装から指されている割合の輪。
+fn ring(map: &Map, isle: &Isle, marks: &[Marks]) -> Markup {
+    let all: Vec<Marks> = map
+        .points
+        .iter()
+        .zip(marks)
+        .filter(|(p, _)| p.requirement && parent(&p.doc) == isle.path)
+        .map(|(_, m)| *m)
+        .collect();
+    let marked = all.iter().filter(|m| **m != Marks::default()).count();
+    let r = isle.r + 3.0;
+    let length = std::f64::consts::TAU * r;
+    let share = length * marked as f64 / all.len().max(1) as f64;
+    html! {
+        @if !all.is_empty() {
+            circle .ring cx=(round(isle.x)) cy=(round(isle.y)) r=(round(r)) {}
+            @if marked > 0 {
+                circle .ring .share cx=(round(isle.x)) cy=(round(isle.y)) r=(round(r))
+                    stroke-dasharray={ (round(share)) " " (round(length)) }
+                    transform={ "rotate(-90 " (round(isle.x)) " " (round(isle.y)) ")" } {}
+            }
+        }
+    }
+}
+
+/// 右のパネルに出す、選んだ点の状態。
+pub fn state(point: &Point, at: usize, overlay: &Overlay, candidate: bool) -> Markup {
+    let (class, label) = match overlay {
+        Overlay::None => return html! {},
+        Overlay::Diff(_) => match point.change {
+            Some(Change::Added) => ("added", "増えた".to_string()),
+            Some(Change::Modified) => ("modified", "変わった".to_string()),
+            Some(Change::Gone) => ("gone", "消えた".to_string()),
+            None if candidate => ("candidate", "見直しの候補".to_string()),
+            None => return html! {},
+        },
+        Overlay::Code(_) if !point.requirement => return html! {},
+        Overlay::Code(marks) => {
+            let Marks { test, impl_ } = marks[at];
+            let label = match marks[at].kind() {
+                "none" => "コードからの印なし".to_string(),
+                _ => format!("テスト {test}、実装 {impl_}"),
+            };
+            (marks[at].code_class(), label)
+        }
+    };
+    html! { p .point-state { i class=(class) {} (label) } }
+}
+
+fn legend(map: &Map, overlay: &Overlay, candidates: usize) -> Markup {
+    let changed = |c: Change| map.points.iter().filter(|p| p.change == Some(c)).count();
+    match overlay {
+        Overlay::None => html! {
+            div { i {} "要件" }
+            div { i .open {} "設計などの節" }
+        },
+        Overlay::Diff(against) => html! {
+            p { (against) " との差分" }
+            @for (class, label, n) in [
+                ("added", "増えた", changed(Change::Added)),
+                ("modified", "変わった", changed(Change::Modified)),
+                ("gone", "消えた", changed(Change::Gone)),
+            ] {
+                div { i class=(class) {} (label) b { (n) } }
+            }
+            div {
+                i .candidate {}
+                "見直しの候補"
+                // xref のない所は見つけられないので、0 件とは示さない。
+                @if candidates > 0 { b { (candidates) } } @else { small { "xref からは見つからない" } }
+            }
+        },
+        Overlay::Code(marks) => html! {
+            p { "コードからの印" }
+            @for (class, label) in Marks::KINDS {
+                @let n = map.points.iter().zip(marks).filter(|(p, m)| p.requirement && m.kind() == class).count();
+                div { i class={ "code-" (class) } {} (label) b { (n) } }
+            }
+        },
     }
 }
 
@@ -519,11 +867,11 @@ fn round(x: f64) -> f64 {
     if r == 0.0 { 0.0 } else { r }
 }
 
-/// 少しふくらませた線。
-fn curve(x1: f64, y1: f64, x2: f64, y2: f64) -> String {
+/// 2 点を結ぶ、`bend` だけふくらませた線。
+fn curve((x1, y1): (f64, f64), (x2, y2): (f64, f64), bend: f64) -> String {
     let (cx, cy) = (
-        (x1 + x2) / 2.0 - (y2 - y1) * 0.1,
-        (y1 + y2) / 2.0 + (x2 - x1) * 0.1,
+        (x1 + x2) / 2.0 - (y2 - y1) * bend,
+        (y1 + y2) / 2.0 + (x2 - x1) * bend,
     );
     format!(
         "M{} {}Q{} {} {} {}",
@@ -541,16 +889,16 @@ mod tests {
     use super::*;
 
     fn build(docs: &[(&str, &str)]) -> Map {
-        let docs: Vec<(&str, Vec<Node>)> = docs
+        let docs: Vec<(String, Vec<Node>)> = docs
             .iter()
             .map(|(p, src)| {
                 (
-                    *p,
+                    p.to_string(),
                     super::super::doc::render(src, p, std::path::Path::new(".")),
                 )
             })
             .collect();
-        Map::build(&docs)
+        Map::build(&docs, &[])
     }
 
     fn keys<'a>(map: &'a Map, at: &[usize]) -> Vec<&'a str> {
@@ -600,6 +948,141 @@ mod tests {
         // 参照の多い点ほど大きく、同じ数なら要件を大きくする。
         assert!(one.r > map.points[2].r);
         assert!(map.points[2].r > map.points[5].r);
+    }
+
+    /// `old` から `new` への差分の印を付けた地図。
+    fn compare(old: &str, new: &str) -> Map {
+        let path = "a/index.adoc";
+        let render = |src: &str| super::super::doc::render(src, path, std::path::Path::new("."));
+        let mut nodes = render(new);
+        diff::mark(&render(old), &mut nodes);
+        Map::build(&[(path.to_string(), nodes)], &[])
+    }
+
+    // owldex-test: ui.map-diff
+    #[test]
+    fn 差分で_変わった点と消えた点と見直しの候補が分かる() {
+        let head = "= A\n:description: A\n\n== 要件\n\n";
+        let old = format!(
+            "{head}[[a.one]]一つめ::\n一つめの文。\n\n[[a.two]]二つめ::\n参照は xref:#a.one[一つめ]。\n\n[[a.lost]]消える::\n消える文。\n\n[[a.uses]]使う::\n参照は xref:#a.lost[消える]。\n\n[[a.far]]関わらない::\n参照は xref:#a.uses[使う]。\n\n== 古い節\n\n古い節の、よそと似ていない文。\n"
+        );
+        let new = format!(
+            "{head}[[a.one]]一つめ::\n一つめの直した文。\n\n[[a.two]]二つめ::\n参照は xref:#a.one[一つめ]。\n\n[[a.uses]]使う::\n参照は xref:#a.lost[消える]。\n\n[[a.far]]関わらない::\n参照は xref:#a.uses[使う]。\n\n[[a.new]]増えた::\n増えた文。参照は xref:#a.one[一つめ]。\n"
+        );
+        let map = compare(&old, &new);
+        let changes: Vec<(&str, Option<Change>)> = map
+            .points
+            .iter()
+            .map(|p| (p.key.as_str(), p.change))
+            .collect();
+        assert_eq!(
+            changes,
+            [
+                ("a.one", Some(Change::Modified)),
+                ("a.two", None),
+                ("a.uses", None),
+                ("a.far", None),
+                ("a.new", Some(Change::Added)),
+                ("-a.lost", Some(Change::Gone)),
+                ("-a/index.adoc#_古い節", Some(Change::Gone)),
+            ]
+        );
+        // 自分が変わったものと、変わっていない点だけを参照するものは、候補にしない。
+        let candidates: Vec<(&str, Vec<&str>)> = map
+            .candidates()
+            .iter()
+            .map(|(i, to)| (map.points[*i].key.as_str(), keys(&map, to)))
+            .collect();
+        assert_eq!(
+            candidates,
+            [("a.two", vec!["a.one"]), ("a.uses", vec!["-a.lost"])]
+        );
+        // 島の場所と大きさは、今の版だけの地図と同じ。
+        let now = build(&[("a/index.adoc", &new)]);
+        let isle = |m: &Map| (m.isles.len(), m.isles[0].x, m.isles[0].y, m.isles[0].r);
+        assert_eq!(isle(&map), isle(&now));
+        let s = &map.isles[0];
+        for p in &map.points {
+            assert!((p.x - s.x).hypot(p.y - s.y) < s.r, "{} が島の外", p.key);
+        }
+        // 同じ版なら、印も候補もない。
+        let same = compare(&new, &new);
+        assert!(same.points.iter().all(|p| p.change.is_none()));
+        assert!(same.candidates().is_empty());
+    }
+
+    // owldex-test: ui.map-diff
+    #[test]
+    fn ノードごと消えた島は_ほかの島を動かさずに空いた所へ置く() {
+        let mut docs: Vec<(String, Vec<Node>)> = (0..12)
+            .map(|i| {
+                let src = format!("= N\n:description: N\n\n== 要件\n\n[[n{i}.r]]要件::\n文。\n");
+                let path = format!("n{i}/index.adoc");
+                let nodes = super::super::doc::render(&src, &path, std::path::Path::new("."));
+                (path, nodes)
+            })
+            .collect();
+        let (path, old) = docs.pop().unwrap();
+        let mut nodes = vec![];
+        diff::mark(&old, &mut nodes);
+        let (now, map) = (Map::build(&docs, &[]), Map::build(&docs, &[(path, nodes)]));
+        assert_eq!((now.isles.len(), map.isles.len()), (11, 12));
+        assert!(moves(&now, &map).iter().all(|m| *m == 0.0));
+        let gone = &map.isles[11];
+        assert_eq!(gone.path, "n11");
+        for s in &map.isles[..11] {
+            assert!((s.x - gone.x).hypot(s.y - gone.y) > s.r + gone.r);
+        }
+    }
+
+    // owldex-test: ui.map-coverage
+    #[test]
+    fn 印の色と島の輪は_要件だけを数える() {
+        let map = build(&[(
+            "a/index.adoc",
+            "= A\n:description: A\n\n頭の文。\n\n== 要件\n\n[[a.both]]両方::\n文。\n\n[[a.test]]テスト::\n文。\n\n[[a.impl]]実装::\n文。\n\n[[a.none]]なし::\n文。\n",
+        )]);
+        let marks = [(0, 0), (2, 1), (1, 0), (0, 3), (0, 0)]
+            .map(|(test, impl_)| Marks { test, impl_ })
+            .to_vec();
+        let look = [Look {
+            name: "A".into(),
+            description: String::new(),
+            hue: 1,
+        }];
+        let overlay = Overlay::Code(marks);
+        let drawn = draw(&map, &look, &overlay, &|k| k.to_string(), None).into_string();
+        for (key, class) in [
+            ("a/index.adoc", "dot"),
+            ("a.both", "dot requirement code-both"),
+            ("a.test", "dot requirement code-test"),
+            ("a.impl", "dot requirement code-impl"),
+            ("a.none", "dot requirement code-none"),
+        ] {
+            let want = format!("class=\"{class}\" id=\"point:{key}\"");
+            assert!(drawn.contains(&want), "{want}: {drawn}");
+        }
+        for class in ["both", "test", "impl", "none"] {
+            let row = drawn
+                .split(&format!("<i class=\"code-{class}\">"))
+                .nth(1)
+                .unwrap();
+            assert!(
+                row.split("</div>").next().unwrap().ends_with("<b>1</b>"),
+                "{row}"
+            );
+        }
+        // 4 件のうち 3 件が指されている。
+        let ring = drawn.split("stroke-dasharray=\"").nth(1).unwrap();
+        let ring: Vec<f64> = ring
+            .split('"')
+            .next()
+            .unwrap()
+            .split(' ')
+            .map(|n| n.parse().unwrap())
+            .collect();
+        assert!((ring[0] / ring[1] - 0.75).abs() < 0.01, "{ring:?}");
+        assert!(!drawn.contains("未実装"));
     }
 
     /// owldex の正本に近い数の島。ノードごとの要件の数と、次のノードへの参照を持つ。
@@ -730,7 +1213,7 @@ mod tests {
             description: String::new(),
             hue: 1,
         }];
-        let drawn = draw(&map, &look, &|k| k.to_string(), None).into_string();
+        let drawn = draw(&map, &look, &Overlay::None, &|k| k.to_string(), None).into_string();
         assert!(drawn.contains("まだ要件も節もない"), "{drawn}");
     }
 }

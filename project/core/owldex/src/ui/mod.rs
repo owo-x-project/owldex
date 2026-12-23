@@ -358,6 +358,16 @@ enum Target {
     Worktree(String, PathBuf),
 }
 
+impl Target {
+    /// 結果を使い回すときの鍵。Git の比較元は解決済みコミット ID なので、ref が移動したら別の鍵になる。
+    fn key(&self) -> String {
+        match self {
+            Target::Worktree(name, _) => format!("worktree:{name}"),
+            Target::Ref(rev) => format!("commit:{rev}"),
+        }
+    }
+}
+
 struct Ctx<'a> {
     daemon: &'a Daemon,
     snap: Snap,
@@ -680,18 +690,34 @@ impl Ctx<'_> {
         doc: &owldex_model::Document,
         nodes: &mut Vec<html::Node>,
     ) -> Vec<doc::TocEntry> {
+        self.decorate_at(
+            &doc.path,
+            &self.counts(doc),
+            &self.inline_plugins(doc),
+            nodes,
+        )
+    }
+
+    /// 今の版にない文書でも使える `decorate`。
+    fn decorate_at(
+        &self,
+        spec_path: &str,
+        counts: &BTreeMap<String, doc::Counts>,
+        plugins: &BTreeMap<usize, String>,
+        nodes: &mut Vec<html::Node>,
+    ) -> Vec<doc::TocEntry> {
         let code = self.open_code();
         let places: Vec<String> = self.snap.ws.places.iter().map(|p| p.name.clone()).collect();
         doc::decorate(
             nodes,
             &doc::Decor {
-                spec_path: &doc.path,
+                spec_path,
                 prefix: &self.snap.prefix(),
                 keep_query: &self.keep_query(),
-                counts: &self.counts(doc),
-                plugins: &self.inline_plugins(doc),
+                counts,
+                plugins,
                 open_code: code.as_ref().map(|(k, id)| (k.as_str(), id.as_str())),
-                terms: &self.terms(parent(&doc.path)),
+                terms: &self.terms(parent(spec_path)),
                 nodes: &self.node_hues(),
                 places: &places,
             },
@@ -700,8 +726,20 @@ impl Ctx<'_> {
 
     // owldex-impl: ui.map
     /// `…/map`。正本全体の地図。`?at=` の点があれば、右のパネルに中身を開く。
+    /// `?diff=` があれば差分を、なければ `?color=code` でコードからの印を重ねる。
     fn map(&self) -> Response {
-        let map = self.map_of();
+        let branch = self.branch();
+        let Ok(target) = self.target(branch.as_ref()) else {
+            return not_found();
+        };
+        let map = self.map_of(target.as_ref());
+        let overlay = match self.param("diff") {
+            Some(against) => map::Overlay::Diff(against.to_string()),
+            None if self.param("color") == Some("code") => {
+                map::Overlay::Code(map.points.iter().map(|p| self.marks(p)).collect())
+            }
+            None => map::Overlay::None,
+        };
         let hues = self.node_hues();
         let looks: Vec<map::Look> = map
             .isles
@@ -728,10 +766,11 @@ impl Ctx<'_> {
         let main = map::draw(
             &map,
             &looks,
+            &overlay,
             &|key| self.map_url(key),
             selected.map(|i| map.points[i].key.as_str()),
         );
-        let panel = selected.and_then(|i| self.point_panel(&map, i, &hues));
+        let panel = selected.and_then(|i| self.point_panel(&map, i, &overlay, &hues));
         let mut f = self.base_frame(
             "全体".to_string(),
             "",
@@ -740,14 +779,35 @@ impl Ctx<'_> {
             self.page_links(),
             main,
             panel,
-            None,
+            target.as_ref(),
         );
-        f.views = vec![Item {
-            label: "地図".to_string(),
-            url: self.url_with(&[]),
-            current: true,
-        }];
+        self.show_diff(&mut f, branch, target.as_ref());
+        let progress = matches!(overlay, map::Overlay::Code(_));
+        f.views = vec![
+            Item {
+                label: "地図".to_string(),
+                url: self.url_with(&[("color", None)]),
+                current: !progress,
+            },
+            Item {
+                label: "進み具合".to_string(),
+                url: self.url_with(&[("color", Some("code")), ("diff", None), ("view", None)]),
+                current: progress,
+            },
+        ];
         html_response(page::page(&f))
+    }
+
+    /// 点の要件を指す、テストと実装の数。
+    fn marks(&self, point: &map::Point) -> map::Marks {
+        if !point.requirement {
+            return map::Marks::default();
+        }
+        let counts = self.count(&point.id);
+        map::Marks {
+            test: counts.test,
+            impl_: counts.impl_,
+        }
     }
 
     /// 地図で点を選んだ URL。
@@ -756,25 +816,83 @@ impl Ctx<'_> {
     }
 
     /// 地図の点と線と場所。すべての文書を描画するので、同じ世代の間は使い回す。
-    fn map_of(&self) -> map::Map {
-        let key = format!("map:{:?}", self.snap.name);
+    fn map_of(&self, target: Option<&Target>) -> map::Map {
+        let against = target.map(Target::key);
+        let key = format!("map:{:?}:{against:?}", self.snap.name);
         self.daemon
             .ui_cache
             .get(self.snap.generation, key, Duration::from_secs(30), || {
-                let docs: Vec<(&str, Vec<html::Node>)> = self
+                let mut docs: Vec<(String, Vec<html::Node>)> = self
                     .snap
                     .ws
                     .documents
                     .iter()
                     .map(|d| {
                         let nodes = doc::render(&d.source, &d.path, &self.snap.root);
-                        (d.path.as_str(), nodes)
+                        (d.path.clone(), nodes)
                     })
                     .collect();
-                serde_json::to_string(&map::Map::build(&docs)).ok()
+                let gone = target.map_or(vec![], |t| self.mark_changes(&mut docs, t));
+                serde_json::to_string(&map::Map::build(&docs, &gone)).ok()
             })
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default()
+    }
+
+    // owldex-impl: ui.map-diff
+    /// 描画したすべての文書に差分の印を付け、今の版にない文書を返す。
+    /// 要件は文書をまたいで対応付け、ほかの文書へ移っただけのものを消えて足されたものとしない。
+    fn mark_changes(
+        &self,
+        docs: &mut Vec<(String, Vec<html::Node>)>,
+        target: &Target,
+    ) -> Vec<(String, Vec<html::Node>)> {
+        let now = docs.len();
+        for path in self.old_documents(target) {
+            if self.snap.ws.document(&path).is_none() {
+                docs.push((path, vec![]));
+            }
+        }
+        let old: Vec<Vec<html::Node>> = docs
+            .iter()
+            .map(|(path, nodes)| {
+                let (text, root) = self.old_text(target, &owldex_model::worktree_path(path));
+                match (text, self.snap.ws.document(path)) {
+                    // 取り込むファイルは変わりうるので、include のある文書は、同じ中身でも描画し直す。
+                    (Some(text), Some(d)) if text == d.source && !text.contains("include::") => {
+                        nodes.clone()
+                    }
+                    (Some(text), _) => doc::render(&text, path, &root),
+                    (None, _) => vec![],
+                }
+            })
+            .collect();
+        let old_reqs = old.iter().flat_map(|n| diff::requirements(n)).collect();
+        let new_reqs = docs
+            .iter()
+            .flat_map(|(_, n)| diff::requirements(n).into_keys())
+            .collect();
+        for (old, (_, new)) in old.iter().zip(docs.iter_mut()) {
+            diff::mark_among(old, new, &old_reqs, &new_reqs);
+        }
+        docs.split_off(now)
+    }
+
+    /// 比べる相手の版の、正本の文書。`docs/specs/` からのパス。
+    fn old_documents(&self, target: &Target) -> Vec<String> {
+        match target {
+            Target::Ref(rev) => repo::files_at(&self.snap.root, rev, "docs/specs")
+                .iter()
+                .filter_map(|p| p.strip_prefix("docs/specs/"))
+                .filter(|p| p.ends_with(".adoc"))
+                .map(str::to_string)
+                .collect(),
+            Target::Worktree(name, _) => {
+                let ws = self.daemon.lock().worktrees.get(name).map(|w| w.ws.clone());
+                ws.map(|ws| ws.documents.iter().map(|d| d.path.clone()).collect())
+                    .unwrap_or_default()
+            }
+        }
     }
 
     /// 選んだ点の、見出し、本文、参照している所、参照されている所。
@@ -782,24 +900,48 @@ impl Ctx<'_> {
         &self,
         map: &map::Map,
         at: usize,
+        overlay: &map::Overlay,
         hues: &BTreeMap<String, (String, u16)>,
     ) -> Option<Panel> {
         let point = &map.points[at];
-        let doc = self.snap.ws.document(&point.doc)?;
-        let nodes = self.rendered(doc);
-        let unit = map::units(&nodes)
-            .into_iter()
-            .find(|u| u.id == point.id && u.requirement == point.requirement)?;
-        let own =
-            |ns: &[&html::Node]| -> Vec<html::Node> { ns.iter().map(|n| (*n).clone()).collect() };
-        let (title, mut body) = (own(&unit.title), own(&unit.body));
-        self.decorate(doc, &mut body);
+        let doc = self.snap.ws.document(&point.doc);
+        let gone = point.change == Some(diff::Change::Gone);
+        let (title, mut body) = match &point.marked {
+            Some((title, body)) => (doc::parse(title), doc::parse(body)),
+            None => {
+                let nodes = self.rendered(doc?);
+                let unit = map::units(&nodes)
+                    .into_iter()
+                    .find(|u| u.id == point.id && u.requirement == point.requirement)?;
+                let own = |ns: &[&html::Node]| -> Vec<html::Node> {
+                    ns.iter().map(|n| (*n).clone()).collect()
+                };
+                (own(&unit.title), own(&unit.body))
+            }
+        };
+        match doc {
+            Some(doc) if !gone => {
+                self.decorate(doc, &mut body);
+            }
+            // 消えた中身の行の番号は古い版のものなので、今の版の図などを当てはめない。
+            _ => {
+                self.decorate_at(&point.doc, &BTreeMap::new(), &BTreeMap::new(), &mut body);
+            }
+        }
         self.link_points(map, &mut body, &point.doc);
+        // 変わった所だけを先に出し、全文は下に置く。本文のすべてが変わったなら、2 度は出さない。
+        let partly = body
+            .iter()
+            .any(|n| matches!(n, html::Node::Element(e) if diff::change_of(e).is_none()));
+        let changed = if partly {
+            diff::marked_blocks(&body)
+        } else {
+            vec![]
+        };
         let doc_title = doc
-            .title
-            .as_ref()
-            .map_or_else(|| doc.file_name().to_string(), |(t, _)| t.clone());
-        let anchor = if point.id.is_empty() {
+            .and_then(|d| d.title.as_ref())
+            .map_or_else(|| point.doc.clone(), |(t, _)| t.clone());
+        let anchor = if point.id.is_empty() || gone {
             String::new()
         } else {
             format!("#{}", point.id)
@@ -821,13 +963,29 @@ impl Ctx<'_> {
                 }
             }
         };
+        let candidate = match overlay {
+            map::Overlay::Diff(_) => map.candidates().remove(&at),
+            _ => None,
+        };
         Some(Panel {
             tabs: vec![],
             close_url: self.url_with(&[("at", None)]),
             body: html! {
                 div .point-panel {
-                    a .point-doc title="文書で開く" href={ (doc_url(&self.snap.prefix(), &point.doc)) (self.keep_query()) (anchor) } { (doc_title) }
+                    @if doc.is_some() {
+                        a .point-doc title="文書で開く" href={ (doc_url(&self.snap.prefix(), &point.doc)) (self.keep_query()) (anchor) } { (doc_title) }
+                    } @else {
+                        span .point-doc { (doc_title) }
+                    }
                     h2 { @if title.is_empty() { (point.label) } @else { (PreEscaped(html::to_html(&title))) } }
+                    (map::state(point, at, overlay, candidate.is_some()))
+                    (list("変わったか消えた参照先", candidate.as_deref().unwrap_or(&[])))
+                    @if !changed.is_empty() {
+                        div .doc { (PreEscaped(html::to_html(&changed))) }
+                        h3 { "全文" }
+                    } @else if candidate.is_some() {
+                        h3 { "本文" }
+                    }
                     div .doc { (PreEscaped(html::to_html(&body))) }
                     (list("ここが参照している", &point.to))
                     (list("ここを参照している", &point.from))
@@ -877,19 +1035,18 @@ impl Ctx<'_> {
     /// 文書の要件ごとの、参照している設計、テスト、実装の数。
     fn counts(&self, doc: &owldex_model::Document) -> BTreeMap<String, doc::Counts> {
         doc.requirements()
-            .map(|(id, _)| {
-                let refs = self.snap.index.references(id);
-                let count = |k: CodeRefKind| refs.code.iter().filter(|r| r.kind == k).count();
-                (
-                    id.to_string(),
-                    doc::Counts {
-                        design: refs.specs.len(),
-                        test: count(CodeRefKind::Test),
-                        impl_: count(CodeRefKind::Impl),
-                    },
-                )
-            })
+            .map(|(id, _)| (id.to_string(), self.count(id)))
             .collect()
+    }
+
+    fn count(&self, id: &str) -> doc::Counts {
+        let refs = self.snap.index.references(id);
+        let count = |k: CodeRefKind| refs.code.iter().filter(|r| r.kind == k).count();
+        doc::Counts {
+            design: refs.specs.len(),
+            test: count(CodeRefKind::Test),
+            impl_: count(CodeRefKind::Impl),
+        }
     }
 
     /// `?code=<test か impl>:<ID>`。
@@ -1613,13 +1770,18 @@ impl Ctx<'_> {
         target: Option<&Target>,
     ) -> Markup {
         let mut f = self.base_frame(title, node, doc, toc, links, main, panel, target);
+        self.show_diff(&mut f, branch, target);
+        page::page(&f)
+    }
+
+    /// 差分の設定の小窓と、比べている相手を入れる。
+    fn show_diff(&self, f: &mut Frame, branch: Option<(String, bool)>, target: Option<&Target>) {
         f.diff = self.diff_menu(branch);
         f.diff_worktree = match target {
             Some(Target::Worktree(n, _)) => Some(n.clone()),
             _ => None,
         };
         f.export.against = f.diff_worktree.as_deref().map(|n| label_of(n).to_string());
-        page::page(&f)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2045,12 +2207,7 @@ impl Ctx<'_> {
 
     /// 文書ごとの、比べる相手からの変更の数（行の比べで、続いて変わった行のまとまりの数）。
     fn doc_changes(&self, target: &Target) -> BTreeMap<String, usize> {
-        // Git の比較元は解決済みコミット ID。ref が移動したら別のキーになる。
-        let against = match target {
-            Target::Worktree(name, _) => format!("worktree:{name}"),
-            Target::Ref(rev) => format!("commit:{rev}"),
-        };
-        let key = format!("diff-counts:{:?}:{against:?}", self.snap.name);
+        let key = format!("diff-counts:{:?}:{:?}", self.snap.name, target.key());
         self.daemon
             .ui_cache
             .get(self.snap.generation, key, Duration::from_secs(30), || {

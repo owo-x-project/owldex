@@ -1319,6 +1319,143 @@ fn 正本全体の地図を開き_選んだ点の本文と参照を右のパネ�
     assert!(!ui.page("/map?at=a.gone").contains("panel-inner"));
 }
 
+// owldex-test: ui.map-diff
+#[test]
+fn 地図に_ほかの_worktree_や_push_していない差分を重ねる() {
+    let main = repo("map-diff");
+    // 消えるノードと、ほかの文書へ移る要件。
+    std::fs::create_dir_all(main.join("docs/specs/old")).unwrap();
+    std::fs::write(
+        main.join("docs/specs/old/index.adoc"),
+        "= 古い\n:description: 古い\n\n== 要件\n\n[[old.gone]]消える::\n消える文。\n\n[[old.moved]]移る::\n移る文。\n",
+    )
+    .unwrap();
+    let long = main.join("docs/specs/a/long.adoc");
+    let text =
+        "= 長い\n:description: 長い\n\n[#two]\n== 二つの段落\n\n変わらない段落。\n\n直す段落。\n";
+    std::fs::write(&long, text).unwrap();
+    git(&main, &["add", "-A"]);
+    git(&main, &["commit", "-q", "-m", "old"]);
+    git(&main, &["remote", "add", "origin", "."]);
+    git(&main, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    let wt = main.with_file_name(format!(
+        "{}-wt",
+        main.file_name().unwrap().to_string_lossy()
+    ));
+    let _ = std::fs::remove_dir_all(&wt);
+    git(
+        &main,
+        &["worktree", "add", "-q", "-b", "side", wt.to_str().unwrap()],
+    );
+    let doc = main.join("docs/specs/a/index.adoc");
+    let text = std::fs::read_to_string(&doc).unwrap();
+    std::fs::write(
+        &doc,
+        text.replace("最初の文。", "最初の新しい文。").replace(
+            "== 表示",
+            "[[old.moved]]移る::\n移る文。\n\n[[a.three]]三つめ::\n足した文。\n\n== 表示",
+        ),
+    )
+    .unwrap();
+    std::fs::remove_dir_all(main.join("docs/specs/old")).unwrap();
+    let text = std::fs::read_to_string(&long).unwrap();
+    std::fs::write(&long, text.replace("直す段落", "直した段落")).unwrap();
+    let name = wt.file_name().unwrap().to_string_lossy().into_owned();
+    let ui = Ui::start(&main);
+    let isle = |page: &str| {
+        between(page, "id=\"isle:a\"", "</g>")
+            .split("<circle")
+            .nth(1)
+            .unwrap()
+            .to_string()
+    };
+    let plain = isle(&ui.page("/map"));
+
+    for against in ["origin/main".to_string(), name] {
+        let q = format!("diff={}", enc(&against).replace('/', "%2F"));
+        let page = ui.page(&format!("/map?{q}"));
+        for want in [
+            "class=\"dot requirement changed modified\" id=\"point:a.one\"",
+            "class=\"dot requirement changed added\" id=\"point:a.three\"",
+            "class=\"dot requirement changed gone\" id=\"point:-old.gone\"",
+            // 本文の変わっていない、移っただけの要件。
+            "class=\"dot requirement\" id=\"point:old.moved\"",
+            // 変わった要件を参照する設計。
+            "class=\"dot candidate\" id=\"point:a/design.adoc\"",
+            "見直しの候補<b>",
+        ] {
+            assert!(page.contains(want), "{against}: {want}\n{page}");
+        }
+        assert!(!page.contains("point:-old.moved"), "{page}");
+        assert!(
+            page.contains(&format!("<p>{against} との差分</p>")),
+            "{page}"
+        );
+        assert_eq!(isle(&page), plain, "差分で島が動いた");
+        // 地図には、描画とソースの切り替えがない。
+        assert!(!page.contains(">ソース</a>"), "{page}");
+
+        let page = ui.page(&format!("/map?at=a.one&{q}"));
+        let panel = between(&page, "<div class=\"point-panel\">", "</aside>");
+        assert!(panel.contains("最初の<ins>新しい</ins>文。"), "{panel}");
+        // 本文のすべてが変わったなら、2 度は出さない。
+        assert!(!panel.contains("<h3>全文</h3>"), "{panel}");
+        let page = ui.page(&format!("/map?at=a/long.adoc%23two&{q}"));
+        let panel = between(&page, "<div class=\"point-panel\">", "</aside>");
+        let (first, whole) = panel.split_once("<h3>全文</h3>").unwrap();
+        assert!(!first.contains("変わらない段落。"), "{panel}");
+        assert!(
+            first.contains("<ins>") && whole.contains("<ins>"),
+            "{panel}"
+        );
+        assert!(whole.contains("変わらない段落。"), "{panel}");
+        let page = ui.page(&format!("/map?at=-old.gone&{q}"));
+        let panel = between(&page, "<div class=\"point-panel\">", "</aside>");
+        assert!(panel.contains("消える文。"), "{panel}");
+        assert!(panel.contains("消えた</p>"), "{panel}");
+        assert!(!panel.contains("文書で開く"), "{panel}");
+        let page = ui.page(&format!("/map?at=a/design.adoc&{q}"));
+        let panel = between(&page, "<div class=\"point-panel\">", "</aside>");
+        let to = between(panel, "変わったか消えた参照先", "</ul>");
+        assert!(to.contains("data-point=\"a.one\""), "{to}");
+    }
+    // ふだんの地図に、差分の色は残らない。
+    assert!(!ui.page("/map").contains("changed"));
+}
+
+// owldex-test: ui.map-coverage
+#[test]
+fn 地図をコードからの印で色分けし_件数を見出しの印と揃える() {
+    let main = repo("map-code");
+    let ui = Ui::start(&main);
+    let page = ui.page("/map?color=code");
+    assert!(
+        page.contains("aria-current=\"page\" href=\"/map?color=code\">進み具合</a>"),
+        "{page}"
+    );
+    assert!(
+        page.contains("class=\"dot requirement code-both\" id=\"point:a.one\""),
+        "{page}"
+    );
+    assert!(
+        page.contains("class=\"dot requirement code-none\" id=\"point:a.two\""),
+        "{page}"
+    );
+    let legend = between(&page, "<div class=\"map-legend\">", "</main>");
+    assert!(legend.contains("<p>コードからの印</p>"), "{legend}");
+    assert!(
+        legend.contains("<i class=\"code-both\"></i>テストと実装<b>1</b>"),
+        "{legend}"
+    );
+    let panel = ui.page("/map?at=a.two&color=code");
+    assert!(panel.contains("コードからの印なし"), "{panel}");
+    assert!(!page.contains("未実装") && !panel.contains("未実装"));
+    // 差分を選ぶと、色分けではなく差分を見せる。
+    let main_only = ui.page("/map");
+    assert!(main_only.contains("href=\"/map?color=code\">進み具合</a>"));
+    assert!(!main_only.contains("code-both"));
+}
+
 // owldex-test: ui.map
 #[test]
 fn 正本が空でも地図を開ける() {

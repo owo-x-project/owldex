@@ -482,6 +482,12 @@ fn replace_plugins(nodes: &mut [Node], plugins: &BTreeMap<usize, String>) {
         {
             let mut div = Element::new("div");
             div.set_attr("class", "plugin-view");
+            // 差分で足されたか変わったブロックの印を、置き換えた後にも残す。
+            for mark in ["diff-ins", "diff-mod"] {
+                if e.has_class(mark) {
+                    div.add_class(mark);
+                }
+            }
             if let Some(l) = e.attr("data-source-line") {
                 div.set_attr("data-source-line", l);
             }
@@ -527,6 +533,20 @@ mod tests {
             out.starts_with("<div class=\"listingblock\"><div class=\"code-head\"><span class=\"code-lang\">json</span><button type=\"button\" class=\"code-copy\""),
             "{out}"
         );
+    }
+
+    // owldex-test: ui.diff
+    #[test]
+    fn 差分で足された図の印を_プラグインの表示に置き換えた後にも残す() {
+        let counts = BTreeMap::new();
+        let plugins = BTreeMap::from([(5, "<svg></svg>".to_string())]);
+        let mut nodes = html::parse(
+            "<div class=\"imageblock diff-ins\" data-source-line=\"5\"><div class=\"content\"></div></div>",
+        );
+        decorate(&mut nodes, &decor(&counts, &plugins));
+        let out = html::to_html(&nodes);
+        assert!(out.contains("class=\"plugin-view diff-ins\""), "{out}");
+        assert!(out.contains("<svg></svg>"), "{out}");
     }
 
     // owldex-test: conventions.code-text

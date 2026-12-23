@@ -121,7 +121,18 @@ pub fn plain_lines(text: &str) -> Vec<Line> {
 /// 描画した新しい版 `new` に、古い版 `old` との違いの印を付ける。
 pub fn mark(old: &[Node], new: &mut Vec<Node>) {
     let old_reqs = requirements(old);
-    let new_reqs: BTreeSet<String> = requirements(new).into_keys().collect();
+    let new_reqs = requirements(new).into_keys().collect();
+    mark_among(old, new, &old_reqs, &new_reqs);
+}
+
+/// ほかの文書の要件も含めて対応付ける `mark`。`old_reqs` と `new_reqs` は、比べる範囲のすべての要件。
+/// ほかの文書へ移った要件を、消えて足されたものとは扱わない。
+pub fn mark_among(
+    old: &[Node],
+    new: &mut Vec<Node>,
+    old_reqs: &BTreeMap<String, (Element, Option<Element>)>,
+    new_reqs: &BTreeSet<String>,
+) {
     let ctx = Ctx {
         old_reqs,
         new_reqs,
@@ -130,11 +141,61 @@ pub fn mark(old: &[Node], new: &mut Vec<Node>) {
     align(old, new, &ctx);
 }
 
-struct Ctx {
+/// 要素に付いた印。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Change {
+    Added,
+    Modified,
+    Gone,
+}
+
+/// 要素そのものに付いた印。
+pub fn change_of(e: &Element) -> Option<Change> {
+    if e.has_class("diff-ins") || e.has_class("note-ins") || e.name == "ins" {
+        Some(Change::Added)
+    } else if e.has_class("diff-del") || e.has_class("note-del") || e.name == "del" {
+        Some(Change::Gone)
+    } else {
+        e.has_class("diff-mod").then_some(Change::Modified)
+    }
+}
+
+/// 要素か、その中に、印があるか。
+pub fn is_marked(n: &Node) -> bool {
+    matches!(n, Node::Element(e) if change_of(e).is_some() || e.children.iter().any(is_marked))
+}
+
+/// 印の付いたブロックだけを、元の順に取り出す。項目と行は、それだけのリストと表に包む。
+pub fn marked_blocks(nodes: &[Node]) -> Vec<Node> {
+    let mut out = vec![];
+    for n in nodes {
+        let Node::Element(e) = n else { continue };
+        if change_of(e).is_none() {
+            out.extend(marked_blocks(&e.children));
+            continue;
+        }
+        let mut n = n.clone();
+        let around: &[&str] = match e.name.as_str() {
+            "li" => &["ul"],
+            "tr" => &["tbody", "table"],
+            "dt" | "dd" => &["dl"],
+            _ => &[],
+        };
+        for name in around {
+            let mut outer = Element::new(name);
+            outer.children.push(n);
+            n = Node::Element(outer);
+        }
+        out.push(n);
+    }
+    out
+}
+
+struct Ctx<'a> {
     /// 古い版の要件の ID ごとの、見出しと本文。
-    old_reqs: BTreeMap<String, (Element, Option<Element>)>,
+    old_reqs: &'a BTreeMap<String, (Element, Option<Element>)>,
     /// 新しい版の要件の ID。
-    new_reqs: BTreeSet<String>,
+    new_reqs: &'a BTreeSet<String>,
     sections: Sections,
 }
 
@@ -301,7 +362,7 @@ impl Sections {
 }
 
 /// 木の中の要件（`<dt><a id="ID">` とそれに続く `<dd>`）。
-fn requirements(nodes: &[Node]) -> BTreeMap<String, (Element, Option<Element>)> {
+pub fn requirements(nodes: &[Node]) -> BTreeMap<String, (Element, Option<Element>)> {
     let mut out = BTreeMap::new();
     walk(nodes, &mut |e| {
         if e.name != "dl" {

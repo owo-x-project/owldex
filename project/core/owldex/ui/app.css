@@ -38,6 +38,12 @@
   --ins-bg: #f0f9f1;
   --del: #b42318;
   --del-bg: #fdf2f2;
+  /* 地図の、見直しの候補と、コードからの印。 */
+  --candidate: #d9822b;
+  --code-both: #1f7a5c;
+  --code-test: #8fcdb4;
+  --code-impl: #d9822b;
+  --code-none: #c0392b;
   --serif: "Noto Serif JP Variable", "Hiragino Mincho ProN", "Yu Mincho", YuMincho, "Noto Serif JP", serif;
   /* 書体はすべて同梱し、どの環境でも同じ見た目にする。英数字は Inter、かなと漢字は Noto Sans JP、見出しは Noto Serif JP、
      コードは JetBrains Mono で組む。欧文の書体を先に並べ、欧文の書体にない文字は和文の書体に回る。後ろの書体は読めないときの控え。 */
@@ -77,6 +83,11 @@
   --ins-bg: rgba(46, 160, 67, 0.16);
   --del: #ff8a80;
   --del-bg: rgba(248, 81, 73, 0.16);
+  --candidate: #e89a4c;
+  --code-both: #58c79f;
+  --code-test: #2f6e58;
+  --code-impl: #e89a4c;
+  --code-none: #ff8a80;
 }
 
 * { box-sizing: border-box; }
@@ -320,7 +331,7 @@ table.help code { font: 13px var(--mono); color: var(--fg); }
 .switch.on .knob { transform: translateX(20px); }
 
 .seg { display: flex; gap: 4px; padding: 4px; border-radius: 10px; background: var(--field); }
-.seg a {
+.seg :is(a, button) {
   flex: 1;
   height: 32px;
   border-radius: 7px;
@@ -330,7 +341,7 @@ table.help code { font: 13px var(--mono); color: var(--fg); }
   font-size: 13px;
   color: var(--muted);
 }
-.seg a.on { background: var(--bg); color: var(--fg); }
+.seg :is(a, button).on { background: var(--bg); color: var(--fg); }
 
 /* ---- 左のサイドバー ---- */
 
@@ -705,8 +716,8 @@ pre:has(> .layer) > code { position: relative; z-index: 1; }
 
 /* ---- 差分の強調 ---- */
 
-.doc ins { color: var(--ins); background: var(--ins-bg); text-decoration: none; border-radius: 2px; }
-.doc del { color: var(--del); background: var(--del-bg); border-radius: 2px; }
+:is(.doc, .point-panel) ins { color: var(--ins); background: var(--ins-bg); text-decoration: none; border-radius: 2px; }
+:is(.doc, .point-panel) del { color: var(--del); background: var(--del-bg); border-radius: 2px; }
 .diff-ins, .diff-del, .diff-mod { position: relative; }
 .doc .diff-ins { background: var(--ins-bg); box-shadow: -12px 0 0 var(--ins-bg), 12px 0 0 var(--ins-bg); border-radius: 2px; }
 .doc .diff-del { background: var(--del-bg); box-shadow: -12px 0 0 var(--del-bg), 12px 0 0 var(--del-bg); color: var(--del); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--del) 40%, transparent); }
@@ -1036,15 +1047,246 @@ html.loading-panel #panel-loading .navigation-spinner {
   .reference-entry-head h3 { font-size: 21px; }
 }
 @media (max-width: 640px) {
-  body:has(.reference-page, .estimate-page) #bar { height: 56px; padding-inline: 8px; gap: 6px; }
-  body:has(.reference-page, .estimate-page) #bar .ib { width: 34px; height: 36px; }
-  body:has(.reference-page, .estimate-page) #bar .crumbs { overflow: auto; scrollbar-width: none; }
-  body:has(.reference-page, .estimate-page) #bar .search label {
+  body:has(.reference-page, .estimate-page, .map, .outline) #bar { height: 56px; padding-inline: 8px; gap: 6px; }
+  body:has(.reference-page, .estimate-page, .map, .outline) #bar .ib { width: 34px; height: 36px; }
+  body:has(.reference-page, .estimate-page, .map, .outline) #bar .crumbs { overflow: auto; scrollbar-width: none; }
+  body:has(.reference-page, .estimate-page, .map, .outline) #bar .search label {
     width: clamp(65px, 24vw, 150px); height: 36px; padding-inline: 7px;
   }
-  body:has(.reference-page, .estimate-page) #results {
+  body:has(.reference-page, .estimate-page, .map, .outline) #results {
     position: fixed; inset: 53px 8px auto; width: auto;
   }
   #main:has(> .reference-page, > .estimate-page) { padding: 22px 18px 60px; }
-  html.side-pinned #body:has(.reference-page, .estimate-page) { padding-left: 0; }
+  html.side-pinned #body:has(.reference-page, .estimate-page, .map, .outline) { padding-left: 0; }
+}
+
+/* ---- 正本全体の見出しの一覧 ---- */
+
+.outline { max-width: 1160px; margin: 0 auto; }
+.outline summary { list-style: none; cursor: pointer; border-radius: 8px; }
+.outline summary::-webkit-details-marker { display: none; }
+.outline summary:hover { background: var(--hover); }
+.outline :is(summary, .depths button):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.outline-head { display: flex; flex-wrap: wrap; gap: 8px 28px; align-items: baseline; margin: 0 12px 24px; }
+.outline-head h1 { flex: 1; margin: 0; font: 600 28px/1.6 var(--serif); font-feature-settings: "palt" 1; }
+.outline .depths { margin-left: auto; align-self: center; }
+.outline .depths button:not(.on) { background: none; }
+.outline .depths button { padding: 0 14px; border: 0; cursor: pointer; white-space: nowrap; }
+.outline-sum { order: 1; display: flex; flex-wrap: wrap; gap: 4px 28px; align-items: baseline; width: 100%; font-size: 15px; }
+.outline-sum b { margin-left: 6px; font: 500 20px var(--mono); }
+.outline-sum .sections { color: var(--soft); }
+.outline-sum .sections b { font-size: 15px; }
+.outline-sum small { margin-left: 6px; font-size: 12px; }
+.outline-sum .candidate { color: var(--candidate); }
+.outline .added:not(.item) { color: var(--ins); }
+.outline .modified:not(.item) { color: var(--accent); }
+.outline .gone:not(.item) { color: var(--del); }
+.outline .zero.zero { color: var(--faint); }
+.outline-note { margin: 0; padding: 4px 12px; color: var(--soft); font-size: 14px; }
+.outline-note a { margin-left: 8px; color: var(--accent); }
+
+/* 1 段目はノード。 */
+.outline .node > summary {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr) auto;
+  gap: 20px;
+  align-items: baseline;
+  padding: 5px 12px;
+  border-radius: 10px;
+  line-height: 1.7;
+}
+.outline .name { font: 500 17px/1.7 var(--serif); }
+.outline .deep > summary .name { padding-left: 20px; font-size: 15px; }
+.outline .about { overflow: hidden; color: var(--soft); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.outline .count { color: var(--faint); font: 13px var(--mono); }
+.outline .count span + span { margin-left: 12px; }
+.outline .node[open] { margin: 20px 0 44px; }
+.outline .node[open] > summary .name { font-size: 21px; }
+.outline .node[open] > summary .about { white-space: normal; }
+
+/* 2 段目は見出し。まとまりの名前を左の列に、見出しを右に並べる。 */
+.outline .in { padding: 6px 12px 0; }
+.outline .group { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 0 20px; margin: 0 0 12px; }
+.outline .group-name { padding: 5px 0 0 20px; color: var(--soft); font-size: 13px; line-height: 1.8; }
+.outline .items { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 0 28px; align-items: start; }
+.outline .item { min-width: 0; }
+.outline .item > summary { display: flex; gap: 10px; margin: 0 -8px; padding: 4px 8px; font-size: 15px; line-height: 1.6; }
+.outline .item .title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.outline .item .title code { font: .9em var(--mono); }
+.outline .sections .item > summary { color: var(--muted); font-size: 14px; }
+.outline .item[open] { grid-column: 1 / -1; margin: 6px 0 18px; }
+.outline .item[open] > summary { color: var(--fg); font-size: 16px; font-weight: 500; }
+.outline .where { margin-right: 10px; color: var(--soft); font-size: 13px; }
+
+/* 3 段目は本文。 */
+.outline .doc { max-width: 44rem; margin: 4px 0 0; color: var(--body); font-size: 15px; line-height: 1.95; }
+.outline .doc > :last-child { margin-bottom: 0; }
+.outline .doc :is(.table-wrap, .std-table) { position: static; width: auto; min-width: 0; max-width: 100%; translate: none; }
+.outline .item-pending { margin: 4px 0; color: var(--soft); font-size: 14px; }
+.outline .item-doc { display: inline-block; margin: 6px 0 0; color: var(--soft); font-size: 13px; }
+.outline .item-doc:hover, .outline .why a:hover { color: var(--accent); }
+
+/* 差分。変わった見出しだけを縦に並べる。 */
+.outline.comparing .items { display: block; }
+.outline .sign { flex: none; width: 14px; font: 500 15px/1.7 var(--mono); text-align: center; }
+.outline .item.added .sign { color: var(--ins); }
+.outline .item.modified .sign { color: var(--accent); }
+.outline .item.gone .sign, .outline .item.gone > summary .title { color: var(--del); }
+.outline .item.gone > summary .title { text-decoration: line-through; }
+.outline :is(.title, .head-changes) ins { color: var(--ins); background: var(--ins-bg); text-decoration: none; border-radius: 2px; }
+.outline :is(.title, .head-changes) del { color: var(--del); background: var(--del-bg); border-radius: 2px; }
+.outline .item:is(.added, .modified, .gone) > :not(summary) { margin-left: 24px; }
+.outline .rest > summary, .outline .whole > summary { width: fit-content; padding: 4px 8px; color: var(--soft); font-size: 13px; }
+.outline .whole > summary { margin-left: -8px; }
+.outline .in > .rest > summary { margin-left: 232px; }
+.outline #rest { margin-top: 24px; padding-left: 4px; }
+.outline .rest .item > summary { color: var(--soft); }
+.outline-review { margin: 56px 0 0; padding: 0 12px; }
+.outline-review > h2 { margin: 0 0 8px; font: 500 21px/1.6 var(--serif); }
+.outline-review > .outline-note { margin-bottom: 16px; padding-left: 0; }
+.outline .why { margin: 0 0 8px; color: var(--soft); font-size: 13px; line-height: 1.7; }
+.outline .why a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+
+@container (max-width: 700px) {
+  .outline .node > summary { grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; }
+  .outline .about { grid-column: 1 / -1; order: 1; }
+  .outline .deep > summary .about { padding-left: 20px; }
+  .outline .group { grid-template-columns: minmax(0, 1fr); }
+  .outline .group-name { padding-left: 0; }
+  .outline .in > .rest > summary { margin-left: -8px; }
+  .outline-head { margin-inline: 0; }
+}
+
+/* ---- 正本全体の地図 ---- */
+
+#bar .views { margin-right: 8px; }
+#bar .views a { padding: 0 14px; white-space: nowrap; }
+#main:has(> .map) { padding: 0; overflow: hidden; }
+.map { position: relative; height: 100%; }
+.map-view {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.map-view.dragging, .map-view.dragging * { cursor: grabbing; }
+/* 倍率が決まる前の、左上に縮こまった絵を見せない。 */
+.map-camera:not([transform]) { visibility: hidden; }
+.map .trunk { fill: none; stroke: var(--faint); opacity: .28; }
+.map .isle { cursor: zoom-in; }
+.map .isle:focus { outline: none; }
+.map .isle .under { fill: var(--bg); }
+.map .isle .ground { fill: hsl(var(--node-hue) 45% 50% / .09); transition: fill 200ms; }
+.map .isle:hover .ground { fill: hsl(var(--node-hue) 45% 50% / .16); }
+.map .isle:focus-visible .ground { stroke: var(--accent); stroke-width: calc(2px / var(--k)); }
+.map-lines path { fill: none; stroke: var(--accent); opacity: .85; stroke-width: calc(1.6px / var(--k)); }
+.map .dot { cursor: pointer; }
+.map .dot:focus { outline: none; }
+.map .dot circle { transform: scale(var(--dot)); }
+.map .dot .hit { fill: transparent; }
+.map .dot .mark { fill: var(--bg); stroke: hsl(var(--node-hue) 45% var(--xref-l)); stroke-width: 1.4; transition: opacity 160ms; }
+.map .dot.requirement .mark { fill: hsl(var(--node-hue) 60% var(--xref-l)); stroke: none; }
+/* 差分。変わった所と見直しの候補だけに色を付ける。 */
+.map .comparing .ground, .map .progress .ground { fill: var(--field); }
+.map .comparing .isle:not(.quiet) .ground { fill: var(--accent-soft); }
+.map .comparing .trunk { opacity: .14; }
+.map .comparing .name.quiet { opacity: .4; }
+.map .comparing .dot:not(.changed, .candidate) .mark { fill: var(--faint); stroke: none; opacity: .3; }
+.map .comparing .added .mark { fill: var(--ins); stroke: none; }
+.map .comparing .modified .mark { fill: var(--accent); stroke: none; }
+.map .comparing .gone .mark { fill: var(--bg); stroke: var(--del); stroke-width: 2; }
+.map .comparing .candidate .mark { fill: var(--candidate); stroke: none; }
+.map .halo { fill: none; stroke: var(--candidate); stroke-width: 1.6; opacity: .6; }
+.map-relations path { fill: none; stroke: var(--candidate); stroke-width: calc(2px / var(--k)); }
+.map .focus .map-relations { opacity: .15; }
+.map-lines .relation { stroke: var(--candidate); }
+.map .focus .dot:not(.hot, .near) .halo { opacity: .1; }
+/* 進み具合。 */
+.map .progress .dot:not(.requirement) .mark { fill: var(--faint); stroke: none; opacity: .25; }
+.map .progress .code-both .mark { fill: var(--code-both); }
+.map .progress .code-test .mark { fill: var(--code-test); }
+.map .progress .code-impl .mark { fill: var(--code-impl); }
+.map .progress .code-none .mark { fill: var(--bg); stroke: var(--code-none); stroke-width: 1.8; }
+.map .ring { fill: none; stroke: var(--line); stroke-width: 3.5; pointer-events: none; }
+.map .ring.share { stroke: var(--code-both); opacity: .8; }
+.map .map-view .dot:is(:focus-visible, .selected) .mark { stroke: var(--fg); stroke-width: 2.4; }
+.map .map-view.focus .dot:not(.hot, .near) .mark { opacity: .16; }
+.map .map-view.focus .trunk { opacity: .08; }
+.map text {
+  fill: var(--fg);
+  stroke: var(--bg);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  pointer-events: none;
+}
+.map .name { font-family: var(--serif); font-weight: 600; text-anchor: middle; }
+.map .name.off { display: none; }
+.map-labels text { font: 500 12.5px var(--sans); }
+.map-labels .strong { font-weight: 600; }
+.map-legend {
+  position: absolute;
+  left: 32px;
+  bottom: 24px;
+  color: var(--soft);
+  font-size: 13px;
+  line-height: 1.9;
+  pointer-events: none;
+}
+.map-legend p { margin: 0 0 4px; color: var(--fg); font: 600 16px/1.6 var(--serif); }
+.map-legend b { margin-left: 8px; color: var(--fg); font: 500 14px var(--mono); }
+.map-legend small { margin-left: 8px; font-size: 12px; }
+.map-legend i, .point-state i { display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 50%; background: var(--soft); }
+.map-legend i.open { background: none; border: 1.5px solid var(--soft); }
+.map-empty { position: absolute; inset: auto 0 24px; margin: 0; text-align: center; color: var(--soft); font-size: 14px; }
+
+/* 選んだ点の中身。 */
+.point-panel { padding: 0 32px; font-size: 15px; }
+.point-panel .point-doc { color: var(--soft); font-size: 13px; }
+.point-panel .point-doc:hover { color: var(--fg); }
+.point-panel > h2 { margin: 2px 0 14px; font: 600 20px/1.6 var(--serif); font-feature-settings: "palt" 1; }
+.point-panel > h3 { margin: 28px 0 6px; color: var(--soft); font: 500 13px/1.6 var(--sans); }
+.point-panel .point-state { margin: -8px 0 12px; color: var(--soft); font-size: 13px; }
+.point-panel .doc { margin: 0; max-width: none; }
+.point-links { margin: 0; padding: 0; list-style: none; }
+.point-links a { display: flex; gap: 10px; margin: 0 -8px; padding: 5px 8px; border-radius: 8px; color: var(--fg); font-size: 14px; line-height: 1.6; }
+.point-links a:hover { background: var(--hover); }
+.point-links a::before {
+  content: "";
+  box-sizing: border-box;
+  flex: none;
+  width: 9px;
+  height: 9px;
+  margin-top: .45em;
+  border-radius: 50%;
+  background: hsl(var(--node-hue) 60% var(--xref-l));
+}
+
+/* 重ねたものの印。凡例、選んだ点の状態、参照の一覧で同じものを使う。 */
+:is(.map-legend, .point-state) i.added, .point-links a.added::before { background: var(--ins); }
+:is(.map-legend, .point-state) i.modified, .point-links a.modified::before { background: var(--accent); }
+:is(.map-legend, .point-state) i.candidate, .point-links a.candidate::before { background: var(--candidate); }
+:is(.map-legend, .point-state) i.code-both, .point-links a.code-both::before { background: var(--code-both); }
+:is(.map-legend, .point-state) i.code-test, .point-links a.code-test::before { background: var(--code-test); }
+:is(.map-legend, .point-state) i.code-impl, .point-links a.code-impl::before { background: var(--code-impl); }
+:is(.map-legend, .point-state) i.gone, .point-links a.gone::before { background: none; border: 2px solid var(--del); }
+:is(.map-legend, .point-state) i.code-none, .point-links a.code-none::before { background: none; border: 2px solid var(--code-none); }
+.point-links a.plain::before { background: var(--faint); }
+
+/* 狭い画面では、右のパネルを地図の下に開く。 */
+@media (max-width: 760px) {
+  /* 上の帯に収まらないので、表示の切り替えは帯のすぐ下に置く。 */
+  #bar .views { position: absolute; top: 100%; left: 50%; margin: 0; transform: translateX(-50%); }
+  #main:has(> .map) { padding-top: 44px; }
+  #main:has(> .outline) { padding: 68px 16px 64px; }
+  body:has(.map) #body { flex-direction: column; }
+  body:has(.map) #sep { display: none; }
+  body:has(.map) #panel { width: 100%; height: 0; transition: height 320ms var(--ease); }
+  body:has(.map) #panel.open { height: 55%; }
+  body:has(.map) .panel-inner { width: 100%; }
+  .point-panel { padding: 0 20px; }
+  .map-legend { left: 16px; bottom: 12px; }
 }

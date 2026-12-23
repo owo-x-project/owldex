@@ -18,3 +18,5 @@
 {"id": "ui-export-target-tree", "about": "ui/requirements.adoc#ui.export", "rejected": "書き出しの小窓に正本の木を出し、どのノードや文書でも対象に選べるようにする", "reason": "ユーザーは、今の文書、今のノード、正本の全体の 3 つから選び、ほかの所はその文書へ移ってから書き出す形を選んだ"}
 {"id": "ui-export-choice-format-name", "about": "ui/design.adoc", "rejected": "書き出しの小窓の選択肢に、形式の名前（pdf、estimate-csv など）か、形式の AI 向けの説明をそのまま出す", "reason": "ユーザーは実物を見て、形式ではなく何を書き出すかが分かる短い名前を選択肢に出すよう求めた。AI 向けの説明は長く、選択肢に向かない"}
 {"id": "evidence-list-at-end", "about": "ui/requirements.adoc#ui.evidence", "rejected": "画面でも、文中に番号を並べ、文書の末尾に根拠の一覧を出す", "reason": "番号を押しても末尾へ飛ぶだけで、資料を開くまでに一手間増える。ユーザーは、文書全体の根拠を見渡せなくなることを承知のうえで、印と吹き出しだけにする形を選んだ"}
+{"id": "map-free-force-graph", "about": "ui/requirements.adoc#ui.map", "rejected": "Obsidian のグラフビューのように、つながりの強さだけで点を並べる", "reason": "2026-12 の owldex の正本では、347 の点のうち 163 がどことも参照でつながらず、半分近くがただ散らばった。ユーザーは両方の試作を見て、島にまとめる地図を選んだ"}
+{"id": "map-layout-from-order", "about": "ui/requirements.adoc#ui.map-stable", "rejected": "島をノードの並び順の渦巻きに置き、参照の引き合いだけで配置を決める", "reason": "試作では線が短くまとまるが、過去の 3 つの変更の前後で島の場所が地図の幅の 22〜24%（中央値）ずれ、最大で 71% 動いた。名前のハッシュから元の場所を決めると中央値 0.1〜0.2%、最大 4.4% に収まった"}

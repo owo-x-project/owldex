@@ -25,6 +25,27 @@ screen = 1
 note = "要件の ID を出さず、見出しとセルにコピーのボタンを置く"
 small-mechanism = 1
 
+["ui.map"]
+note = "正本全体の地図のページ、拡大に合わせた見出しの出し入れ、点を選んだときのパネル"
+screen = 2
+mechanism = 1
+
+["ui.map-stable"]
+note = "名前から場所を決めて重なりをほどく配置"
+small-mechanism = 1
+
+["ui.map-diff"]
+note = "地図に変わった所を重ね、見直しの候補を参照から見つける"
+mechanism = 1
+
+["ui.map-coverage"]
+note = "テストと実装の印での色分けと、島の割合の輪"
+small-mechanism = 1
+
+["ui.outline"]
+note = "ノード、見出し、本文の順に開く一覧と、変わった段落だけの差分"
+screen = 2
+
 ["ui.spec-tree"]
 note = "サイドバーの正本全体の木と、ノードだけのパンくずと下の階層の一覧"
 screen = 1

@@ -800,6 +800,7 @@ fn 見積もりのページに見積もり表を出し_差分の設定で選ん�
 // owldex-test: plugins.diagram.errors
 // owldex-test: plugins.diagram.imports
 // owldex-test: ui.live-update
+// owldex-test: ui.map
 #[test]
 fn 図のプラグインは_image_の位置に図を描き_描けない図には説明を出し_取り込んだファイルを書き換えると描き直す()
  {
@@ -822,6 +823,27 @@ fn 図のプラグインは_image_の位置に図を描き_描けない図には
         "{deferred}"
     );
     assert!(ui.page(diagram_part).contains("開発者"));
+
+    // 地図の右のパネルでも、図は文書の URL から取って描く。
+    let map = ui.page("/map");
+    let point = map
+        .split("id=\"point:")
+        .filter_map(|p| p.split('"').next())
+        .find(|k| {
+            let url = format!("/map?at={}", enc(k));
+            k.starts_with("architecture.adoc") && ui.page(&url).contains("std-diagram")
+        })
+        .expect("図のある点がない");
+    let (_, _, body) = ui.get_with(
+        &format!("/map?at={}", enc(point)),
+        "X-Owldex-Deferred: 1\r\n",
+    );
+    let deferred = String::from_utf8(body).unwrap();
+    assert!(!deferred.contains("std-diagram"), "{deferred}");
+    let part = attribute(&deferred, "data-part-url");
+    assert!(part.starts_with("/specs/architecture.adoc?part="), "{part}");
+    assert!(!part.contains("at="), "{part}");
+    assert!(ui.page(part).contains("開発者"));
 
     // 検査と同じ説明を、図の位置に出す。
     let page = ui.page("/specs/a/index.adoc");
@@ -1239,4 +1261,376 @@ fn 置き場の文書の横の図を正本と同じく描く() {
     let ui = Ui::start(&main);
     let page = ui.page("/places/wiki/release/order.adoc");
     assert!(page.contains("<svg"), "{page}");
+}
+
+// owldex-test: ui.map
+// owldex-test: ui.map-stable
+#[test]
+fn 正本全体の地図を開き_選んだ点の本文と参照を右のパネルに出す() {
+    let main = repo("map");
+    let ui = Ui::start(&main);
+    let page = ui.page("/map");
+    // 目次の一番上から開け、上の帯で見せ方を選べる。
+    assert!(
+        page.contains(
+            "<a class=\"tree-link current\" href=\"/map\"><span class=\"label\">全体</span></a>"
+        ),
+        "{page}"
+    );
+    assert!(
+        page.contains("aria-current=\"page\" href=\"/map\">地図</a>"),
+        "{page}"
+    );
+    assert!(
+        ui.page("/specs/a/")
+            .contains("<a class=\"tree-link\" href=\"/map\">")
+    );
+    // ノードは島、要件と中身のある節は点。リンクだけの節は点にしない。
+    assert!(page.contains("id=\"isle:a\""), "{page}");
+    assert!(
+        page.contains("class=\"dot requirement\" id=\"point:a.one\""),
+        "{page}"
+    );
+    assert!(
+        page.contains("class=\"dot\" id=\"point:a/design.adoc\""),
+        "{page}"
+    );
+    assert!(!page.contains("#_ノード"), "{page}");
+    assert!(!page.contains("panel-inner"), "{page}");
+    assert_eq!(page, ui.page("/map"), "同じ正本なのに違う地図になった");
+
+    let page = ui.page("/map?at=a.one");
+    let panel = between(&page, "<div class=\"point-panel\">", "</aside>");
+    assert!(
+        panel.contains("href=\"/specs/a/index.adoc#a.one\">A</a>"),
+        "{panel}"
+    );
+    assert!(panel.contains("最初の文。次の文。"), "{panel}");
+    assert!(!panel.contains("二つめの文。"), "{panel}");
+    let refs = between(panel, "ここを参照している", "</ul>");
+    assert!(refs.contains("href=\"/map?at=a/design.adoc\""), "{refs}");
+    assert!(!panel.contains("ここが参照している"), "{panel}");
+    assert!(page.contains("class=\"ib close\" href=\"/map\""), "{page}");
+    // 本文の xref は、地図でその点を選ぶ。
+    let page = ui.page("/map?at=a/design.adoc");
+    let panel = between(&page, "<div class=\"point-panel\">", "</aside>");
+    assert!(panel.contains("data-point=\"a.one\">一つめ</a>"), "{panel}");
+    // 消えた点を指す URL でも、地図は開ける。
+    assert!(!ui.page("/map?at=a.gone").contains("panel-inner"));
+}
+
+// owldex-test: ui.map-diff
+#[test]
+fn 地図に_ほかの_worktree_や_push_していない差分を重ねる() {
+    let main = repo("map-diff");
+    // 消えるノードと、ほかの文書へ移る要件。
+    std::fs::create_dir_all(main.join("docs/specs/old")).unwrap();
+    std::fs::write(
+        main.join("docs/specs/old/index.adoc"),
+        "= 古い\n:description: 古い\n\n== 要件\n\n[[old.gone]]消える::\n消える文。\n\n[[old.moved]]移る::\n移る文。\n",
+    )
+    .unwrap();
+    let long = main.join("docs/specs/a/long.adoc");
+    let text =
+        "= 長い\n:description: 長い\n\n[#two]\n== 二つの段落\n\n変わらない段落。\n\n直す段落。\n";
+    std::fs::write(&long, text).unwrap();
+    git(&main, &["add", "-A"]);
+    git(&main, &["commit", "-q", "-m", "old"]);
+    git(&main, &["remote", "add", "origin", "."]);
+    git(&main, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    let wt = main.with_file_name(format!(
+        "{}-wt",
+        main.file_name().unwrap().to_string_lossy()
+    ));
+    let _ = std::fs::remove_dir_all(&wt);
+    git(
+        &main,
+        &["worktree", "add", "-q", "-b", "side", wt.to_str().unwrap()],
+    );
+    let doc = main.join("docs/specs/a/index.adoc");
+    let text = std::fs::read_to_string(&doc).unwrap();
+    std::fs::write(
+        &doc,
+        text.replace("最初の文。", "最初の新しい文。").replace(
+            "== 表示",
+            "[[old.moved]]移る::\n移る文。\n\n[[a.three]]三つめ::\n足した文。\n\n== 表示",
+        ),
+    )
+    .unwrap();
+    std::fs::remove_dir_all(main.join("docs/specs/old")).unwrap();
+    let text = std::fs::read_to_string(&long).unwrap();
+    std::fs::write(&long, text.replace("直す段落", "直した段落")).unwrap();
+    let name = wt.file_name().unwrap().to_string_lossy().into_owned();
+    let ui = Ui::start(&main);
+    let isle = |page: &str| {
+        between(page, "id=\"isle:a\"", "</g>")
+            .split("<circle")
+            .nth(1)
+            .unwrap()
+            .to_string()
+    };
+    let plain = isle(&ui.page("/map"));
+
+    for against in ["origin/main".to_string(), name] {
+        let q = format!("diff={}", enc(&against).replace('/', "%2F"));
+        let page = ui.page(&format!("/map?{q}"));
+        for want in [
+            "class=\"dot requirement changed modified\" id=\"point:a.one\"",
+            "class=\"dot requirement changed added\" id=\"point:a.three\"",
+            "class=\"dot requirement changed gone\" id=\"point:-old.gone\"",
+            // 本文の変わっていない、移っただけの要件。
+            "class=\"dot requirement\" id=\"point:old.moved\"",
+            // 変わった要件を参照する設計。
+            "class=\"dot candidate\" id=\"point:a/design.adoc\"",
+            "見直しの候補<b>",
+        ] {
+            assert!(page.contains(want), "{against}: {want}\n{page}");
+        }
+        assert!(!page.contains("point:-old.moved"), "{page}");
+        assert!(
+            page.contains(&format!("<p>{against} との差分</p>")),
+            "{page}"
+        );
+        assert_eq!(isle(&page), plain, "差分で島が動いた");
+        // 地図には、描画とソースの切り替えがない。
+        assert!(!page.contains(">ソース</a>"), "{page}");
+
+        let page = ui.page(&format!("/map?at=a.one&{q}"));
+        let panel = between(&page, "<div class=\"point-panel\">", "</aside>");
+        assert!(panel.contains("最初の<ins>新しい</ins>文。"), "{panel}");
+        // 本文のすべてが変わったなら、2 度は出さない。
+        assert!(!panel.contains("<h3>全文</h3>"), "{panel}");
+        let page = ui.page(&format!("/map?at=a/long.adoc%23two&{q}"));
+        let panel = between(&page, "<div class=\"point-panel\">", "</aside>");
+        let (first, whole) = panel.split_once("<h3>全文</h3>").unwrap();
+        assert!(!first.contains("変わらない段落。"), "{panel}");
+        assert!(
+            first.contains("<ins>") && whole.contains("<ins>"),
+            "{panel}"
+        );
+        assert!(whole.contains("変わらない段落。"), "{panel}");
+        let page = ui.page(&format!("/map?at=-old.gone&{q}"));
+        let panel = between(&page, "<div class=\"point-panel\">", "</aside>");
+        assert!(panel.contains("消える文。"), "{panel}");
+        assert!(panel.contains("消えた</p>"), "{panel}");
+        assert!(!panel.contains("文書で開く"), "{panel}");
+        let page = ui.page(&format!("/map?at=a/design.adoc&{q}"));
+        let panel = between(&page, "<div class=\"point-panel\">", "</aside>");
+        let to = between(panel, "変わったか消えた参照先", "</ul>");
+        assert!(to.contains("<a class=\"modified\" href="), "{to}");
+        assert!(to.contains("data-point=\"a.one\""), "{to}");
+    }
+    // ふだんの地図に、差分の色は残らない。
+    assert!(!ui.page("/map").contains("changed"));
+}
+
+// owldex-test: ui.map-coverage
+#[test]
+fn 地図をコードからの印で色分けし_件数を見出しの印と揃える() {
+    let main = repo("map-code");
+    let ui = Ui::start(&main);
+    let page = ui.page("/map?color=code");
+    assert!(
+        page.contains("aria-current=\"page\" href=\"/map?color=code\">進み具合</a>"),
+        "{page}"
+    );
+    assert!(
+        page.contains("class=\"dot requirement code-both\" id=\"point:a.one\""),
+        "{page}"
+    );
+    assert!(
+        page.contains("class=\"dot requirement code-none\" id=\"point:a.two\""),
+        "{page}"
+    );
+    let legend = between(&page, "<div class=\"map-legend\">", "</main>");
+    assert!(legend.contains("<p>コードからの印</p>"), "{legend}");
+    assert!(
+        legend.contains("<i class=\"code-both\"></i>テストと実装<b>1</b>"),
+        "{legend}"
+    );
+    let panel = ui.page("/map?at=a.two&color=code");
+    assert!(panel.contains("コードからの印なし"), "{panel}");
+    assert!(!page.contains("未実装") && !panel.contains("未実装"));
+    // 差分を選ぶと、色分けではなく差分を見せる。
+    let main_only = ui.page("/map");
+    assert!(main_only.contains("href=\"/map?color=code\">進み具合</a>"));
+    assert!(!main_only.contains("code-both"));
+}
+
+// owldex-test: ui.outline
+#[test]
+fn 正本全体を一覧で開き_本文を項目ごとに取る() {
+    let main = repo("outline");
+    let ui = Ui::start(&main);
+    let page = ui.page("/outline");
+    assert!(
+        page.contains("aria-current=\"page\" href=\"/outline\">一覧</a>"),
+        "{page}"
+    );
+    assert!(ui.page("/map").contains("href=\"/outline\">一覧</a>"));
+    let main_part = between(&page, "<main id=\"main\">", "</main>");
+    // ノードは閉じておき、見出しだけを置く。本文は開いたときに取る。
+    assert!(
+        main_part.contains("<details class=\"node\" id=\"node:a\">"),
+        "{main_part}"
+    );
+    let item = between(main_part, "id=\"item:a.one\"", "</details>");
+    assert!(item.contains("一つめ"), "{item}");
+    assert!(
+        item.contains("href=\"/specs/a/index.adoc#a.one\""),
+        "{item}"
+    );
+    assert!(!main_part.contains("最初の文。"), "{main_part}");
+    let url = item.split("data-part-url=\"").nth(1).unwrap();
+    let url = url.split('"').next().unwrap();
+    let body = ui.page(url);
+    assert!(body.contains("最初の文。次の文。"), "{body}");
+    assert!(!body.contains("<main"), "{body}");
+    // 本文の xref は、一覧の中の項目へ移る。
+    let body = ui.page("/outline?item=a/design.adoc");
+    assert!(body.contains("href=\"/outline#item:a.one\""), "{body}");
+    assert!(!main_part.contains("変わっていない"), "{main_part}");
+}
+
+// owldex-test: ui.outline
+#[test]
+fn 一覧で差分を見て_題だけの変更や消えた文書や見た目に出ない変更も漏らさない() {
+    let main = repo("outline-diff");
+    let specs = main.join("docs/specs");
+    let write = |path: &str, text: &str| {
+        std::fs::create_dir_all(specs.join(path).parent().unwrap()).unwrap();
+        std::fs::write(specs.join(path), text).unwrap();
+    };
+    write("t/index.adoc", "= 題\n:description: 古い説明\n\n文。\n");
+    write(
+        "c/index.adoc",
+        "= 注\n:description: 注\n\n// 古い注\n文。\n",
+    );
+    write(
+        "g/index.adoc",
+        "= 消す\n:description: 消す\n\n== 要件\n\n[[g.one]]消える要件::\n消える文。\n",
+    );
+    git(&main, &["add", "-A"]);
+    git(&main, &["commit", "-q", "-m", "old"]);
+    git(&main, &["remote", "add", "origin", "."]);
+    git(&main, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    write("t/index.adoc", "= 題\n:description: 新しい説明\n\n文。\n");
+    write(
+        "c/index.adoc",
+        "= 注\n:description: 注\n\n// 新しい注\n文。\n",
+    );
+    std::fs::remove_dir_all(specs.join("g")).unwrap();
+    let doc = specs.join("a/index.adoc");
+    let text = std::fs::read_to_string(&doc).unwrap();
+    std::fs::write(
+        &doc,
+        text.replace("最初の文。", "最初の新しい文。")
+            .replace("== 表示", "[[a.three]]三つめ::\n足した文。\n\n== 表示"),
+    )
+    .unwrap();
+    let ui = Ui::start(&main);
+    let page = ui.page("/outline?diff=origin/main");
+    let page = between(&page, "<main id=\"main\">", "</main>");
+    for want in [
+        "<span class=\"added\">増えた要件<b>1</b></span>",
+        "<span class=\"modified\">変わった要件<b>1</b></span>",
+        "<span class=\"gone\">消えた要件<b>1</b></span>",
+        // 変わった段落と、増えた要件の全文は、その場で示す。
+        "最初の<ins>新しい</ins>文。",
+        "足した文。",
+        "消える文。",
+        "文書の説明: <del>古い説明</del> <ins>新しい説明</ins>",
+        "注: 見た目に出ない変更がある。",
+        "id=\"review:a/design.adoc\"",
+    ] {
+        assert!(page.contains(want), "{want}\n{page}");
+    }
+    let one = page.find("id=\"item:a.one\" open").unwrap();
+    // 変わっていない要件は、数を示した折りたたみの中に置く。
+    let rest = page.find("id=\"rest:a\"").unwrap();
+    assert!(one < rest && rest < page.find("id=\"item:a.two\"").unwrap());
+    assert!(!page.contains("id=\"rest:a\" open"), "{page}");
+    // 本文のリンクは比べる相手で変わるので、変わっていない項目も、差分に切り替えたら取り直す。
+    let version = |page: &str| {
+        let item = between(page, "id=\"item:a.two\"", "</details>").to_string();
+        let v = item.split("data-version=\"").nth(1).unwrap();
+        v.split('"').next().unwrap().to_string()
+    };
+    assert_ne!(version(page), version(&ui.page("/outline")));
+    // 差分のまま、変わった要件の全文を取れる。
+    let body = ui.page("/outline?diff=origin/main&item=a.one");
+    assert!(body.contains("<ins>新しい</ins>"), "{body}");
+}
+
+// owldex-test: ui.outline
+// owldex-test: ui.map-diff
+#[test]
+fn ほかの文書へ移っただけの要件を変わったものとせず_ノードは親のすぐ下に並べる() {
+    let main = repo("outline-move");
+    let specs = main.join("docs/specs");
+    let write = |path: &str, text: &str| {
+        std::fs::create_dir_all(specs.join(path).parent().unwrap()).unwrap();
+        std::fs::write(specs.join(path), text).unwrap();
+    };
+    let link = "== まとめ\n\n=== 中\n\n文。\n\n== 案内\n\nxref:#_まとめ[まとめ] を見る。\n";
+    write("m/index.adoc", &format!("= M\n:description: M\n\n{link}"));
+    write("m-kit/index.adoc", "= KIT\n:description: K\n\n文。\n");
+    write("m/sub/index.adoc", "= SUB\n:description: S\n\n文。\n");
+    let moved = |one: &str, two: &str| {
+        format!(
+            "\n== 要件\n\n[[m.one]]移る要件::\nxref:{one}[一つめ] と xref:{two}[もう一方]。\n\n[[m.two]]一緒に移る要件::\n文。\n"
+        )
+    };
+    // ノードごと移すときは、節や図へのリンクの書き方は変わらない。
+    let whole = "= W\n:description: W\n\n== 要件\n\n[[w.one]]節を指す要件::\nxref:#_補足[補足] と xref:design.adoc#_作り[作り]。\n\n[[w.two]]図のある要件::\n+\nimage::x.png[図]\n\n== 補足\n\n文。\n";
+    write("w-old/index.adoc", whole);
+    write(
+        "w-old/design.adoc",
+        "= 作り\n:description: W\n\n== 作り\n\n文。\n",
+    );
+    let head = "= SUB\n:description: S\n\n文。\n";
+    write(
+        "m/sub/index.adoc",
+        &format!("{head}{}", moved("../../a/index.adoc#a.one", "#m.two")),
+    );
+    git(&main, &["add", "-A"]);
+    git(&main, &["commit", "-q", "-m", "old"]);
+    git(&main, &["remote", "add", "origin", "."]);
+    git(&main, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    write("m/sub/index.adoc", head);
+    std::fs::rename(specs.join("w-old"), specs.join("w-new")).unwrap();
+    write(
+        "m/moved.adoc",
+        &format!(
+            "= 移した先\n:description: M\n{}",
+            moved("../a/index.adoc#a.one", "#m.two")
+        ),
+    );
+    let ui = Ui::start(&main);
+    let page = ui.page("/outline?diff=origin/main");
+    for kind in ["増えた", "変わった", "消えた"] {
+        assert!(
+            page.contains(&format!("{kind}要件<b>0</b>")),
+            "{kind}\n{page}"
+        );
+    }
+    let page = ui.page("/outline");
+    let at = |id: &str| page.find(&format!("id=\"node:{id}\"")).unwrap();
+    assert!(at("m") < at("m/sub") && at("m/sub") < at("m-kit"), "{page}");
+    // 一覧の項目にならない見出しへのリンクは、文書で開く。
+    let body = ui.page(&format!("/outline?item=m/index.adoc%23{}", enc("_案内")));
+    assert!(
+        body.contains("href=\"/specs/m/index.adoc#_まとめ\""),
+        "{body}"
+    );
+}
+
+// owldex-test: ui.map
+#[test]
+fn 正本が空でも地図を開ける() {
+    let main = git_repo("ui", "map-empty");
+    std::fs::remove_dir_all(main.join("docs/specs")).unwrap();
+    let ui = Ui::start(&main);
+    assert!(ui.page("/map").contains("まだ要件も節もない"));
+    assert!(ui.page("/outline").contains("まだ要件も節もない"));
 }

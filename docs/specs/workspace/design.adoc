@@ -176,6 +176,9 @@ submodule の中のパスを git が無視するかは、その submodule の中
 |比べる相手の版のファイル（差分の表示）
 |`git show <ref>:<パス>`
 
+|比べる相手の版にある正本の文書の一覧（地図の差分）
+|`git ls-tree -r --name-only <ref> -- docs/specs/`
+
 |push していない変更
 |`git rev-list @{u}..HEAD` と `git diff @{u}...HEAD -- docs/`
 |===

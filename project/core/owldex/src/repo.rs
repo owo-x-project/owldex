@@ -247,6 +247,34 @@ pub fn show(root: &Path, rev: &str, path: &str) -> Option<String> {
     Some(String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n"))
 }
 
+/// `rev` の版で、`dir` の下にあるファイル。worktree の直下からのパス。
+pub fn files_at(root: &Path, rev: &str, dir: &str) -> Vec<String> {
+    let out = Command::new("git")
+        .args([
+            "ls-tree",
+            "-r",
+            "-z",
+            "--name-only",
+            "--full-tree",
+            rev,
+            "--",
+        ])
+        .arg(format!("{dir}/"))
+        .current_dir(root)
+        .stderr(Stdio::null())
+        .output();
+    out.ok()
+        .filter(|o| o.status.success())
+        .map(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .split('\0')
+                .filter(|p| !p.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// `rev` が指すものがあるか（`git show <rev>:` で木を読めるか）。
 pub fn has_rev(root: &Path, rev: &str) -> bool {
     Command::new("git")

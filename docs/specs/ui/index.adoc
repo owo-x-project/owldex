@@ -9,6 +9,7 @@
 
 * 画面のどこに何があるか: xref:design.adoc#screen[画面]
 * URL は何を表すか: xref:design.adoc#url[URL]
+* 正本全体と変更を一目で見るには: xref:design.adoc#map[正本全体は、地図と一覧で見せる]
 * 差分をどう見るか: xref:design.adoc#diff[差分は、描画した文書の上か、ソースで見せる]
 * ファイルが変わったら表示はどうなるか: xref:design.adoc#partial-update[移動と更新では、変わる所だけを差し替える]
 * UI から何を書き出せるか: xref:design.adoc#export[書き出しは小窓で形式と対象を選び、ダウンロードで渡す]

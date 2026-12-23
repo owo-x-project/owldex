@@ -51,6 +51,20 @@ function setup() {
 }
 const url = name => 'http://localhost/specs/' + name;
 
+test('地図の点を選んでも、地図ではなく右のパネルだけを読み込み中にする', async () => {
+  const x = setup();
+  const map = 'http://localhost/map';
+  const first = x.navigate(map, { push: true });
+  x.reply(0, 'map');
+  await first;
+  x.animations.length = 0;
+  const select = x.navigate(map + '?at=a.one', { push: true });
+  assert.deepEqual([...x.busy], ['panel']);
+  x.reply(1, 'map');
+  await select;
+  assert.deepEqual(x.animations, ['panel']);
+});
+
 test('先読み中のリクエストをクリック時に再利用する', async () => {
   const x = setup();
   x.load(url('a'));

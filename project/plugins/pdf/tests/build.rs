@@ -116,6 +116,15 @@ fn sample() -> Vec<Doc> {
         },
         text("。"),
     ])];
+    // 「Typst」の後ろと、文の終わりの前に脚注を付ける。
+    let source = |s: &str| {
+        vec![Run {
+            text: s.to_string(),
+            link: Some(Link::Url(format!("https://example.com/{s}"))),
+            ..Run::default()
+        }]
+    };
+    req.children[0].footnotes = vec![(2, source("a")), (8, source("b"))];
     let mut dlist = Block::new(Kind::DescriptionList);
     dlist.children = vec![req];
 
@@ -205,6 +214,7 @@ fn sample() -> Vec<Doc> {
 
 // owldex-test: plugins.pdf.typst
 // owldex-test: plugins.pdf.blocks
+// owldex-test: plugins.pdf.footnotes
 // owldex-test: plugins.pdf.plugin-views
 // owldex-test: plugins.pdf.same-output
 #[test]
@@ -234,10 +244,14 @@ fn 文書モデルを作って_同梱のテンプレートで_pdf_に組む() {
     assert_eq!(blocks["label"], "docs/specs/a/index.adoc#a.typst");
     let runs = &blocks["blocks"][0]["runs"];
     // 同じ PDF の中の文書はリンクにし、外のものは文字のまま残す。
-    assert_eq!(runs[2]["s"], " で組み、本体には組み込まない。詳しくは");
-    assert_eq!(runs[3]["label"], "docs/specs/a/design.adoc");
-    assert!(runs[5].get("label").is_none());
-    assert_eq!(runs[7]["url"], "https://typst.app/");
+    assert_eq!(runs[3]["s"], " で組み、本体には組み込まない。詳しくは");
+    assert_eq!(runs[4]["label"], "docs/specs/a/design.adoc");
+    assert!(runs[6].get("label").is_none());
+    assert_eq!(runs[8]["url"], "https://typst.app/");
+    // 脚注は、付いた位置に挟む。
+    assert_eq!(runs[2]["note"][0]["url"], "https://example.com/a");
+    assert_eq!(runs[9]["note"][0]["s"], "b");
+    assert_eq!(runs[10]["s"], "。");
 
     let design = &json["docs"][1]["blocks"][0];
     assert_eq!(design["label"], "docs/specs/a/design.adoc#_host_の口");

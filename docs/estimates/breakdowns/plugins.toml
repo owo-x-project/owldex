@@ -10,6 +10,10 @@ format = 1
 note = "JSONL の 1 行の形と、ノードごとのファイル"
 format = 1
 
+["plugins.decisions.sources"]
+note = "sources の読み取りと形の検査、理由の末尾の印"
+rule = 1
+
 ["plugins.decisions.no-conflict"]
 note = ".gitattributes に merge=union を書く"
 
@@ -141,6 +145,10 @@ mechanism = 1
 ["plugins.pdf.blocks"]
 note = "要件、表、ソース、相互参照のリンクをテンプレートで組む"
 mechanism = 1
+
+["plugins.pdf.footnotes"]
+note = "脚注を文書モデルで渡し、ページの下に組む"
+small-mechanism = 1
 
 ["plugins.pdf.plugin-views"]
 note = "ほかのプラグインの表示を受け取り、図、表、注にして入れる"

@@ -62,6 +62,8 @@ pub struct Block {
     pub term: Vec<Run>,
     pub attributes: Vec<(String, String)>,
     pub content: Vec<Run>,
+    /// `content` に付いた脚注。何個目の一続きの後ろに付くかと、中身
+    pub footnotes: Vec<(usize, Vec<Run>)>,
     pub source: String,
     pub macro_name: Option<String>,
     pub target: Option<String>,
@@ -79,6 +81,7 @@ impl Block {
             term: vec![],
             attributes: vec![],
             content: vec![],
+            footnotes: vec![],
             source: String::new(),
             macro_name: None,
             target: None,
@@ -312,6 +315,9 @@ pub struct OutRun {
     pub url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    /// 脚注の中身。あれば `s` は空で、その位置に番号を置き、中身をページの下に組む
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<Vec<OutRun>>,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -527,9 +533,7 @@ impl Builder<'_> {
                 label: Some(format!("{}#{}", self.doc, section_id(b))),
                 blocks: self.blocks(&b.children, level + 1),
             },
-            Kind::Paragraph => Out::Para {
-                runs: self.runs(&b.content),
-            },
+            Kind::Paragraph => Out::Para { runs: self.text(b) },
             Kind::UnorderedList | Kind::OrderedList => {
                 let items = b.children.iter().map(|i| self.item(i, level)).collect();
                 if b.kind == Kind::UnorderedList {
@@ -573,9 +577,7 @@ impl Builder<'_> {
             Kind::Admonition => {
                 let mut blocks = vec![];
                 if !b.content.is_empty() {
-                    blocks.push(Out::Para {
-                        runs: self.runs(&b.content),
-                    });
+                    blocks.push(Out::Para { runs: self.text(b) });
                 }
                 blocks.extend(self.blocks(&b.children, level));
                 Out::Admonition {
@@ -586,9 +588,7 @@ impl Builder<'_> {
             Kind::Quote | Kind::Example | Kind::Sidebar | Kind::Open | Kind::Other => {
                 let mut blocks = vec![];
                 if !b.content.is_empty() {
-                    blocks.push(Out::Para {
-                        runs: self.runs(&b.content),
-                    });
+                    blocks.push(Out::Para { runs: self.text(b) });
                 }
                 blocks.extend(self.blocks(&b.children, level));
                 if blocks.is_empty() && b.source.is_empty() {
@@ -623,7 +623,7 @@ impl Builder<'_> {
         let mut out = vec![];
         if !item.content.is_empty() {
             out.push(Out::Para {
-                runs: self.runs(&item.content),
+                runs: self.text(item),
             });
         }
         out.extend(self.blocks(&item.children, level));
@@ -640,9 +640,7 @@ impl Builder<'_> {
                     .iter()
                     .map(|c| {
                         let mut blocks = if c.children.is_empty() {
-                            vec![Out::Para {
-                                runs: self.runs(&c.content),
-                            }]
+                            vec![Out::Para { runs: self.text(c) }]
                         } else {
                             self.blocks(&c.children, 1)
                         };
@@ -768,9 +766,29 @@ impl Builder<'_> {
         path
     }
 
+    // owldex-impl: plugins.pdf.footnotes
+    /// ブロックの文に、脚注を付いた位置で挟んだもの。
+    fn text(&self, b: &Block) -> Vec<OutRun> {
+        let mut out = self.raw_runs(&b.content);
+        for (after, body) in b.footnotes.iter().rev() {
+            let note = OutRun {
+                note: Some(self.runs(body)),
+                ..OutRun::default()
+            };
+            out.insert((*after).min(out.len()), note);
+        }
+        join_lines(&mut out);
+        out
+    }
+
     fn runs(&self, runs: &[Run]) -> Vec<OutRun> {
-        let mut out: Vec<OutRun> = runs
-            .iter()
+        let mut out = self.raw_runs(runs);
+        join_lines(&mut out);
+        out
+    }
+
+    fn raw_runs(&self, runs: &[Run]) -> Vec<OutRun> {
+        runs.iter()
             .map(|r| {
                 let (url, label) = match &r.link {
                     Some(Link::Url(u)) => (Some(u.clone()), None),
@@ -794,11 +812,10 @@ impl Builder<'_> {
                     brk: false,
                     url,
                     label,
+                    note: None,
                 }
             })
-            .collect();
-        join_lines(&mut out);
-        out
+            .collect()
     }
 }
 

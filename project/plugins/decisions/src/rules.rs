@@ -9,7 +9,7 @@ pub const DECISIONS_DIR: &str = "docs/decisions";
 pub const SPECS_DIR: &str = "docs/specs";
 
 /// 検査の規則の名前と説明。manifest でもこの一覧を申告する。
-pub const RULES: [(&str, &str); 2] = [
+pub const RULES: [(&str, &str); 3] = [
     (
         "about-target",
         "about の指す文書が docs/specs/ にあり、# の後ろの ID がその文書にある",
@@ -18,7 +18,52 @@ pub const RULES: [(&str, &str); 2] = [
         "duplicate-id",
         "id が docs/decisions/ のすべての記録の中で一意である",
     ),
+    (
+        "source-form",
+        "sources を書くなら、title と http か https の url だけを持つオブジェクトの並びである",
+    ),
 ];
+
+/// 理由の裏付けになる外の資料。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Source {
+    pub title: String,
+    pub url: String,
+}
+
+/// 記録の `sources` を読む。書いていなければ空とし、形が決まりどおりでなければ、その説明を返す。
+pub fn sources(record: &serde_json::Value) -> Result<Vec<Source>, &'static str> {
+    let Some(value) = record.get("sources") else {
+        return Ok(vec![]);
+    };
+    let list = value
+        .as_array()
+        .filter(|l| !l.is_empty())
+        .ok_or("`sources` は 1 件以上の並びにする。資料がなければ `sources` を書かない")?;
+    list.iter()
+        .map(|s| {
+            let field = |k: &str| {
+                s.get(k)
+                    .and_then(|v| v.as_str())
+                    .filter(|v| !v.trim().is_empty())
+            };
+            let (Some(title), Some(url), Some(2)) = (
+                field("title"),
+                field("url"),
+                s.as_object().map(serde_json::Map::len),
+            ) else {
+                return Err("`sources` の 1 件は、文字列の `title` と `url` だけを持つ形にする");
+            };
+            if !(url.starts_with("https://") || url.starts_with("http://")) {
+                return Err("`sources` の `url` は `https://` か `http://` で始める");
+            }
+            Ok(Source {
+                title: title.to_string(),
+                url: url.to_string(),
+            })
+        })
+        .collect()
+}
 
 /// 正本の文書と ID を引く口。wasm では host に問い合わせ、テストでは手で作る。
 pub trait Specs {
@@ -125,9 +170,17 @@ pub fn check(files: &[(String, String)], specs: &dyn Specs) -> Vec<Finding> {
                     message,
                 });
             }
-            let id = serde_json::from_str::<serde_json::Value>(line)
-                .ok()
-                .and_then(|v| v.get("id").and_then(|id| id.as_str()).map(str::to_string));
+            let value = serde_json::from_str::<serde_json::Value>(line).ok();
+            if let Some(Err(message)) = value.as_ref().map(sources) {
+                out.push(Finding {
+                    path: path.clone(),
+                    line: i as u32 + 1,
+                    column: value_column(line, "sources"),
+                    rule: "source-form",
+                    message: message.to_string(),
+                });
+            }
+            let id = value.and_then(|v| v.get("id").and_then(|id| id.as_str()).map(str::to_string));
             if let Some(id) = id {
                 match first.get(&id) {
                     Some((at, at_line)) => out.push(Finding {

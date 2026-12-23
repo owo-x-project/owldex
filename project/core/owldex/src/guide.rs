@@ -23,7 +23,7 @@ struct Guide {
 }
 
 // tag::guides[]
-const GUIDES: [Guide; 3] = [
+const GUIDES: [Guide; 4] = [
     Guide {
         when: "正本を書く・直すとき",
         name: "conventions",
@@ -40,6 +40,12 @@ const GUIDES: [Guide; 3] = [
         when: "ユーザーに伝えるとき",
         name: "conversation",
         content: CONVERSATION,
+        indexed: false,
+    },
+    Guide {
+        when: "根拠のリンクを添える・直すとき",
+        name: "evidence",
+        content: EVIDENCE,
         indexed: false,
     },
 ];
@@ -61,6 +67,7 @@ const CONVENTIONS: &str = r#"正本は `docs/specs/` に AsciiDoc で書く。�
 - 一見おかしく見える決まりや、変えると困る決まりには、今も効いている理由を「〜ため」と添える。理由は経緯ではない
 - 見出しの言い換え、どの製品にも言える心がけ（「使いやすくする」など）、コードを読めば分かる細部は書かない
 - 決まっていない値や条件を推測で埋めない。ユーザーに確かめる
+- 外部の製品・規格・サービスの事実に頼る記述には、公式の文書などへのリンクを根拠として積極的に添える。必須ではなく、裏付けを確かめたページがなければ添えない。添える・直すときは owldex://guide/evidence を読む
 - コードの細部を見せたいときは、書き写さず、コードの中のタグで囲んだ範囲を `include::<相対パス>[tag=<名前>]` で示す。include の先は worktree の中のファイルにする
 
 見つけやすくすること
@@ -160,6 +167,47 @@ const CONVERSATION: &str = r#"ユーザーに伝えるときは、人が読ん�
 - ユーザーが自分から識別子を挙げたときと、ツールの引数に渡すときは使ってよい
 - 日本語で伝えるときは、英語を安直に直訳した言い回しを使わない"#;
 // end::conversation[]
+
+// tag::evidence[]
+const EVIDENCE: &str = r#"根拠は、外部の製品・規格・サービスの事実に頼る記述に添える、公式の文書などへのリンク。必須ではない。当てはまる記述を書く・直すときは、資料を探し、裏付けが取れたら積極的に添える
+
+添える記述
+- 外部の製品やサービスの仕様、制限、既定の値（API の回数の上限、待ち時間、対応する版など）
+- 規格や法令の決まり
+- OS やライブラリの性質のために選んだ作り方と、採らなかった案の理由
+
+添えない記述
+- 自分たちで合意した決まり。根拠は合意そのもので、外部のページは裏付けにならない
+- 測った結果とユーザーの決定。外部の資料がないので、理由を文章で書く
+- ソースコードで分かること。コードと要件は `owldex-impl:` と `owldex-test:` のコメントで結び付いている
+- 一般に知られた考え方。リンクが飾りになり、確かめるべき根拠が埋もれる
+
+資料の選び方
+- 実際に開いて読み、その記述を裏付けていると確かめたページだけを添える。記憶や検索結果の要約から URL を書かない
+- 公式の文書、規格の本文、公式のリリースノートや issue などの一次情報を選ぶ。個人の記事、質問サイト、まとめ、AI の回答は使わない
+- 記述に当たる節を、アンカーの付いた URL で指す。トップページや目次を指さない
+- 版ごとに中身が変わる文書は、使っている版に固定した URL があればそれを選ぶ
+- 1 つの記述に 1 つを基本とし、裏付ける事実が分かれるときだけ増やす
+- 裏付ける資料が見つからなければ添えない。似た話題のページで代えない。資料と記述が食い違ったら、どちらかに黙って合わせず、ユーザーに伝える
+
+書き方
+- 事実、値、理由は本文に書き、リンクで代えない。リンクが切れても本文だけで分かるようにする
+- リンクの文字は資料の題にする。「こちら」や URL にしない。題の `[` と `]` は省く
+- AsciiDoc の文書では、裏付ける文の末尾の句点の前に、脚注で添える。見出しと用語の名前には付けない
+- 1 か所に複数の資料を添えるときは、1 つの脚注の中に `, `（半角のコンマと空白）で並べる。「、」でつなぐと、後ろのリンクがリンクにならない
+- 取捨選択の記録では、脚注ではなく `sources` に書く
+- 資料を確かめた日は正本に書かない
+
+```asciidoc
+// 1 つ
+認証した呼び出しは 1 時間に 5,000 回までとするfootnote:[https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api[Rate limits for the REST API]]。
+
+// 複数
+……とするfootnote:[https://example.com/a#limits[資料 A], https://example.com/b#errors[資料 B]]。
+```
+
+根拠のある記述を直すときは、リンク先を開き直し、直した後の記述も裏付けているかを確かめる。裏付けなくなったリンクは、差し替えるか消す"#;
+// end::evidence[]
 
 // tag::code[]
 const CODE: &str = r#"要件を実装するコードとテストのコードから、その要件をコメントで指す
@@ -342,6 +390,26 @@ pub fn index_for<'a>(
 #[cfg(test)]
 mod hook_tests {
     use super::*;
+
+    // owldex-test: lite.skills
+    // owldex-test: conventions.evidence
+    #[test]
+    fn 根拠の書き方は_軽い版の_references_と同じ中身にする() {
+        let project = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        for skill in [
+            "claude-code-lite/skills/specs",
+            "plugins/decisions/lite/skills/decisions",
+            "plugins/wiki/lite/skills/wiki",
+        ] {
+            let path = project.join(skill).join("references/evidence.md");
+            assert_eq!(
+                std::fs::read_to_string(&path).unwrap(),
+                format!("{EVIDENCE}\n"),
+                "{skill}"
+            );
+        }
+        assert!(CONVENTIONS.contains("owldex://guide/evidence"));
+    }
 
     #[test]
     fn 長い案内は全体のリソースを案内する() {

@@ -256,6 +256,11 @@ fn block(b: &host::Block) -> Block {
             .map(|a| (a.name, a.value))
             .collect(),
         content: runs(b.content()),
+        footnotes: b
+            .footnotes()
+            .into_iter()
+            .map(|f| (f.after as usize, runs(f.body)))
+            .collect(),
         source: b.source(),
         macro_name: b.macro_name(),
         target: b.target(),

@@ -148,7 +148,8 @@ include::../../../project/core/owldex/src/daemon/tools.rs[tag=tools]
 include::../../../project/core/owldex/src/guide.rs[tag=pending]
 ----
 
-Claude Code のフックの `additionalContext` に収めるため、UTF-16 の単位で 9,000 を超える案内は本体の案内と `owldex://guide/index` を読む指示に替える。本体の案内も収まらなければ固定の MCP 指示文を返す。
+Claude Code は、フックの `additionalContext` が 10,000 字を超えると、中身をファイルに移して冒頭だけを AI に渡すfootnote:[https://code.claude.com/docs/en/hooks#json-output[Hooks reference: JSON output]]。
+これに収めるため、UTF-16 の単位で 9,000 を超える案内は本体の案内と `owldex://guide/index` を読む指示に替える。本体の案内も収まらなければ固定の MCP 指示文を返す。
 案内を省く場合も、リソースから全体を読める。宣言するプラグインの数や、個別の案内の長さは制限しない。
 
 本体の要約は、owldex の概要と、どの作業でも守るルールだけとし、ルールには読むリソースを添える。
@@ -179,6 +180,14 @@ include::../../../project/core/owldex/src/guide.rs[tag=conventions]
 [source,rust]
 ----
 include::../../../project/core/owldex/src/guide.rs[tag=conversation]
+----
+
+`owldex://guide/evidence` の中身は、xref:../conventions/index.adoc#conventions.evidence[根拠の添え方] を AI 向けに詳しく書いた、次の文面とする。
+毎回は要らないのでインデクスには載せず、正本、取捨選択の記録、wiki の書き方から指して読ませる。
+
+[source,rust]
+----
+include::../../../project/core/owldex/src/guide.rs[tag=evidence]
 ----
 
 `owldex://guide/code` の中身は、次の文面とする。
@@ -282,6 +291,6 @@ module は次のように動く。
 プラグインのコマンドは MCP のツールにだけ出し、人が打つコマンドにはしない。
 人はプラグインの表示を UI で見る。
 
-人が打つ `owldex` は、Claude Code が Bash の `PATH` に足すプラグインの `bin/` の起動スクリプトで動き、owldex は人の `PATH` を書き換えない。
+人が打つ `owldex` は、Claude Code が Bash の `PATH` に足すプラグインの `bin/` の起動スクリプトで動きfootnote:[https://code.claude.com/docs/en/plugins/manifest-reference#standard-layout[Plugin manifest reference: Standard layout]]、owldex は人の `PATH` を書き換えない。
 
 満たす要件: xref:requirements.adoc#claude-code.human-cli[人は Claude Code の中から owldex を打てる]

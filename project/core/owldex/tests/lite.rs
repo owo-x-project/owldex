@@ -216,6 +216,55 @@ fn 作業計画の軽い版はファイル名と待つ先と見出しを示す()
 }
 
 // owldex-test: lite.check
+// owldex-test: plugins.decisions.sources
+#[test]
+fn 取捨選択の記録の軽い版は_sources_の形を示す() {
+    let record = |id: &str, sources: &str| {
+        format!(
+            r#"{{"id": "{id}", "about": "index.adoc", "sources": {sources}, "rejected": "r", "reason": "y"}}"#
+        )
+    };
+    let text = [
+        record(
+            "ok",
+            r#"[{"title": "t, ]}", "url": "https://e.com"}, {"url":"http://e.com/a","title":"u"}]"#,
+        ),
+        record("empty", "[]"),
+        record("text", r#""https://e.com""#),
+        record("no-title", r#"[{"url": "https://e.com"}]"#),
+        record(
+            "extra",
+            r#"[{"title": "t", "url": "https://e.com", "date": "x"}]"#,
+        ),
+        record("scheme", r#"[{"title": "t", "url": "docs/a.md"}]"#),
+        record("open", r#"[{"title": "t""#),
+    ]
+    .join("\n");
+    let root = repo(
+        "sources",
+        &[
+            ("docs/specs/index.adoc", "= A\n"),
+            ("docs/decisions/index.jsonl", &text),
+        ],
+    );
+    let (code, lines) = check("plugins/decisions/lite/scripts/check.sh", &root);
+    assert_eq!(code, 1);
+    let form = "error[decisions/source-form]: `sources` の 1 件は、文字列の `title` と `url` だけを持つ形にする";
+    let list = "error[decisions/source-form]: `sources` は 1 件以上の並びにする。資料がなければ `sources` を書かない";
+    assert_eq!(
+        lines,
+        [
+            format!("docs/decisions/index.jsonl:2: {list}"),
+            format!("docs/decisions/index.jsonl:3: {list}"),
+            format!("docs/decisions/index.jsonl:4: {form}"),
+            format!("docs/decisions/index.jsonl:5: {form}"),
+            "docs/decisions/index.jsonl:6: error[decisions/source-form]: `sources` の `url` は `https://` か `http://` で始める".to_string(),
+            "docs/decisions/index.jsonl:7: error[decisions/invalid-record]: `sources` の値を閉じる".to_string(),
+        ]
+    );
+}
+
+// owldex-test: lite.check
 #[test]
 fn 取捨選択の記録の軽い版は形と_id_と行き先を示す() {
     let root = repo(

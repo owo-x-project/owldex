@@ -163,3 +163,36 @@ fn ほかのファイルにもある_id_を後から出た方の位置で示す(
         )]
     );
 }
+
+// owldex-test: plugins.decisions.sources
+// owldex-test: plugins.decisions.check
+#[test]
+fn sources_は書かなくてよく_書くなら題と_url_だけにする() {
+    let record = |id: &str, sources: &str| {
+        format!(
+            r#"{{"id": "{id}", "about": "index.adoc", "rejected": "r", "reason": "y", "sources": {sources}}}"#
+        )
+    };
+    let text = [
+        line("none", "index.adoc"),
+        record("ok", r#"[{"title": "t", "url": "https://e.com"}]"#),
+        record("empty", "[]"),
+        record("text", r#""https://e.com""#),
+        record("no-title", r#"[{"url": "https://e.com"}]"#),
+        record(
+            "extra",
+            r#"[{"title": "t", "url": "https://e.com", "date": "x"}]"#,
+        ),
+        record("scheme", r#"[{"title": "t", "url": "docs/a.md"}]"#),
+    ]
+    .join("\n");
+    let found = check(
+        &[("docs/decisions/index.jsonl".to_string(), text)],
+        &specs(),
+    );
+    let at: Vec<_> = found.iter().map(|f| (f.rule, f.line)).collect();
+    assert_eq!(
+        at,
+        [3, 4, 5, 6, 7].map(|line| ("source-form", line)).to_vec()
+    );
+}

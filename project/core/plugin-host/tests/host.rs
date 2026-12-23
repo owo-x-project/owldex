@@ -99,7 +99,7 @@ fn 文書の木を決まった種類のブロックと平らにした文で渡�
             "      BlockKind::DescriptionItem 9:1-12:48 term=最初の要件",
             "        BlockKind::Paragraph 10:1-10:9 content=本文の 1 行目。",
             "        BlockKind::Paragraph 12:1-12:48 content=本文の 2 行目は [設計](xref:docs/specs/design.adoc#probe.anchor) を指す。",
-            "  BlockKind::Section 14:1-36:29 title=表示",
+            "  BlockKind::Section 14:1-36:41 title=表示",
             "    BlockKind::Image 16:1-16:23 target=refund.flow.d2",
             // 登録した名前のマクロだけをブロックのマクロにし、ほかは段落のままにする。
             "    BlockKind::BlockMacro 18:1-18:25 macro=api-index target= @tag=a @2=b c",
@@ -112,9 +112,9 @@ fn 文書の木を決まった種類のブロックと平らにした文で渡�
             "        BlockKind::TableCell 27:2-27:2 content=a",
             "        BlockKind::TableCell 28:2-28:4 content=*b*",
             r#"    BlockKind::Listing 31:1-34:4 source="fn main() {}" @1=source @2=rust"#,
-            "    BlockKind::UnorderedList 36:1-36:29",
-            "      BlockKind::ListItem 36:1-36:29",
-            "        BlockKind::Paragraph 36:3-36:29 content=項目 [リンク](https://example.com)",
+            "    BlockKind::UnorderedList 36:1-36:41",
+            "      BlockKind::ListItem 36:1-36:41",
+            "        BlockKind::Paragraph 36:3-36:41 content=項目 [リンク](https://example.com) footnote@2=注",
         ]
     );
     assert_eq!(

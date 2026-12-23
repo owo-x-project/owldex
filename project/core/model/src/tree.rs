@@ -1,6 +1,8 @@
 //! プラグインに渡す文書の木。asciidoc-parser の型に合わせず、決まった種類のブロックと、
 //! 平らにした文の一続きで表す。
 
+use std::{cell::RefCell, collections::BTreeMap};
+
 use asciidoc_parser::{
     Document as AdocDocument, HasSpan, Span,
     blocks::{
@@ -70,6 +72,14 @@ pub struct InlineRun {
     pub link: Option<Link>,
 }
 
+/// 文に付いた脚注。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Footnote {
+    /// `content` の先頭から何個目の一続きの後ろに付くか
+    pub after: usize,
+    pub body: Vec<InlineRun>,
+}
+
 /// 1 つのブロック。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Block {
@@ -81,6 +91,8 @@ pub struct Block {
     pub term: Vec<InlineRun>,
     pub attributes: Vec<(String, String)>,
     pub content: Vec<InlineRun>,
+    /// `content` に付いた脚注。付いた順に並べる
+    pub footnotes: Vec<Footnote>,
     pub source: String,
     pub macro_name: Option<String>,
     pub target: Option<String>,
@@ -98,6 +110,7 @@ impl Block {
             term: vec![],
             attributes: vec![],
             content: vec![],
+            footnotes: vec![],
             source: String::new(),
             macro_name: None,
             target: None,
@@ -135,6 +148,7 @@ pub fn build(doc: &Document, macros: &[String]) -> Tree {
         doc,
         macros,
         requirements: vec![],
+        footnotes: RefCell::default(),
     };
     let blocks = b.children(adoc.child_blocks());
     let requirements = b.requirements;
@@ -165,6 +179,8 @@ struct Builder<'a, 'src> {
     doc: &'a Document,
     macros: &'a [String],
     requirements: Vec<Requirement>,
+    /// 名前の付いた脚注の中身。`footnote:<名前>[]` で同じ脚注を指せる
+    footnotes: RefCell<BTreeMap<String, Vec<InlineRun>>>,
 }
 
 impl<'a, 'src> Builder<'a, 'src> {
@@ -289,11 +305,12 @@ impl<'a, 'src> Builder<'a, 'src> {
         match block {
             AdocBlock::Simple(s) => match kind {
                 BlockKind::Paragraph => {
-                    out.content = self.runs(s.content().inlines());
+                    self.fill(&mut out, s.content().inlines());
                     let raw = s.content().original().data();
                     if let Some(call) = self.block_macro(raw) {
                         out.kind = BlockKind::BlockMacro;
                         out.content.clear();
+                        out.footnotes.clear();
                         out.macro_name = Some(call.name);
                         out.target = Some(call.target);
                         out.attributes = call.attributes;
@@ -311,13 +328,13 @@ impl<'a, 'src> Builder<'a, 'src> {
                     self.requirement(item.span(), source, &out);
                 }
                 if let Some(inlines) = block.inlines() {
-                    out.content = self.runs(inlines);
+                    self.fill(&mut out, inlines);
                 }
                 out.children = self.children(item.child_blocks());
             }
             AdocBlock::Admonition(a) => {
                 if let Some(content) = a.content() {
-                    out.content = self.runs_of(content);
+                    self.fill(&mut out, content.inlines());
                 }
                 out.children = self.children(block.child_blocks());
             }
@@ -336,7 +353,7 @@ impl<'a, 'src> Builder<'a, 'src> {
                             let mut c = Block::new(BlockKind::TableCell, s, e);
                             match cell.content() {
                                 TableCellContent::Simple(content) => {
-                                    c.content = self.runs_of(content);
+                                    self.fill(&mut c, content.inlines());
                                 }
                                 TableCellContent::AsciiDoc(doc) => {
                                     c.children = self.children(doc.blocks().iter());
@@ -355,7 +372,7 @@ impl<'a, 'src> Builder<'a, 'src> {
             }
             _ => {
                 if let Some(inlines) = block.inlines() {
-                    out.content = self.runs(inlines);
+                    self.fill(&mut out, inlines);
                 }
                 out.children = self.children(block.child_blocks());
             }
@@ -412,10 +429,18 @@ impl<'a, 'src> Builder<'a, 'src> {
         self.runs(content.inlines())
     }
 
+    /// 見出しなどの、脚注を持たない文。脚注は除く。
     fn runs(&self, nodes: &[InlineNode<'_>]) -> Vec<InlineRun> {
-        let mut out = vec![];
+        let mut out = Runs::default();
         self.flatten(nodes, InlineStyle::default(), None, &mut out);
-        out
+        out.finish().0
+    }
+
+    /// ブロックの文と、その脚注を入れる。
+    fn fill(&self, block: &mut Block, nodes: &[InlineNode<'_>]) {
+        let mut out = Runs::default();
+        self.flatten(nodes, InlineStyle::default(), None, &mut out);
+        (block.content, block.footnotes) = out.finish();
     }
 
     fn flatten(
@@ -423,7 +448,7 @@ impl<'a, 'src> Builder<'a, 'src> {
         nodes: &[InlineNode<'_>],
         style: InlineStyle,
         link: Option<&Link>,
-        out: &mut Vec<InlineRun>,
+        out: &mut Runs,
     ) {
         for node in nodes {
             match node {
@@ -482,6 +507,22 @@ impl<'a, 'src> Builder<'a, 'src> {
                         self.flatten(&r.children, style, Some(&to), out);
                     }
                 }
+                InlineNode::Footnote(f) => {
+                    let id = f.id.as_ref().map(ToString::to_string);
+                    let body = if f.is_reference {
+                        id.and_then(|id| self.footnotes.borrow().get(&id).cloned())
+                            .unwrap_or_default()
+                    } else {
+                        let body = self.runs(&f.children);
+                        if let Some(id) = id {
+                            self.footnotes.borrow_mut().insert(id, body.clone());
+                        }
+                        body
+                    };
+                    if !body.is_empty() {
+                        out.footnote(body);
+                    }
+                }
                 _ => {}
             }
         }
@@ -503,19 +544,45 @@ impl<'a, 'src> Builder<'a, 'src> {
     }
 }
 
-/// 前と同じ書式とリンクなら、前の一続きにつなぐ。
-fn push(out: &mut Vec<InlineRun>, text: &str, style: InlineStyle, link: Option<&Link>) {
+/// 集めている途中の、文の一続きと脚注。
+#[derive(Default)]
+struct Runs {
+    runs: Vec<InlineRun>,
+    footnotes: Vec<Footnote>,
+}
+
+impl Runs {
+    /// 脚注を、今の文の終わりに付ける。
+    fn footnote(&mut self, body: Vec<InlineRun>) {
+        self.footnotes.push(Footnote {
+            after: self.runs.len(),
+            body,
+        });
+    }
+
+    fn finish(self) -> (Vec<InlineRun>, Vec<Footnote>) {
+        (self.runs, self.footnotes)
+    }
+}
+
+/// 前と同じ書式とリンクなら、前の一続きにつなぐ。脚注の前後はつながない。
+fn push(out: &mut Runs, text: &str, style: InlineStyle, link: Option<&Link>) {
     if text.is_empty() {
         return;
     }
-    if let Some(last) = out.last_mut()
+    let noted = out
+        .footnotes
+        .last()
+        .is_some_and(|f| f.after == out.runs.len());
+    if !noted
+        && let Some(last) = out.runs.last_mut()
         && last.style == style
         && last.link.as_ref() == link
     {
         last.text.push_str(text);
         return;
     }
-    out.push(InlineRun {
+    out.runs.push(InlineRun {
         text: text.to_string(),
         style,
         link: link.cloned(),
@@ -582,6 +649,36 @@ pub fn parse_attrlist(s: &str) -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn 脚注は付いた位置と中身を添えて_文の一続きから分ける() {
+        let source = "= A\n\n上限は 30 秒footnote:a[https://e.com/x_y#z[題], https://e.com/b[B]]とする。次もfootnote:a[]。\n\n|===\n|中footnote:[注]\n|===\n";
+        let doc = crate::parse::parse_document("index.adoc", source.to_string());
+        let tree = build(&doc, &[]);
+        let p = &tree.blocks[0];
+        let texts: Vec<&str> = p.content.iter().map(|r| r.text.as_str()).collect();
+        assert_eq!(texts, ["上限は 30 秒", "とする。次も", "。"]);
+        assert_eq!(
+            p.footnotes.iter().map(|f| f.after).collect::<Vec<_>>(),
+            [1, 2]
+        );
+        let body: Vec<(&str, Option<Link>)> = p.footnotes[0]
+            .body
+            .iter()
+            .map(|r| (r.text.as_str(), r.link.clone()))
+            .collect();
+        assert_eq!(
+            body,
+            [
+                ("題", Some(Link::Url("https://e.com/x_y#z".to_string()))),
+                (", ", None),
+                ("B", Some(Link::Url("https://e.com/b".to_string()))),
+            ]
+        );
+        assert_eq!(p.footnotes[0].body, p.footnotes[1].body);
+        let cell = &tree.blocks[1].children[0].children[0];
+        assert_eq!(cell.footnotes[0].body[0].text, "注");
+    }
 
     #[test]
     fn 属性リストを名前と位置で読む() {

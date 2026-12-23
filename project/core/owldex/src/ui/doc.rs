@@ -1,6 +1,9 @@
 //! 正本の文書を asciidoc-html5 で HTML にし、UI のために飾る。
 
-use std::{collections::BTreeMap, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
 use asciidoc_html5::{Options, SafeMode};
 use owldex_model::{
@@ -252,7 +255,14 @@ fn is_cjk_punct(c: char) -> bool {
 /// 文書 `from` の中の相対リンクを、文書 `to` から見た正規の形にする。
 /// ほかの文書へ移った要件を、リンクの書き方の違いだけで変わったものとしないために使う。
 /// `places` は要件の ID ごとの今の文書。一緒に移った要件へのリンクを、同じものと見る。
-pub fn rebase_links(e: &mut Element, from: &str, to: &str, places: &BTreeMap<String, String>) {
+/// `kept` にあるリンクは、先の文書や図も一緒に移って書き方が変わらなかったものなので、そのままにする。
+pub fn rebase_links(
+    e: &mut Element,
+    from: &str,
+    to: &str,
+    places: &BTreeMap<String, String>,
+    kept: &BTreeSet<String>,
+) {
     let mut rebase = |e: &mut Element| {
         let attr = match e.name.as_str() {
             "a" => "href",
@@ -260,7 +270,7 @@ pub fn rebase_links(e: &mut Element, from: &str, to: &str, places: &BTreeMap<Str
             _ => return,
         };
         let Some(href) = e.attr(attr) else { return };
-        if href.is_empty() || href.starts_with('/') || href.contains(':') {
+        if href.is_empty() || href.starts_with('/') || href.contains(':') || kept.contains(href) {
             return;
         }
         let (path, anchor) = match href.split_once('#') {
@@ -281,6 +291,18 @@ pub fn rebase_links(e: &mut Element, from: &str, to: &str, places: &BTreeMap<Str
     };
     rebase(e);
     super::html::walk_mut(&mut e.children, &mut rebase);
+}
+
+/// 要素の中のリンクと画像の先。
+pub fn links(e: &Element, out: &mut BTreeSet<String>) {
+    super::html::walk(std::slice::from_ref(&Node::Element(e.clone())), &mut |e| {
+        let attr = match e.name.as_str() {
+            "a" => "href",
+            "img" => "src",
+            _ => return,
+        };
+        out.extend(e.attr(attr).map(str::to_string));
+    });
 }
 
 /// 文書の中の相対リンクを、UI の絶対の URL にする。

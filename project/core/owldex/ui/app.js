@@ -784,7 +784,10 @@
       const wrapper = el.closest('.plugin-view');
       // 一覧の本文は開いた順に増えるので、ページの中の順番ではなく、項目の中の順番を使う。
       const item = el.closest('.outline details[id]');
-      index = item ? `${item.id}:${[...item.querySelectorAll(selector)].indexOf(el)}`
+      const nth = (all, one) => [...all].indexOf(one);
+      index = item ? `${item.id}:${nth(item.querySelectorAll('.plugin-view'), wrapper)}:${wrapper
+        ? nth(wrapper.querySelectorAll(selector), el)
+        : [...item.querySelectorAll(selector)].filter((p) => !p.closest('.plugin-view')).indexOf(el)}`
         : wrapper ? `plugin:${pluginPositions.get(wrapper)}:${[...wrapper.querySelectorAll(selector)].indexOf(el)}`
         : `other:${[...document.querySelectorAll(selector)].filter((p) => !p.closest('.plugin-view')).indexOf(el)}`;
       partKeys.set(el, index);
@@ -1553,9 +1556,11 @@
     /** ページと比べる相手ごとの、選んだ深さ、開け閉めした所、読んでいた位置。ほかのページから戻ったときも同じ所を見せる。 */
     const states = new Map();
     const find = () => document.querySelector('#main > .outline');
+    /** 今出している一覧の状態。ページを移るときは、差し替えより先に URL が変わるので、URL からは引かない。 */
+    let shown;
     function stateOf(box) {
       const key = location.pathname + '?' + (new URLSearchParams(location.search).get('diff') || '');
-      if (!states.has(key)) states.set(key, { depth: box.dataset.depth, open: new Map(), top: 0 });
+      if (!states.has(key)) states.set(key, { depth: box.dataset.depth, open: new Map(), top: 0, base: 0 });
       return states.get(key);
     }
     /** 深さだけで決まる、開くかどうか。変わっていない所と全文は、いつも閉じておく。 */
@@ -1574,7 +1579,7 @@
       const edge = document.getElementById('main').getBoundingClientRect().top;
       const first = [...box.querySelectorAll('summary')].find((e) => e.getBoundingClientRect().top >= edge
         && !e.parentElement.parentElement.closest('details:not([open])'));
-      stateOf(box).anchor = first && { id: first.parentElement.id, y: first.getBoundingClientRect().top };
+      shown.anchor = first && { id: first.parentElement.id, y: first.getBoundingClientRect().top };
     }
     function restore() {
       for (const b of find()?.querySelectorAll('.item-body') || []) {
@@ -1587,7 +1592,7 @@
     function apply() {
       const box = find();
       if (!box) return;
-      const state = stateOf(box);
+      const state = shown = stateOf(box);
       for (const d of box.querySelectorAll('details[id]')) {
         const open = state.open.get(d.id) ?? byDepth(d, state.depth);
         if (d.open !== open) d.open = open;
@@ -1601,28 +1606,35 @@
     // toggle は上に伝わらないので、下りの途中で受ける。
     document.addEventListener('toggle', (e) => {
       const box = find();
-      if (box && e.target instanceof HTMLDetailsElement && box.contains(e.target)) stateOf(box).open.set(e.target.id, e.target.open);
+      if (box && e.target instanceof HTMLDetailsElement && box.contains(e.target)) shown.open.set(e.target.id, e.target.open);
     }, true);
     document.addEventListener('click', (e) => {
       const button = e.target instanceof Element ? e.target.closest('.outline .depths button') : null;
       if (!button) return;
-      const state = stateOf(find());
-      state.depth = button.dataset.depth;
-      state.open.clear();
+      shown.depth = button.dataset.depth;
+      shown.open.clear();
       apply();
     });
     document.getElementById('main').addEventListener('scroll', (e) => {
-      const box = find();
-      if (box) stateOf(box).top = e.target.scrollTop;
+      if (!find()) return;
+      shown.top = e.target.scrollTop;
+      if (!location.hash) shown.base = shown.top;
     }, { passive: true });
     /** 読んでいた位置に戻す。一覧でないページでは何もしない。 */
     function settle(main) {
-      const box = find();
-      if (!box) return;
-      const { top, anchor } = stateOf(box);
+      if (!find()) return;
+      // ほかのページからは最後に見ていた位置に、一覧の中の移動からは移る前の位置に戻す。
+      const { anchor } = shown;
+      const top = anchor ? shown.top : shown.base;
+      // 合わせるのは戻ったときの 1 度だけ。一覧の中での移動では使わない。
+      shown.anchor = null;
       main.scrollTop = top;
       const el = anchor && document.getElementById(anchor.id)?.querySelector('summary');
-      if (el) main.scrollTop += el.getBoundingClientRect().top - anchor.y;
+      if (!el) return;
+      const align = () => { if (el.isConnected) main.scrollTop += el.getBoundingClientRect().top - anchor.y; };
+      align();
+      // 画面の外のコードの高さは、最初に描いた後に見積もりへ変わるので、もう一度合わせる。
+      requestAnimationFrame(() => requestAnimationFrame(align));
     }
     return { apply, keep, restore, settle };
   })();

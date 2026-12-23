@@ -1071,23 +1071,27 @@ impl Ctx<'_> {
         for (old, (path, new)) in old.iter_mut().zip(docs.iter_mut()) {
             for n in old.iter_mut().chain(new.iter_mut()) {
                 if let html::Node::Element(e) = n {
-                    doc::rebase_links(e, path, path, &BTreeMap::new());
+                    doc::rebase_links(e, path, path, &BTreeMap::new(), &BTreeSet::new());
                 }
             }
         }
-        let places: BTreeMap<String, String> = docs
-            .iter()
-            .flat_map(|(path, n)| {
-                let ids = diff::requirements(n).into_keys();
-                ids.map(move |id| (id, path.clone()))
-            })
-            .collect();
+        let mut places: BTreeMap<String, String> = BTreeMap::new();
+        let mut links: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        for (path, n) in docs.iter() {
+            for (id, (dt, dd)) in diff::requirements(n) {
+                let of = links.entry(id.clone()).or_default();
+                std::iter::once(&dt)
+                    .chain(&dd)
+                    .for_each(|e| doc::links(e, of));
+                places.insert(id, path.clone());
+            }
+        }
         let mut old_reqs = BTreeMap::new();
         for (old, (path, _)) in old.iter().zip(docs.iter()) {
             for (id, (mut dt, mut dd)) in diff::requirements(old) {
                 if let Some(now) = places.get(&id).filter(|now| *now != path) {
                     for e in std::iter::once(&mut dt).chain(&mut dd) {
-                        doc::rebase_links(e, path, now, &places);
+                        doc::rebase_links(e, path, now, &places, &links[&id]);
                     }
                 }
                 old_reqs.insert(id, (dt, dd));

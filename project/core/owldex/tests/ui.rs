@@ -1581,6 +1581,13 @@ fn ほかの文書へ移っただけの要件を変わったものとせず_ノ�
             "\n== 要件\n\n[[m.one]]移る要件::\nxref:{one}[一つめ] と xref:{two}[もう一方]。\n\n[[m.two]]一緒に移る要件::\n文。\n"
         )
     };
+    // ノードごと移すときは、節や図へのリンクの書き方は変わらない。
+    let whole = "= W\n:description: W\n\n== 要件\n\n[[w.one]]節を指す要件::\nxref:#_補足[補足] と xref:design.adoc#_作り[作り]。\n\n[[w.two]]図のある要件::\n+\nimage::x.png[図]\n\n== 補足\n\n文。\n";
+    write("w-old/index.adoc", whole);
+    write(
+        "w-old/design.adoc",
+        "= 作り\n:description: W\n\n== 作り\n\n文。\n",
+    );
     let head = "= SUB\n:description: S\n\n文。\n";
     write(
         "m/sub/index.adoc",
@@ -1591,6 +1598,7 @@ fn ほかの文書へ移っただけの要件を変わったものとせず_ノ�
     git(&main, &["remote", "add", "origin", "."]);
     git(&main, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
     write("m/sub/index.adoc", head);
+    std::fs::rename(specs.join("w-old"), specs.join("w-new")).unwrap();
     write(
         "m/moved.adoc",
         &format!(

@@ -9,6 +9,7 @@ mod diff;
 mod doc;
 mod html;
 mod icons;
+mod map;
 mod page;
 mod part;
 mod prose;
@@ -175,6 +176,9 @@ fn serve(
     }
     if rest == "/search" {
         return ctx.search();
+    }
+    if rest == "/map" {
+        return ctx.map();
     }
     if let Some(p) = rest.strip_prefix("/places/") {
         return ctx.place(p);
@@ -607,19 +611,7 @@ impl Ctx<'_> {
                 vec![],
             )
         } else {
-            let mut nodes = if doc.source.contains("include::") {
-                doc::render(&doc.source, spec_path, &self.snap.root)
-            } else {
-                let key = format!("document:{:?}:{spec_path:?}", self.snap.name);
-                let raw = self
-                    .daemon
-                    .ui_cache
-                    .get(self.snap.generation, key, Duration::from_secs(60), || {
-                        Some(doc::render_html(&doc.source, spec_path, &self.snap.root))
-                    })
-                    .unwrap_or_default();
-                doc::parse(&raw)
-            };
+            let mut nodes = self.rendered(doc);
             match &old {
                 Some((Some(old_src), old_root)) => {
                     let old_nodes = doc::render(old_src, spec_path, old_root);
@@ -635,26 +627,7 @@ impl Ctx<'_> {
                 }
                 None => {}
             }
-            let counts = self.counts(doc);
-            let plugins = self.inline_plugins(doc);
-            let code = self.open_code();
-            let keep = self.keep_query();
-            let prefix = self.snap.prefix();
-            let terms = self.terms(parent(spec_path));
-            let node_hues = self.node_hues();
-            let places: Vec<String> = self.snap.ws.places.iter().map(|p| p.name.clone()).collect();
-            let decor = doc::Decor {
-                spec_path,
-                prefix: &prefix,
-                keep_query: &keep,
-                counts: &counts,
-                plugins: &plugins,
-                open_code: code.as_ref().map(|(k, id)| (k.as_str(), id.as_str())),
-                terms: &terms,
-                nodes: &node_hues,
-                places: &places,
-            };
-            let mut toc = doc::decorate(&mut nodes, &decor);
+            let mut toc = self.decorate(doc, &mut nodes);
             if old.is_some() {
                 let changes = diff::section_changes(&nodes);
                 for e in toc.iter_mut() {
@@ -683,6 +656,206 @@ impl Ctx<'_> {
             branch,
             target.as_ref(),
         ))
+    }
+
+    /// 文書の本文の HTML の木。飾る前のもの。
+    fn rendered(&self, doc: &owldex_model::Document) -> Vec<html::Node> {
+        if doc.source.contains("include::") {
+            return doc::render(&doc.source, &doc.path, &self.snap.root);
+        }
+        let key = format!("document:{:?}:{:?}", self.snap.name, doc.path);
+        let raw = self
+            .daemon
+            .ui_cache
+            .get(self.snap.generation, key, Duration::from_secs(60), || {
+                Some(doc::render_html(&doc.source, &doc.path, &self.snap.root))
+            })
+            .unwrap_or_default();
+        doc::parse(&raw)
+    }
+
+    /// 文書の本文か、その一部を飾る。
+    fn decorate(
+        &self,
+        doc: &owldex_model::Document,
+        nodes: &mut Vec<html::Node>,
+    ) -> Vec<doc::TocEntry> {
+        let code = self.open_code();
+        let places: Vec<String> = self.snap.ws.places.iter().map(|p| p.name.clone()).collect();
+        doc::decorate(
+            nodes,
+            &doc::Decor {
+                spec_path: &doc.path,
+                prefix: &self.snap.prefix(),
+                keep_query: &self.keep_query(),
+                counts: &self.counts(doc),
+                plugins: &self.inline_plugins(doc),
+                open_code: code.as_ref().map(|(k, id)| (k.as_str(), id.as_str())),
+                terms: &self.terms(parent(&doc.path)),
+                nodes: &self.node_hues(),
+                places: &places,
+            },
+        )
+    }
+
+    // owldex-impl: ui.map
+    /// `…/map`。正本全体の地図。`?at=` の点があれば、右のパネルに中身を開く。
+    fn map(&self) -> Response {
+        let map = self.map_of();
+        let hues = self.node_hues();
+        let looks: Vec<map::Look> = map
+            .isles
+            .iter()
+            .map(|s| {
+                let top = s.path.split('/').next().unwrap_or("");
+                let index = self
+                    .snap
+                    .ws
+                    .document(&owldex_model::join(&s.path, "index.adoc"));
+                map::Look {
+                    name: self.node_title(&s.path),
+                    description: index
+                        .and_then(|d| d.attributes.iter().find(|a| a.name == "description"))
+                        .map(|a| a.value.clone())
+                        .unwrap_or_default(),
+                    hue: hues.get(top).map_or(220, |(_, h)| *h),
+                }
+            })
+            .collect();
+        let selected = self
+            .param("at")
+            .and_then(|k| map.points.iter().position(|p| p.key == k));
+        let main = map::draw(
+            &map,
+            &looks,
+            &|key| self.map_url(key),
+            selected.map(|i| map.points[i].key.as_str()),
+        );
+        let panel = selected.and_then(|i| self.point_panel(&map, i, &hues));
+        let mut f = self.base_frame(
+            "全体".to_string(),
+            "",
+            None,
+            vec![],
+            self.page_links(),
+            main,
+            panel,
+            None,
+        );
+        f.views = vec![Item {
+            label: "地図".to_string(),
+            url: self.url_with(&[]),
+            current: true,
+        }];
+        html_response(page::page(&f))
+    }
+
+    /// 地図で点を選んだ URL。
+    fn map_url(&self, key: &str) -> String {
+        self.url_at("/map", &[("at", Some(key))])
+    }
+
+    /// 地図の点と線と場所。すべての文書を描画するので、同じ世代の間は使い回す。
+    fn map_of(&self) -> map::Map {
+        let key = format!("map:{:?}", self.snap.name);
+        self.daemon
+            .ui_cache
+            .get(self.snap.generation, key, Duration::from_secs(30), || {
+                let docs: Vec<(&str, Vec<html::Node>)> = self
+                    .snap
+                    .ws
+                    .documents
+                    .iter()
+                    .map(|d| {
+                        let nodes = doc::render(&d.source, &d.path, &self.snap.root);
+                        (d.path.as_str(), nodes)
+                    })
+                    .collect();
+                serde_json::to_string(&map::Map::build(&docs)).ok()
+            })
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    }
+
+    /// 選んだ点の、見出し、本文、参照している所、参照されている所。
+    fn point_panel(
+        &self,
+        map: &map::Map,
+        at: usize,
+        hues: &BTreeMap<String, (String, u16)>,
+    ) -> Option<Panel> {
+        let point = &map.points[at];
+        let doc = self.snap.ws.document(&point.doc)?;
+        let nodes = self.rendered(doc);
+        let unit = map::units(&nodes)
+            .into_iter()
+            .find(|u| u.id == point.id && u.requirement == point.requirement)?;
+        let own =
+            |ns: &[&html::Node]| -> Vec<html::Node> { ns.iter().map(|n| (*n).clone()).collect() };
+        let (title, mut body) = (own(&unit.title), own(&unit.body));
+        self.decorate(doc, &mut body);
+        self.link_points(map, &mut body, &point.doc);
+        let doc_title = doc
+            .title
+            .as_ref()
+            .map_or_else(|| doc.file_name().to_string(), |(t, _)| t.clone());
+        let anchor = if point.id.is_empty() {
+            String::new()
+        } else {
+            format!("#{}", point.id)
+        };
+        let list = |name: &str, points: &[usize]| {
+            html! {
+                @if !points.is_empty() {
+                    h3 { (name) }
+                    ul .point-links {
+                        @for p in points.iter().map(|i| &map.points[*i]) {
+                            @let top = p.doc.split_once('/').map_or("", |(t, _)| t);
+                            li {
+                                a href=(self.map_url(&p.key)) data-point=(p.key)
+                                    title=(self.node_title(parent(&p.doc)))
+                                    style={ "--node-hue: " (hues.get(top).map_or(220, |(_, h)| *h)) } { (p.label) }
+                            }
+                        }
+                    }
+                }
+            }
+        };
+        Some(Panel {
+            tabs: vec![],
+            close_url: self.url_with(&[("at", None)]),
+            body: html! {
+                div .point-panel {
+                    a .point-doc title="文書で開く" href={ (doc_url(&self.snap.prefix(), &point.doc)) (self.keep_query()) (anchor) } { (doc_title) }
+                    h2 { @if title.is_empty() { (point.label) } @else { (PreEscaped(html::to_html(&title))) } }
+                    div .doc { (PreEscaped(html::to_html(&body))) }
+                    (list("ここが参照している", &point.to))
+                    (list("ここを参照している", &point.from))
+                }
+            },
+        })
+    }
+
+    /// 本文の中のリンクのうち、地図の点を指すものを、地図でその点を選ぶリンクにする。
+    fn link_points(&self, map: &map::Map, nodes: &mut [html::Node], doc: &str) {
+        let specs = format!("{}/specs/", self.snap.prefix());
+        html::walk_mut(nodes, &mut |e| {
+            if e.name != "a" {
+                return;
+            }
+            let Some(href) = e.attr("href") else { return };
+            let (path, id) = href.split_once('#').unwrap_or((href, ""));
+            let path = match path.strip_prefix(&specs) {
+                Some(p) => p.split('?').next().unwrap_or(p),
+                None if path.is_empty() => doc,
+                None => return,
+            };
+            if let Some(i) = map.at_place(path, id) {
+                let key = &map.points[i].key;
+                e.set_attr("href", &self.map_url(key));
+                e.set_attr("data-point", key);
+            }
+        });
     }
 
     /// 比べる相手の版の中身（なければ `None`）と、include を読む直下。
@@ -1030,16 +1203,23 @@ impl Ctx<'_> {
             return BTreeMap::new();
         };
         let mut out = BTreeMap::new();
+        // 地図の右のパネルにも本文を出すので、今のページではなく文書の URL から取る。
+        let page = doc_url("", &doc.path);
         for (line, plugin, target) in self.plugin_calls(doc) {
             let markup = if self.deferred && matches!(plugin.as_str(), "diagram" | "estimate") {
                 let number = line.to_string();
-                let url = self.url_with(&[
-                    ("part", Some(&number)),
-                    ("side", None),
-                    ("code", None),
-                    ("file", None),
-                ]);
-                let eager = self.url_with(&[("eager", Some("1")), ("part", None)]);
+                let url = self.url_at(
+                    &page,
+                    &[
+                        ("part", Some(&number)),
+                        ("side", None),
+                        ("code", None),
+                        ("file", None),
+                        ("at", None),
+                    ],
+                );
+                let eager =
+                    self.url_at(&page, &[("eager", Some("1")), ("part", None), ("at", None)]);
                 Some(html! {
                     div .plugin-pending data-part-url=(url) role="status" {
                         "図表を読み込み中…"
@@ -1479,6 +1659,7 @@ impl Ctx<'_> {
                 self.keep_query()
             )),
             None if self.rest.starts_with("/specs") => Some(self.node_url(node)),
+            None if self.rest == "/map" => Some(self.whole_url()),
             _ => None,
         };
         Frame {
@@ -1486,7 +1667,20 @@ impl Ctx<'_> {
             worktree: self.snap.name.clone(),
             diff_worktree: None,
             crumbs: self.crumbs(node, doc),
-            children: self.child_nodes(node),
+            children: if self.rest == "/map" {
+                vec![]
+            } else {
+                self.child_nodes(node)
+            },
+            views: vec![],
+            whole: TreeItem {
+                label: "全体".to_string(),
+                url: self.whole_url(),
+                current: self.rest == "/map",
+                open: false,
+                changes: 0,
+                items: vec![],
+            },
             tree,
             places,
             tree_key: self.tree_key(),
@@ -1500,6 +1694,11 @@ impl Ctx<'_> {
             main,
             panel,
         }
+    }
+
+    /// 正本全体を見る地図の URL。
+    fn whole_url(&self) -> String {
+        format!("{}/map{}", self.snap.prefix(), self.keep_query())
     }
 
     /// 同じ世代・worktree・表示条件の目次はブラウザで保持する。
@@ -1621,6 +1820,7 @@ impl Ctx<'_> {
     /// worktree の名前と、ルートから今のノードまでのノードのパンくずリスト。ノードはタイトルで示す。
     fn crumbs(&self, node: &str, doc: Option<&str>) -> Vec<Crumb> {
         let here = doc.map_or_else(|| node.to_string(), str::to_string);
+        let whole = self.rest == "/map";
         let mut out = vec![Crumb {
             label: label_of(&self.snap.name).to_string(),
             tip: "worktree を切り替える",
@@ -1637,12 +1837,26 @@ impl Ctx<'_> {
                     let path = if same { here.clone() } else { String::new() };
                     Item {
                         label: label_of(n).to_string(),
-                        url: doc_url(&prefix_of(n), &path),
+                        url: if whole {
+                            format!("{}/map", prefix_of(n))
+                        } else {
+                            doc_url(&prefix_of(n), &path)
+                        },
                         current,
                     }
                 })
                 .collect(),
         }];
+        if whole {
+            out.push(Crumb {
+                label: "全体".to_string(),
+                tip: "正本の全体を見る",
+                strong: false,
+                url: Some(self.whole_url()),
+                menu: vec![],
+            });
+            return out;
+        }
         if let Some((place, rel)) = owldex_model::split_place(node) {
             let mut path = String::new();
             out.push(Crumb {

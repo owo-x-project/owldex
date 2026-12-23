@@ -1240,3 +1240,73 @@ fn 置き場の文書の横の図を正本と同じく描く() {
     let page = ui.page("/places/wiki/release/order.adoc");
     assert!(page.contains("<svg"), "{page}");
 }
+
+// owldex-test: ui.map
+// owldex-test: ui.map-stable
+#[test]
+fn 正本全体の地図を開き_選んだ点の本文と参照を右のパネルに出す() {
+    let main = repo("map");
+    let ui = Ui::start(&main);
+    let page = ui.page("/map");
+    // 目次の一番上から開け、上の帯で見せ方を選べる。
+    assert!(
+        page.contains(
+            "<a class=\"tree-link current\" href=\"/map\"><span class=\"label\">全体</span></a>"
+        ),
+        "{page}"
+    );
+    assert!(
+        page.contains("aria-current=\"page\" href=\"/map\">地図</a>"),
+        "{page}"
+    );
+    assert!(
+        ui.page("/specs/a/")
+            .contains("<a class=\"tree-link\" href=\"/map\">")
+    );
+    // ノードは島、要件と中身のある節は点。リンクだけの節は点にしない。
+    assert!(page.contains("id=\"isle:a\""), "{page}");
+    assert!(
+        page.contains("class=\"dot requirement\" id=\"point:a.one\""),
+        "{page}"
+    );
+    assert!(
+        page.contains("class=\"dot\" id=\"point:a/design.adoc\""),
+        "{page}"
+    );
+    assert!(!page.contains("#_ノード"), "{page}");
+    assert!(!page.contains("panel-inner"), "{page}");
+    assert_eq!(page, ui.page("/map"), "同じ正本なのに違う地図になった");
+
+    let page = ui.page("/map?at=a.one");
+    let panel = between(&page, "<div class=\"point-panel\">", "</aside>");
+    assert!(
+        panel.contains("href=\"/specs/a/index.adoc#a.one\">A</a>"),
+        "{panel}"
+    );
+    assert!(panel.contains("最初の文。次の文。"), "{panel}");
+    assert!(!panel.contains("二つめの文。"), "{panel}");
+    let refs = between(panel, "ここを参照している", "</ul>");
+    assert!(refs.contains("href=\"/map?at=a/design.adoc\""), "{refs}");
+    assert!(!panel.contains("ここが参照している"), "{panel}");
+    assert!(page.contains("class=\"ib close\" href=\"/map\""), "{page}");
+    // 本文の xref は、地図でその点を選ぶ。
+    let page = ui.page("/map?at=a/design.adoc");
+    let panel = between(&page, "<div class=\"point-panel\">", "</aside>");
+    assert!(panel.contains("data-point=\"a.one\">一つめ</a>"), "{panel}");
+    // 図は、地図ではなく文書の URL から取る。
+    let key = enc("a/index.adoc#_表示");
+    let (_, _, raw) = ui.get_with(&format!("/map?at={key}"), "X-Owldex-Deferred: 1\r\n");
+    let page = String::from_utf8(raw).unwrap();
+    assert!(!page.contains("/map?part"), "{page}");
+    // 消えた点を指す URL でも、地図は開ける。
+    assert!(!ui.page("/map?at=a.gone").contains("panel-inner"));
+}
+
+// owldex-test: ui.map
+#[test]
+fn 正本が空でも地図を開ける() {
+    let main = git_repo("ui", "map-empty");
+    std::fs::remove_dir_all(main.join("docs/specs")).unwrap();
+    let ui = Ui::start(&main);
+    assert!(ui.page("/map").contains("まだ要件も節もない"));
+}

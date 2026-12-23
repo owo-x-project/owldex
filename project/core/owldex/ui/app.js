@@ -94,7 +94,9 @@
     morphStyle: 'outerHTML',
     callbacks: {
       // 開いている検索の結果は、差し替えで消さない。
-      beforeNodeMorphed: (from) => !(from instanceof Element && from.id === 'results'),
+      // 前と同じ絵の地図は、倍率と場所を保つために触らない。
+      beforeNodeMorphed: (from, to) => !(from instanceof Element && (from.id === 'results'
+        || (from.classList.contains('map-view') && from.dataset.version === to.dataset?.version))),
       // 折りたたみと、全画面で開いた図は、画面の上だけの状態なので、差し替えで消さない。
       beforeAttributeUpdated: (name, node) => name !== 'data-folded'
         && !(name === 'popover' && node.classList.contains('std-diagram')),
@@ -166,6 +168,7 @@
     applyParts();
     observeParts();
     applyExport();
+    atlas.apply();
     afterSwap();
   }
 
@@ -215,12 +218,13 @@
   let navigationAnimation;
   let navigationVersion = 0;
 
-  // code / side は横のパネルだけの指定。その他の変更は本文を取り直す。
+  // code / side / at は横のパネルだけの指定。その他の変更は本文を取り直す。
   function navigationRegion(from, to) {
     const mainQuery = (u) => {
       const q = new URLSearchParams(u.search);
       q.delete('code');
       q.delete('side');
+      q.delete('at');
       q.sort();
       return q.toString();
     };
@@ -1088,6 +1092,438 @@
     }
   }
 
+  // ---- 正本全体の地図 ----
+  // 絵は常駐プロセスが作る。ここでは、拡大と移動、見出しの出し入れ、つながる点の強調だけを受け持つ。
+
+  // owldex-impl: ui.map
+  const atlas = (() => {
+    const SVG = 'http://www.w3.org/2000/svg';
+    /** ページのパスごとの、場所と倍率。ほかのページから戻ったときも同じ所を見せる。 */
+    const views = new Map();
+    let map = null;
+    let hover = null;
+    /** 右のパネルの一覧で指している点。 */
+    let marked = null;
+    let labelTimer = 0;
+    let fitTimer = 0;
+    let frame = 0;
+
+    const el = (name, attrs) => {
+      const e = document.createElementNS(SVG, name);
+      for (const k in attrs) e.setAttribute(k, attrs[k]);
+      return e;
+    };
+    const dotOf = (target) => {
+      const a = target instanceof Element ? target.closest('.map .dot') : null;
+      return a && map ? map.dots.find((d) => d.el === a) : null;
+    };
+    const isleOf = (target) => {
+      const g = target instanceof Element ? target.closest('.map .isle') : null;
+      return g && map ? map.isles.find((s) => s.el === g) : null;
+    };
+
+    function read(svg) {
+      const dots = [...svg.querySelectorAll('.dot')].map((a) => {
+        const at = a.transform.baseVal.getItem(0).matrix;
+        return {
+          el: a, x: at.e, y: at.f, r: a.querySelector('.mark').r.baseVal.value,
+          key: a.id.slice('point:'.length), label: a.getAttribute('aria-label'),
+          requirement: a.classList.contains('requirement'), near: new Set(),
+        };
+      });
+      for (const d of dots) {
+        for (const i of d.el.dataset.to.split(' ').filter(Boolean)) {
+          d.near.add(dots[i]);
+          dots[i].near.add(d);
+        }
+      }
+      const names = svg.querySelectorAll('.map-names > .name');
+      const isles = [...svg.querySelectorAll('.isle')].map((g, i) => {
+        const c = g.querySelector('.ground');
+        return {
+          el: g, x: c.cx.baseVal.value, y: c.cy.baseVal.value, r: c.r.baseVal.value,
+          name: names[i], sub: names[i].classList.contains('sub'),
+        };
+      });
+      return {
+        svg, version: svg.dataset.version, dots, isles, selected: null, view: null,
+        camera: svg.querySelector('.map-camera'),
+        lines: svg.querySelector('.map-lines'),
+        labels: svg.querySelector('.map-labels'),
+      };
+    }
+
+    const focused = () => {
+      const d = dotOf(document.activeElement);
+      return d?.el.matches(':focus-visible') ? d : null;
+    };
+    const active = () => hover || focused() || map.selected;
+    /** 拡大しても、点は倍率ほどには大きくしない。 */
+    const dotScale = () => map.view.k ** -0.45;
+
+    // -- 強調 --
+
+    function paint() {
+      const on = active();
+      map.svg.classList.toggle('focus', !!on);
+      for (const d of map.dots) {
+        d.el.classList.toggle('hot', d === on || d === marked);
+        d.el.classList.toggle('near', !!on?.near.has(d));
+        d.el.classList.toggle('selected', d === map.selected);
+      }
+      map.lines.replaceChildren(...[...(on?.near || [])].map((o) => {
+        const cx = (on.x + o.x) / 2 - (o.y - on.y) * 0.14;
+        const cy = (on.y + o.y) / 2 + (o.x - on.x) * 0.14;
+        return el('path', { d: `M${on.x} ${on.y}Q${cx} ${cy} ${o.x} ${o.y}` });
+      }));
+      labels();
+    }
+
+    // -- 見出し --
+
+    const LINE = 16;
+    const widths = new Map();
+    const ruler = document.createElement('canvas').getContext('2d');
+    function width(text, font) {
+      const key = `${font}|${text}`;
+      if (!widths.has(key)) {
+        ruler.font = font;
+        widths.set(key, ruler.measureText(text).width);
+      }
+      return widths.get(key);
+    }
+    const family = (name) => getComputedStyle(root).getPropertyValue(name).trim();
+
+    /** 長い見出しを 3 行までに折る。 */
+    function wrap(text, font) {
+      if (width(text, font) <= 180) return [text];
+      const out = [''];
+      for (const w of text.match(/(?:[\w.\-/`]+\s?|.)[、。」）]*/gu)) {
+        if (out.at(-1) && width(out.at(-1) + w, font) > 170) {
+          if (out.length === 3) { out[2] += '…'; break; }
+          out.push('');
+        }
+        out[out.length - 1] += w;
+      }
+      return out;
+    }
+
+    /** 重ならない見出しだけを置く。何も指していないときは、拡大するほど多く出る。 */
+    function labels() {
+      clearTimeout(labelTimer);
+      labelTimer = 0;
+      const { x, y, k } = map.view;
+      const frameBox = map.svg.getBoundingClientRect();
+      const used = [];
+      const hits = (b, owner) => used.some((u) => u.owner !== owner
+        && b.x < u.x + u.w + 3 && u.x < b.x + b.w + 3 && b.y < u.y + u.h + 1 && u.y < b.y + b.h + 1);
+      const legend = map.svg.parentElement.querySelector('.map-legend')?.getBoundingClientRect();
+      if (legend) used.push({ x: legend.left - frameBox.left, y: legend.top - frameBox.top, w: legend.width, h: legend.height });
+
+      // 島の名前。島の上下、少しずらした上下、左右の順に、ほかの名前と島に重ならない所へ置く。
+      const serif = family('--serif');
+      const isles = map.isles.map((s) => ({ s, x: x + s.x * k, y: y + s.y * k, r: s.r * k }));
+      const onIsle = (b, own) => isles.some((i) => i.s !== own
+        && Math.hypot(i.x - Math.max(b.x, Math.min(i.x, b.x + b.w)), i.y - Math.max(b.y, Math.min(i.y, b.y + b.h))) < i.r);
+      isles.sort((a, b) => a.s.sub - b.s.sub || b.r - a.r);
+      const spotsOf = (i, size) => {
+        const w = width(i.s.name.textContent, `600 ${size}px ${serif}`);
+        const h = size * 1.4;
+        const [up, down, slip, side] = [-i.r - 4 - h, i.r + 4, w * 0.35, i.r + 6 + w / 2];
+        return [[0, up], [0, down], [slip, up], [-slip, up], [slip, down], [-slip, down], [side, -h / 2], [-side, -h / 2]]
+          .map(([dx, top]) => ({ x: i.x + dx - w / 2, y: i.y + top, w, h, dx, top, size, owner: i.s }));
+      };
+      for (const i of isles) {
+        const size = k < 0.62 ? 10.5 : i.s.sub ? 12.5 : 14.5;
+        // 置ける所がなければ、少し小さい字でも試す。最上位のノードの名前は、島に重なっても出す。
+        const spots = [size, 10.5].flatMap((n) => spotsOf(i, n));
+        const spot = spots.find((b) => !hits(b, i.s) && !onIsle(b, i.s))
+          || spots.find((b) => !hits(b, i.s) && !i.s.sub);
+        i.s.name.classList.toggle('off', !spot);
+        if (!spot) continue;
+        used.push(spot);
+        i.s.name.style.fontSize = `${spot.size}px`;
+        i.s.name.style.transform = `translate(${i.s.x}px, ${i.s.y}px) scale(calc(1 / var(--k)))`;
+        i.s.name.setAttribute('x', spot.dx);
+        i.s.name.setAttribute('y', spot.top + spot.size * 1.08);
+      }
+
+      const on = active();
+      const rank = (d) => (d === on || d === marked ? 1000 : 0) + (d.requirement ? 20 : 0) + d.near.size;
+      const wanted = on ? [on, ...on.near] : k > 1.7 ? map.dots : [];
+      const shown = [...new Set([...wanted, ...(marked ? [marked] : [])])]
+        .map((d) => ({ d, x: x + d.x * k, y: y + d.y * k, r: d.r * dotScale() * k }))
+        .filter((p) => p.x > -40 && p.y > -20 && p.x < frameBox.width + 40 && p.y < frameBox.height + 20)
+        .sort((a, b) => rank(b.d) - rank(a.d));
+      for (const p of shown) used.push({ x: p.x - p.r, y: p.y - p.r, w: 2 * p.r, h: 2 * p.r, owner: p.d });
+      const sans = family('--sans');
+      const texts = [];
+      for (const p of shown) {
+        const strong = p.d === on || p.d === marked;
+        const font = `${strong ? 600 : 500} 12.5px ${sans}`;
+        const lines = wrap(p.d.label, font);
+        const w = Math.max(...lines.map((l) => width(l, font)));
+        const h = lines.length * LINE;
+        const q = p.r + 5;
+        const spots = [
+          { dx: q, dy: -h / 2, left: 0, anchor: 'start' }, { dx: -q, dy: -h / 2, left: -w, anchor: 'end' },
+          { dx: 0, dy: q - 2, left: -w / 2, anchor: 'middle' }, { dx: 0, dy: -q - h + 2, left: -w / 2, anchor: 'middle' },
+        ];
+        const box = (s) => ({ x: p.x + s.dx + s.left, y: p.y + s.dy, w, h });
+        const spot = spots.find((s) => !hits(box(s), p.d)) || (strong ? spots[0] : null);
+        if (!spot) continue;
+        used.push(box(spot));
+        const text = el('text', { 'text-anchor': spot.anchor, class: strong ? 'strong' : '' });
+        text.style.transform = `translate(${p.d.x}px, ${p.d.y}px) scale(calc(1 / var(--k)))`;
+        lines.forEach((l, i) => {
+          const line = el('tspan', { x: spot.dx, y: spot.dy + LINE * i + 12.5 });
+          line.textContent = l;
+          text.append(line);
+        });
+        texts.push(text);
+      }
+      map.labels.replaceChildren(...texts);
+    }
+
+    // -- 拡大と移動 --
+
+    function put() {
+      const { x, y, k } = map.view;
+      map.camera.setAttribute('transform', `translate(${x} ${y}) scale(${k})`);
+      map.svg.style.setProperty('--k', k);
+      map.svg.style.setProperty('--dot', dotScale());
+      if (!labelTimer) labelTimer = setTimeout(() => { if (map) labels(); }, 90);
+    }
+
+    function go(to, animated) {
+      cancelAnimationFrame(frame);
+      const from = { ...map.view };
+      if (!animated || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        Object.assign(map.view, to);
+        put();
+        return;
+      }
+      const start = performance.now();
+      const step = (now) => {
+        if (!map) return;
+        const t = Math.min(1, Math.max(0, (now - start) / 380));
+        const e = 1 - (1 - t) ** 3;
+        for (const n of ['x', 'y', 'k']) map.view[n] = from[n] + (to[n] - from[n]) * e;
+        put();
+        if (t < 1) frame = requestAnimationFrame(step);
+      };
+      frame = requestAnimationFrame(step);
+    }
+
+    function fit(x0, y0, x1, y1, max, animated) {
+      const { width: w, height: h } = map.svg.getBoundingClientRect();
+      const k = Math.min(w / (x1 - x0), h / (y1 - y0), max);
+      if (!(k > 0)) return;
+      go({ k, x: w / 2 - (x0 + x1) / 2 * k, y: h / 2 - (y0 + y1) / 2 * k }, animated);
+    }
+
+    function fitAll(animated) {
+      map.view.moved = false;
+      const s = map.isles;
+      if (!s.length) { fit(0, 0, 100, 100, 1, false); return; }
+      // 島の名前の分だけ、上と下を多めに空ける。
+      fit(Math.min(...s.map((i) => i.x - i.r)) - 24, Math.min(...s.map((i) => i.y - i.r)) - 34,
+        Math.max(...s.map((i) => i.x + i.r)) + 24, Math.max(...s.map((i) => i.y + i.r)) + 20, 2, animated);
+    }
+
+    function zoomTo(isle) {
+      map.view.moved = true;
+      const r = isle.r * 1.2;
+      fit(isle.x - r, isle.y - r, isle.x + r, isle.y + r, 6, true);
+    }
+
+    /** 画面の外か端にある点を、見える所へ動かす。 */
+    function reveal(d) {
+      const { width: w, height: h } = map.svg.getBoundingClientRect();
+      const { x, y, k } = map.view;
+      const px = x + d.x * k;
+      const py = y + d.y * k;
+      const [mx, my] = [Math.min(80, w / 4), Math.min(40, h / 4)];
+      if (px < mx || px > w - mx || py < my || py > h - my) go({ k, x: w / 2 - d.x * k, y: h / 2 - d.y * k }, true);
+    }
+
+    function zoomAt(px, py, ratio) {
+      const v = map.view;
+      const k = Math.min(10, Math.max(0.2, v.k * ratio));
+      v.moved = true;
+      go({ k, x: px - (px - v.x) * k / v.k, y: py - (py - v.y) * k / v.k }, false);
+    }
+
+    const resized = new ResizeObserver(() => {
+      if (!map) return;
+      clearTimeout(fitTimer);
+      // 右のパネルが開き閉じする間は待ち、幅が決まってから合わせる。
+      fitTimer = setTimeout(() => {
+        if (!map) return;
+        if (map.selected) reveal(map.selected);
+        else if (!map.view.moved) fitAll(true);
+        labels();
+      }, 120);
+    });
+
+    /** ページを差し替えた後に、場所と倍率と選んだ点を当て直す。 */
+    function apply() {
+      const box = document.querySelector('#main > .map');
+      const svg = box?.querySelector('.map-view');
+      if (!svg) {
+        resized.disconnect();
+        cancelAnimationFrame(frame);
+        map = hover = marked = null;
+        return;
+      }
+      const before = map?.selected?.key;
+      if (map?.svg !== svg || map.version !== svg.dataset.version) {
+        cancelAnimationFrame(frame);
+        if (map?.svg !== svg) { resized.disconnect(); resized.observe(svg); }
+        map = read(svg);
+        hover = null;
+      }
+      marked = null;
+      map.selected = map.dots.find((d) => d.key === box.dataset.selected) || null;
+      let view = views.get(location.pathname);
+      if (!view) views.set(location.pathname, view = { moved: false });
+      map.view = view;
+      if (!view.k || (!view.moved && !map.selected && !before)) fitAll(false);
+      else put();
+      paint();
+      if (map.selected && map.selected.key !== before) {
+        document.querySelector('#panel .panel-body')?.scrollTo(0, 0);
+        reveal(map.selected);
+      }
+    }
+
+    // 書体が後から届いたら、幅を測り直す。
+    document.fonts?.addEventListener('loadingdone', () => { widths.clear(); if (map) labels(); });
+
+    // -- 操作 --
+
+    const pointers = new Map();
+    let press = null;
+    let dragged = false;
+
+    document.addEventListener('wheel', (e) => {
+      if (!map || !(e.target instanceof Element) || !e.target.closest('.map-view')) return;
+      e.preventDefault();
+      const r = map.svg.getBoundingClientRect();
+      zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0016)));
+    }, { passive: false });
+
+    document.addEventListener('pointerdown', (e) => {
+      if (!map || !(e.target instanceof Element) || !e.target.closest('.map-view') || e.button !== 0) return;
+      cancelAnimationFrame(frame);
+      if (!pointers.size) { press = [e.clientX, e.clientY]; dragged = false; }
+      pointers.set(e.pointerId, [e.clientX, e.clientY]);
+    });
+    document.addEventListener('pointermove', (e) => {
+      if (!map || !pointers.has(e.pointerId)) return;
+      const old = pointers.get(e.pointerId);
+      const now = [e.clientX, e.clientY];
+      if (!dragged && Math.hypot(now[0] - press[0], now[1] - press[1]) > 4) {
+        dragged = true;
+        map.svg.classList.add('dragging');
+      }
+      if (!dragged) return;
+      pointers.set(e.pointerId, now);
+      const other = [...pointers].find(([id]) => id !== e.pointerId)?.[1];
+      if (other) {
+        const r = map.svg.getBoundingClientRect();
+        const far = (p) => Math.hypot(p[0] - other[0], p[1] - other[1]) || 1;
+        zoomAt(other[0] - r.left, other[1] - r.top, far(now) / far(old));
+      } else {
+        map.view.moved = true;
+        map.view.x += now[0] - old[0];
+        map.view.y += now[1] - old[1];
+        put();
+      }
+    });
+    for (const name of ['pointerup', 'pointercancel']) {
+      document.addEventListener(name, (e) => {
+        if (!pointers.delete(e.pointerId) || pointers.size) return;
+        map?.svg.classList.remove('dragging');
+        // 動かした後に続く click を読み飛ばしてから戻す。
+        setTimeout(() => { dragged = false; });
+      });
+    }
+    // 点はリンクなので、つかんで動かすとブラウザの引っぱり操作が始まる。
+    document.addEventListener('dragstart', (e) => {
+      if (e.target instanceof Element && e.target.closest('.map-view')) e.preventDefault();
+    });
+
+    const setHover = (d) => { if (hover !== d) { hover = d; paint(); } };
+    document.addEventListener('pointerover', (e) => {
+      if (!map || pointers.size) return;
+      setHover(dotOf(e.target));
+      const key = e.target instanceof Element ? e.target.closest('#panel [data-point]')?.dataset.point : null;
+      const next = key ? map.dots.find((d) => d.key === key) : null;
+      if ((next || null) !== marked) { marked = next || null; paint(); }
+    });
+    document.addEventListener('focusin', () => { if (map) paint(); });
+    document.addEventListener('focusout', (e) => { if (map && dotOf(e.target)) paint(); });
+
+    const close = () => {
+      const a = document.querySelector('#panel .panel-head .close');
+      if (a) navigate(a.href, { push: true });
+    };
+    document.addEventListener('click', (e) => {
+      if (!map || !(e.target instanceof Element) || !e.target.closest('.map-view')) return;
+      if (dragged) { e.preventDefault(); return; }
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const dot = dotOf(e.target);
+      const isle = isleOf(e.target);
+      if (dot) {
+        e.preventDefault();
+        if (dot !== map.selected) navigate(dot.el.href.baseVal, { push: true });
+      } else if (isle) zoomTo(isle);
+      else if (map.selected) close();
+    });
+    document.addEventListener('dblclick', (e) => {
+      if (map && e.target === map.svg) fitAll(true);
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (!map || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === 'Escape') {
+        // 小窓、検索、図の全画面を閉じる Esc では、地図を動かさない。
+        if (document.querySelector(':popover-open') || e.target instanceof HTMLInputElement) return;
+        map.view.moved = false;
+        if (map.selected) close();
+        else fitAll(true);
+        return;
+      }
+      const here = dotOf(e.target) || isleOf(e.target);
+      if (!here) return;
+      if ((e.key === 'Enter' || e.key === ' ') && here.name) {
+        e.preventDefault();
+        zoomTo(here);
+        return;
+      }
+      const way = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] }[e.key];
+      if (!way) return;
+      e.preventDefault();
+      // 向きに沿って近く、横にずれていない点へ移る。
+      let best = null;
+      let least = Infinity;
+      for (const d of map.dots) {
+        const [dx, dy] = [d.x - here.x, d.y - here.y];
+        const along = dx * way[0] + dy * way[1];
+        const cost = along + 2 * Math.abs(dx * way[1] - dy * way[0]);
+        if (d !== here && along > 0.1 && cost < least) [best, least] = [d, cost];
+      }
+      if (best) {
+        best.el.focus({ preventScroll: true });
+        reveal(best);
+      }
+    // 脚注の小窓などを閉じる処理より先に、何が開いているかを見る。
+    }, true);
+
+    return { apply };
+  })();
+
   // 本文と別に取得する図表。見えているものを優先し、同時実行数を制限する。
   let partObserver;
   let partController;
@@ -1146,6 +1582,7 @@
   enhance(document.body);
   applyParts();
   observeParts();
+  atlas.apply();
   afterSwap();
   if (location.hash) scrollToHash(location.hash);
 })();

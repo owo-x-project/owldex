@@ -139,21 +139,21 @@ struct Ctx {
 }
 
 /// 見出しを持つ節か。
-fn is_section(e: &Element) -> bool {
+pub(super) fn is_section(e: &Element) -> bool {
     e.first_class()
         .strip_prefix("sect")
         .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
-fn is_heading(e: &Element) -> bool {
+pub(super) fn is_heading(e: &Element) -> bool {
     matches!(e.name.as_str(), "h1" | "h2" | "h3" | "h4" | "h5" | "h6")
 }
 
-fn heading(section: &Element) -> Option<&Element> {
+pub(super) fn heading(section: &Element) -> Option<&Element> {
     section.elements().find(|c| is_heading(c))
 }
 
-fn section_id(section: &Element) -> &str {
+pub(super) fn section_id(section: &Element) -> &str {
     heading(section).and_then(|h| h.attr("id")).unwrap_or("")
 }
 
@@ -317,13 +317,13 @@ fn requirements(nodes: &[Node]) -> BTreeMap<String, (Element, Option<Element>)> 
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-enum Key {
+pub(super) enum Key {
     Req(String),
     Other(String),
 }
 
 /// 説明リストの項目を、見出しと本文の組にする。
-fn items(dl: &Element) -> Vec<(Key, &Element, Option<&Element>)> {
+pub(super) fn items(dl: &Element) -> Vec<(Key, &Element, Option<&Element>)> {
     let els: Vec<&Element> = dl.elements().collect();
     let mut out = vec![];
     let mut i = 0;

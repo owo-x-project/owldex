@@ -18,6 +18,10 @@ pub struct Frame {
     pub crumbs: Vec<Crumb>,
     /// パンくずリストの末尾のボタンで開く、下のノード。
     pub children: Vec<Item>,
+    /// 上の帯で切り替える、正本全体の見せ方。
+    pub views: Vec<Item>,
+    /// 正本全体を開く、目次の一番上の項目。
+    pub whole: TreeItem,
     /// 正本の目次。ルートのノード。
     pub tree: Option<TreeItem>,
     /// 文書の置き場ごとの目次。正本の目次の下に並べる。
@@ -142,6 +146,7 @@ pub fn page(f: &Frame) -> Markup {
                 nav #side aria-label="目次" {
                     div #spec-tree .tree data-tree-key=(f.tree_key) data-tree-current=[f.tree_current.as_deref()] data-tree-partial[f.tree.is_none()] {
                         @if let Some(tree) = &f.tree {
+                            div .tree-item { (tree_link(&f.whole)) }
                             div .tree-item { (tree_link(tree)) (tree_toc(tree, &f.toc)) }
                             @for i in &tree.items {
                                 (tree_item(i, &f.toc))
@@ -191,6 +196,13 @@ pub fn page(f: &Frame) -> Markup {
                         }
                     }
                     div .right {
+                        @if !f.views.is_empty() {
+                            nav .seg .views aria-label="表示" {
+                                @for v in &f.views {
+                                    a .on[v.current] aria-current=[v.current.then_some("page")] href=(v.url) { (v.label) }
+                                }
+                            }
+                        }
                         form .search action={ (f.prefix) "/search" } role="search" {
                             label {
                                 (PreEscaped(icons::SEARCH))

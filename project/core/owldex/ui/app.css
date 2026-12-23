@@ -1036,15 +1036,106 @@ html.loading-panel #panel-loading .navigation-spinner {
   .reference-entry-head h3 { font-size: 21px; }
 }
 @media (max-width: 640px) {
-  body:has(.reference-page, .estimate-page) #bar { height: 56px; padding-inline: 8px; gap: 6px; }
-  body:has(.reference-page, .estimate-page) #bar .ib { width: 34px; height: 36px; }
-  body:has(.reference-page, .estimate-page) #bar .crumbs { overflow: auto; scrollbar-width: none; }
-  body:has(.reference-page, .estimate-page) #bar .search label {
+  body:has(.reference-page, .estimate-page, .map) #bar { height: 56px; padding-inline: 8px; gap: 6px; }
+  body:has(.reference-page, .estimate-page, .map) #bar .ib { width: 34px; height: 36px; }
+  body:has(.reference-page, .estimate-page, .map) #bar .crumbs { overflow: auto; scrollbar-width: none; }
+  body:has(.reference-page, .estimate-page, .map) #bar .search label {
     width: clamp(65px, 24vw, 150px); height: 36px; padding-inline: 7px;
   }
-  body:has(.reference-page, .estimate-page) #results {
+  body:has(.reference-page, .estimate-page, .map) #results {
     position: fixed; inset: 53px 8px auto; width: auto;
   }
   #main:has(> .reference-page, > .estimate-page) { padding: 22px 18px 60px; }
-  html.side-pinned #body:has(.reference-page, .estimate-page) { padding-left: 0; }
+  html.side-pinned #body:has(.reference-page, .estimate-page, .map) { padding-left: 0; }
+}
+
+/* ---- 正本全体の地図 ---- */
+
+#bar .views { margin-right: 8px; }
+#bar .views a { padding: 0 14px; white-space: nowrap; }
+#main:has(> .map) { padding: 0; overflow: hidden; }
+.map { position: relative; height: 100%; }
+.map-view {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.map-view.dragging, .map-view.dragging * { cursor: grabbing; }
+/* 倍率が決まる前の、左上に縮こまった絵を見せない。 */
+.map-camera:not([transform]) { visibility: hidden; }
+.map .trunk { fill: none; stroke: var(--faint); opacity: .28; }
+.map .isle { cursor: zoom-in; }
+.map .isle:focus { outline: none; }
+.map .isle .under { fill: var(--bg); }
+.map .isle .ground { fill: hsl(var(--node-hue) 45% 50% / .09); transition: fill 200ms; }
+.map .isle:hover .ground { fill: hsl(var(--node-hue) 45% 50% / .16); }
+.map .isle:focus-visible .ground { stroke: var(--accent); stroke-width: calc(2px / var(--k)); }
+.map-lines path { fill: none; stroke: var(--accent); opacity: .85; stroke-width: calc(1.6px / var(--k)); }
+.map .dot { cursor: pointer; }
+.map .dot:focus { outline: none; }
+.map .dot circle { transform: scale(var(--dot)); }
+.map .dot .hit { fill: transparent; }
+.map .dot .mark { fill: var(--bg); stroke: hsl(var(--node-hue) 45% var(--xref-l)); stroke-width: 1.4; transition: opacity 160ms; }
+.map .dot.requirement .mark { fill: hsl(var(--node-hue) 60% var(--xref-l)); stroke: none; }
+.map .dot:focus-visible .mark, .map .dot.selected .mark { stroke: var(--fg); stroke-width: 2.4; }
+.map .focus .dot:not(.hot, .near) .mark { opacity: .16; }
+.map .focus .trunk { opacity: .08; }
+.map text {
+  fill: var(--fg);
+  stroke: var(--bg);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  pointer-events: none;
+}
+.map .name { font-family: var(--serif); font-weight: 600; text-anchor: middle; }
+.map .name.off { display: none; }
+.map-labels text { font: 500 12.5px var(--sans); }
+.map-labels .strong { font-weight: 600; }
+.map-legend {
+  position: absolute;
+  left: 32px;
+  bottom: 24px;
+  color: var(--soft);
+  font-size: 13px;
+  line-height: 1.9;
+  pointer-events: none;
+}
+.map-legend i { display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 50%; background: var(--soft); }
+.map-legend i.open { background: none; border: 1.5px solid var(--soft); }
+.map-empty { position: absolute; inset: auto 0 24px; margin: 0; text-align: center; color: var(--soft); font-size: 14px; }
+
+/* 選んだ点の中身。 */
+.point-panel { padding: 0 32px; font-size: 15px; }
+.point-panel .point-doc { color: var(--soft); font-size: 13px; }
+.point-panel .point-doc:hover { color: var(--fg); }
+.point-panel > h2 { margin: 2px 0 14px; font: 600 20px/1.6 var(--serif); font-feature-settings: "palt" 1; }
+.point-panel > h3 { margin: 28px 0 6px; color: var(--soft); font: 500 13px/1.6 var(--sans); }
+.point-panel .doc { margin: 0; max-width: none; }
+.point-links { margin: 0; padding: 0; list-style: none; }
+.point-links a { display: flex; gap: 10px; margin: 0 -8px; padding: 5px 8px; border-radius: 8px; color: var(--fg); font-size: 14px; line-height: 1.6; }
+.point-links a:hover { background: var(--hover); }
+.point-links a::before {
+  content: "";
+  flex: none;
+  width: 9px;
+  height: 9px;
+  margin-top: .45em;
+  border-radius: 50%;
+  background: hsl(var(--node-hue) 60% var(--xref-l));
+}
+
+/* 狭い画面では、右のパネルを地図の下に開く。 */
+@media (max-width: 760px) {
+  body:has(.map) #body { flex-direction: column; }
+  body:has(.map) #sep { display: none; }
+  body:has(.map) #panel { width: 100%; height: 0; transition: height 320ms var(--ease); }
+  body:has(.map) #panel.open { height: 55%; }
+  body:has(.map) .panel-inner { width: 100%; }
+  .point-panel { padding: 0 20px; }
+  .map-legend { left: 16px; bottom: 12px; }
 }

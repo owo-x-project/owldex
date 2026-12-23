@@ -483,9 +483,10 @@ fn pre_mut(e: &mut Element) -> Option<&mut Element> {
 /// 中の文字を 1 文字ずつ比べ、足された文字を `<ins>` で、消えた文字を `<del>` で示す。
 /// 印は文字の部分にだけ付け、タグをまたがない。
 pub fn mark_text(old: &Element, new: &mut Element) {
-    let old_chars: Vec<char> = old.text().chars().collect();
-    let new_chars: Vec<char> = new.text().chars().collect();
+    let old_chars: Vec<char> = visible_text(old).chars().collect();
+    let new_chars: Vec<char> = visible_text(new).chars().collect();
     new.add_class("diff-mod");
+    mark_notes(old, new);
     if old_chars == new_chars {
         return;
     }
@@ -512,6 +513,55 @@ pub fn mark_text(old: &Element, new: &mut Element) {
     }
 }
 
+/// 脚注の印が隠し持つ中身を除いた文字。
+fn visible_text(e: &Element) -> String {
+    let mut out = String::new();
+    for n in &e.children {
+        match n {
+            Node::Text(t) => out.push_str(t),
+            Node::Element(c) if !c.has_class("fnote") => out.push_str(&visible_text(c)),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// 足された脚注の印に印を付け、消えた脚注の印を段落の末尾に示す。
+fn mark_notes(old: &Element, new: &mut Element) {
+    let notes = |e: &Element| {
+        let mut out = vec![];
+        walk(std::slice::from_ref(&Node::Element(e.clone())), &mut |x| {
+            if x.has_class("fnote") {
+                out.push(x.clone());
+            }
+        });
+        out
+    };
+    let (old_notes, new_notes) = (notes(old), notes(new));
+    super::html::walk_mut(&mut new.children, &mut |x| {
+        if x.has_class("fnote") && !old_notes.contains(x) {
+            x.add_class("note-ins");
+        }
+    });
+    let end = match new
+        .children
+        .iter()
+        .rposition(|n| matches!(n, Node::Element(p) if p.name == "p"))
+    {
+        Some(i) => match &mut new.children[i] {
+            Node::Element(p) => &mut p.children,
+            _ => unreachable!("段落と確かめた"),
+        },
+        None => &mut new.children,
+    };
+    for mut note in old_notes {
+        if !new_notes.contains(&note) {
+            note.add_class("note-del");
+            end.push(Node::Element(note));
+        }
+    }
+}
+
 fn del(text: String) -> Node {
     let mut d = Element::new("del");
     d.children.push(Node::Text(text));
@@ -528,7 +578,9 @@ fn apply(
     while i < nodes.len() {
         match &mut nodes[i] {
             Node::Element(e) => {
-                apply(&mut e.children, pos, inserted, deleted);
+                if !e.has_class("fnote") {
+                    apply(&mut e.children, pos, inserted, deleted);
+                }
                 i += 1;
             }
             Node::Raw(_) => i += 1,

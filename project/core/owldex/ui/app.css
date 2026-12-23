@@ -535,6 +535,8 @@ html.dragging { cursor: col-resize; user-select: none; }
   mask: var(--note-icon) center / 80% no-repeat;
 }
 .fnote > .note-mark:is(:hover, :focus-visible, .open) { color: var(--accent); }
+.fnote.note-ins > .note-mark { color: var(--ins); background: var(--ins-bg); }
+.fnote.note-del > .note-mark { color: var(--del); background: var(--del-bg); }
 #note-pop { max-width: min(22rem, calc(100vw - 16px)); padding: 8px 12px; font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
 #note-pop a { color: var(--accent); }
 #note-pop .note-site { margin-left: .5em; color: var(--soft); font-size: 12px; }

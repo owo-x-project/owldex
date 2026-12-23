@@ -113,6 +113,7 @@
   function swap(html, { closeMenus, replaceMain = false }) {
     const next = new DOMParser().parseFromString(html, 'text/html');
     if (closeMenus) {
+      hideNote();
       document.querySelectorAll('[popover]').forEach((p) => {
         try { p.hidePopover(); } catch { /* 閉じている */ }
       });
@@ -551,7 +552,11 @@
     notePinned = pinned;
     mark.classList.add('open');
     notePop.showPopover();
-    const r = mark.getBoundingClientRect();
+    placeNote();
+  }
+
+  function placeNote() {
+    const r = noteMark.getBoundingClientRect();
     const below = r.bottom + 6;
     const top = below + notePop.offsetHeight > innerHeight - 8 ? r.top - notePop.offsetHeight - 6 : below;
     notePop.style.top = `${Math.max(8, top)}px`;
@@ -598,7 +603,12 @@
       noteClosing = false;
     }
   });
-  document.addEventListener('scroll', (e) => { if (e.target !== notePop) hideNote(); }, true);
+  document.addEventListener('scroll', (e) => {
+    if (!noteMark || e.target === notePop) return;
+    // キーボードで選んだ印は、見える位置までブラウザがスクロールするので、閉じずに付いていく。
+    if (noteMark.matches(':focus-visible')) placeNote();
+    else hideNote();
+  }, true);
 
   // ---- 検索欄 ----
 

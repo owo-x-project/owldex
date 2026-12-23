@@ -596,6 +596,24 @@ mod tests {
         super::super::diff::mark(&old, &mut new);
         let out = html::to_html(&new);
         assert_eq!(out.matches("diff-mod").count(), 1, "{out}");
+        assert_eq!(out.matches("fnote note-ins").count(), 1, "{out}");
+    }
+
+    // owldex-test: ui.diff
+    // owldex-test: ui.evidence
+    #[test]
+    fn 差分では_足した根拠と消した根拠を印で示し_隠した中身を本文に出さない() {
+        let nodes =
+            |body: &str| render(&format!("= A\n\n{body}\n"), "a.adoc", &std::env::temp_dir());
+        let old = nodes("前の文footnote:[https://e.com/a[A]]。");
+        let mut new = nodes("今の文footnote:[https://e.com/b[B]]。");
+        super::super::diff::mark(&old, &mut new);
+        let out = html::to_html(&new);
+        assert!(out.contains("<del>前</del><ins>今</ins>の文"), "{out}");
+        assert_eq!(out.matches("<ins>").count(), 1, "{out}");
+        assert_eq!(out.matches("<del>").count(), 1, "{out}");
+        assert_eq!(out.matches("fnote note-ins").count(), 1, "{out}");
+        assert_eq!(out.matches("fnote note-del").count(), 1, "{out}");
     }
 
     #[test]

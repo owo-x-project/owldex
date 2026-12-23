@@ -168,6 +168,11 @@ pub fn call(state: &mut State, worktree: &str, name: &str, args: Value) -> (Stri
 fn check(state: &State, worktree: &str) -> String {
     let wt = &state.worktrees[worktree];
     let mut lines: Vec<String> = vec![];
+    if let Some(e) = state.unwatched(worktree) {
+        lines.push(format!(
+            "owldex: ファイルの変更を見張れていない。編集の直後のフックが知らせたファイルのほかは、変更が結果に反映されない: {e}"
+        ));
+    }
     if let Some(e) = &wt.host_error {
         lines.push(format!("owldex: プラグインを読み込めない: {e}"));
     }
@@ -430,5 +435,38 @@ fn command(state: &State, worktree: &str, args: &Value) -> Result<String, String
     ) {
         Ok(result) => result,
         Err(e) => Err(e.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod watch_failure_tests {
+    use super::*;
+
+    // owldex-test: workspace.watch-failure
+    #[test]
+    fn 見張れなかった_worktree_の検査の結果にだけ理由を出す() {
+        let root = std::env::temp_dir().join(format!("owldex-unwatched-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("docs/specs")).unwrap();
+        let mut state = State {
+            worktrees: Default::default(),
+            unwatched: Default::default(),
+        };
+        for name in ["", "other"] {
+            let wt = super::super::Worktree::load(name.to_string(), root.clone());
+            state.worktrees.insert(name.to_string(), wt);
+        }
+        let set = |key: Option<&str>| {
+            let mut map = state.unwatched.lock().unwrap();
+            map.clear();
+            map.insert(key.map(str::to_string), "上限に届いた".to_string());
+        };
+        set(Some("other"));
+        assert!(check(&state, "other").contains("見張れていない"));
+        assert!(check(&state, "other").contains("上限に届いた"));
+        assert!(!check(&state, "").contains("見張れていない"));
+        // 見張りの全体が動かなければ、どの worktree にも出す。
+        set(None);
+        assert!(check(&state, "").contains("上限に届いた"));
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

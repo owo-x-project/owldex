@@ -1424,6 +1424,60 @@ fn 地図に_ほかの_worktree_や_push_していない差分を重ねる() {
     assert!(!ui.page("/map").contains("changed"));
 }
 
+// owldex-test: ui.review-code
+#[test]
+fn 要件が変わったのに変わっていないコードと_印のない要件を_地図のパネルと一覧に示す() {
+    let main = repo("review-code");
+    let doc = main.join("docs/specs/a/index.adoc");
+    let text = std::fs::read_to_string(&doc).unwrap();
+    std::fs::write(
+        &doc,
+        text.replace("最初の文。", "最初の新しい文。")
+            .replace("== 表示", "[[a.three]]三つめ::\n足した文。\n\n== 表示"),
+    )
+    .unwrap();
+    git(&main, &["remote", "add", "origin", "."]);
+    git(&main, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    let ui = Ui::start(&main);
+    let panel = |at: &str| {
+        let page = ui.page(&format!("/map?at={at}&diff=origin/main"));
+        between(&page, "<div class=\"point-panel\">", "</aside>").to_string()
+    };
+    let one = panel("a.one");
+    let links = between(&one, "指しているコードに変更なし", "</ul>");
+    assert!(links.contains("実装 src/lib.rs"), "{one}");
+    assert!(links.contains("テスト tests/a.rs"), "{one}");
+    assert!(panel("a.three").contains("コードからの印なし"));
+    // 地図の点は変えない。
+    let map = ui.page("/map?diff=origin/main");
+    assert!(
+        map.contains("class=\"dot requirement changed modified\" id=\"point:a.one\""),
+        "{map}"
+    );
+    let list = || ui.page("/outline?diff=origin/main");
+    let page = list();
+    let review = between(&page, "id=\"review\"", "</section>");
+    assert!(review.contains("id=\"stale:a.one\""), "{review}");
+    assert!(review.contains("code=impl"), "{review}");
+    let unmarked = review.split("コードからの印なし").nth(1).unwrap();
+    assert!(
+        unmarked.contains("三つめ") && !unmarked.contains("一つめ"),
+        "{review}"
+    );
+    // リンクの先で、そのコードを開ける。
+    let href = links.split("href=\"").nth(1).unwrap();
+    let href = href.split(['"', '#']).next().unwrap().replace("&amp;", "&");
+    assert!(ui.page(&href).contains("pub fn two()"), "{href}");
+    // 差分を見ていなければ出さない。
+    assert!(!ui.page("/map?at=a.one").contains("変更なし"));
+
+    // コードの片方でも直せば、候補から外す。印は変わらないので、使い回しが切れるまで待つ。
+    let code = main.join("src/lib.rs");
+    let text = std::fs::read_to_string(&code).unwrap();
+    std::fs::write(&code, text.replace("pub fn two()", "pub fn second()")).unwrap();
+    assert!(wait_until(20, || !list().contains("id=\"stale:a.one\"")));
+}
+
 // owldex-test: ui.map-coverage
 #[test]
 fn 地図をコードからの印で色分けし_件数を見出しの印と揃える() {

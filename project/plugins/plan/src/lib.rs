@@ -57,7 +57,7 @@ docs/plans/web/phase-01-auto-checkout-screen--after-main-03.md
 - 最初の `#` の見出しに、フェーズの内容を書く
 - `## 開始時の指示`、`## 目的と前提`、`## 作業`、`## 受け持つ置き場`（触ってよい範囲と、ほかのフェーズとぶつかる所）、`## 完了条件` を書く
 - まだ話し合っていない `discussion` は、開始時の指示、目的と前提、完了条件だけを書き、目的と前提には何を決めるかだけを書く。細部を先回りして書かない
-- 正本は、Markdown のリンクで `docs/specs/` の中の文書を指す
+- 正本は、Markdown のリンクで `docs/specs/` の中を指す。実装する要件は、文書ではなく要件へのリンク（`#<要件の ID>` 付き）で指す
 
 ~~~markdown
 # カードでの支払いを作る
@@ -70,7 +70,7 @@ docs/plans/main/phase-03-auto-card-payment.md を読み、作業を進めて、�
 
 ## 目的と前提
 
-[決済の要件](../../specs/commerce/checkout/requirements.adoc) の「カードで支払える」を作る。
+決済の要件の[カードで支払える](../../specs/commerce/checkout/requirements.adoc#commerce.checkout.card-payment)を作る。
 
 ## 作業
 
@@ -91,6 +91,7 @@ docs/plans/main/phase-03-auto-card-payment.md を読み、作業を進めて、�
 - 着手できるのは、担当ごとにファイル名の順が最も早く、`--after-` の先がすべて閉じているフェーズ。plan の `ls` コマンドで確かめられる
 
 閉じる
+- まず、変更が正本と合っているかを照合する。手順は owldex://guide/verify を読む
 - 決まった仕様を正本に移し、採らなかった案のうち記録に書く基準を満たすものを取捨選択の記録に書き、後続のフェーズの `--after-` を直してから（`main` 以外の担当の `01` の分かれ目は残す）、フェーズのファイルを消す
 - 持ち越すことは、後続のフェーズの範囲に収まるならそこに書き足し、収まらないか方向が決まっていないなら枝番のフェーズを挟み（話し合っていないものは `discussion`）、やらないと決めたなら捨てる。持ち越しを溜める節やファイルは置かない"##;
 // end::instructions[]

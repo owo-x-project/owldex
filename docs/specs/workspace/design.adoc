@@ -179,6 +179,15 @@ submodule の中のパスを git が無視するかは、その submodule の中
 |比べる相手の版にある正本の文書の一覧（地図の差分）
 |`git ls-tree -r --name-only <ref> -- docs/specs/`
 
+|比べる相手の版と作業ツリーで中身の違うファイル（コードの変わり方）
+|`git diff --name-only --no-renames <ref> --` と `git ls-files --others --exclude-standard`
+
+|比べる相手の版で、要件を指すコメントのあるファイル
+|`git grep -l -I -F --full-name -e owldex-test: -e owldex-impl: <ref> --`
+
+|既定のブランチから分かれたコミット
+|`git merge-base HEAD <ブランチ>`
+
 |push していない変更
 |`git rev-list @{u}..HEAD` と `git diff @{u}...HEAD -- docs/`
 |===

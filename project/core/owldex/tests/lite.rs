@@ -306,3 +306,120 @@ fn 取捨選択の記録の軽い版は形と_id_と行き先を示す() {
         2
     );
 }
+
+fn git(dir: &Path, args: &[&str]) {
+    let out = Command::new("git")
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+/// 変わった要件とコードの一覧を出し、終了コード、標準出力、標準エラーを返す。
+fn changes(root: &Path, args: &[&str]) -> (i32, String, String) {
+    let out = Command::new("sh")
+        .arg(project().join("claude-code-lite/scripts/changes.sh"))
+        .arg(root)
+        .args(args)
+        .output()
+        .unwrap();
+    (
+        out.status.code().unwrap(),
+        String::from_utf8(out.stdout).unwrap(),
+        String::from_utf8(out.stderr).unwrap(),
+    )
+}
+
+// owldex-test: lite.skills
+// owldex-test: search.changes
+#[test]
+fn 本体の軽い版は変わった要件と_それを指すコードが変わったかを一覧にする() {
+    let mark = |kind: &str, id: &str| format!("// owldex-{kind}: {id}\n");
+    let spec = "= A\n:description: A\n:toc: left\n\n== 要件\n\n[[a.one]]一つめ::\n文。xref:b/index.adoc#b.one[B] を見る。\n\n[[a.two]]二つめ::\n文。\n\n[[a.gone]]消える::\n文。\n\n[[a.moved]]移る::\nxref:b/index.adoc#b.one[B]\n\n== ほか\n\n文。\n";
+    let one = format!("{}fn one() {{}}\n", mark("impl", "a.one"));
+    let two = format!("{}fn two() {{}}\n", mark("test", "a.two"));
+    let root = repo(
+        "changes",
+        &[
+            ("docs/specs/index.adoc", spec),
+            ("src/一.rs", &format!("{one}\n{two}")),
+        ],
+    );
+    let (code, _, err) = changes(&root, &[]);
+    assert_eq!(code, 2, "git のリポジトリでなければ止まる: {err}");
+    git(&root, &["init", "-q", "-b", "main"]);
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "init"]);
+    let none = "変わった要件\nなし\n\nコードだけが変わった要件\nなし\n";
+    let (code, out, _) = changes(&root, &[]);
+    assert_eq!(code, 0);
+    assert!(
+        out.starts_with("比べる相手: main から分かれた所（"),
+        "{out}"
+    );
+    assert!(out.ends_with(none), "{out}");
+
+    // 要件を変え、足し、消し、ほかの文書へ移す。コードは、前に行を足し、二つめだけを変える。
+    let edited = spec
+        .replace("一つめ::\n文。", "一つめ::\n変えた文。")
+        .replace(
+            "[[a.gone]]消える::\n文。\n\n",
+            "[[a.new]]増える::\n文。\n\n",
+        )
+        .replace("[[a.moved]]移る::\nxref:b/index.adoc#b.one[B]\n\n", "");
+    fs::write(root.join("docs/specs/index.adoc"), edited).unwrap();
+    fs::create_dir_all(root.join("docs/specs/c")).unwrap();
+    fs::write(
+        root.join("docs/specs/c/index.adoc"),
+        "= C\n:description: C\n:toc: left\n\n== 要件\n\n[[a.moved]]移る::\nxref:../b/index.adoc#b.one[B]\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/一.rs"),
+        format!("use x;\n\n{one}\n{}", two.replace("two()", "second()")),
+    )
+    .unwrap();
+    let (code, out, _) = changes(&root, &["main"]);
+    assert_eq!(code, 0);
+    assert_eq!(
+        out,
+        "比べる相手: main\n\n変わった要件\n\
+         docs/specs/index.adoc:7:1: 変わった a.one 一つめ（指しているコードに変更なし）\n  \
+         src/一.rs:3:17: impl 変更なし\n\
+         docs/specs/index.adoc:13:1: 増えた a.new 増える（コードからの印なし）\n\
+         docs/specs/index.adoc: 消えた a.gone 消える\n\n\
+         コードだけが変わった要件\n\
+         docs/specs/index.adoc:10:1: a.two 二つめ\n  \
+         src/一.rs:6:17: test 変更あり\n"
+    );
+
+    // ID の書き換えと、ファイルの移動だけなら、コードは変わったものとしない。
+    fs::remove_dir_all(root.join("docs/specs/c")).unwrap();
+    fs::write(
+        root.join("docs/specs/index.adoc"),
+        spec.replace("[[a.one]]", "[[a.uno]]"),
+    )
+    .unwrap();
+    fs::remove_file(root.join("src/一.rs")).unwrap();
+    fs::write(
+        root.join("src/moved.rs"),
+        format!("{one}\n{two}").replace("a.one", "a.uno"),
+    )
+    .unwrap();
+    let (_, out, _) = changes(&root, &[]);
+    assert!(
+        out.contains("増えた a.uno 一つめ\n  src/moved.rs:1:17: impl 変更なし\n"),
+        "{out}"
+    );
+    assert!(!out.contains("変更あり"), "{out}");
+
+    let (code, _, err) = changes(&root, &["nothing"]);
+    assert_eq!(code, 2);
+    assert!(err.contains("`nothing`"), "{err}");
+}

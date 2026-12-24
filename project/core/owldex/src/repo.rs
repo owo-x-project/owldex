@@ -287,6 +287,65 @@ pub fn has_rev(root: &Path, rev: &str) -> bool {
         .is_ok_and(|s| s.success())
 }
 
+/// `args` の git を動かし、NUL で区切ったパスの並びを読む。索引の更新を書き込ませない。
+fn paths(root: &Path, args: &[&str]) -> Vec<String> {
+    let out = Command::new("git")
+        .args(args)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .current_dir(root)
+        .stderr(Stdio::null())
+        .output();
+    out.map(|o| {
+        String::from_utf8_lossy(&o.stdout)
+            .split('\0')
+            .filter(|p| !p.is_empty())
+            .map(str::to_string)
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
+/// `rev` の版と作業ツリーで中身の違うファイル。git に足していないファイルも含む。worktree の直下からのパス。
+pub fn changed_files(root: &Path, rev: &str) -> BTreeSet<String> {
+    let mut found = paths(
+        root,
+        &["diff", "--name-only", "--no-renames", "-z", rev, "--"],
+    );
+    found.extend(paths(
+        root,
+        &["ls-files", "--others", "--exclude-standard", "-z"],
+    ));
+    found.into_iter().collect()
+}
+
+/// `rev` の版で、`words` のどれかを含むテキストのファイル。worktree の直下からのパス。
+pub fn files_with(root: &Path, rev: &str, words: &[&str]) -> Vec<String> {
+    let mut args = vec!["grep", "-l", "-z", "-I", "-F", "--full-name"];
+    for w in words {
+        args.extend(["-e", w]);
+    }
+    args.extend([rev, "--"]);
+    let head = format!("{rev}:");
+    paths(root, &args)
+        .iter()
+        .filter_map(|p| p.strip_prefix(&head))
+        .map(str::to_string)
+        .collect()
+}
+
+/// `HEAD` と `rev` が分かれたコミット。
+pub fn merge_base(root: &Path, rev: &str) -> Option<String> {
+    let out = Command::new("git")
+        .args(["merge-base", "HEAD", rev])
+        .current_dir(root)
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
 /// Git の ref を固定したコミット ID にする。差分集計のキャッシュのキーにも使う。
 pub fn resolve_rev(root: &Path, rev: &str) -> Option<String> {
     let out = Command::new("git")

@@ -23,7 +23,7 @@ struct Guide {
 }
 
 // tag::guides[]
-const GUIDES: [Guide; 4] = [
+const GUIDES: [Guide; 5] = [
     Guide {
         when: "正本を書く・直すとき",
         name: "conventions",
@@ -34,6 +34,12 @@ const GUIDES: [Guide; 4] = [
         when: "要件を実装する・テストを書くとき",
         name: "code",
         content: CODE,
+        indexed: true,
+    },
+    Guide {
+        when: "フェーズを閉じる前と、プルリクエストを出す前に、変更が正本と合っているかを照合するとき",
+        name: "verify",
+        content: VERIFY,
         indexed: true,
     },
     Guide {
@@ -228,6 +234,34 @@ const CODE: &str = r#"要件を実装するコードとテストのコードか�
 - 中身を変えたら、`docs/specs/` を `tag=<名前>` で探し、include している文書の前後の記述が今の中身と合っているかを読んで確かめ、合わなければ正本を直す"#;
 // end::code[]
 
+// owldex-impl: claude-code.verify
+// tag::verify[]
+const VERIFY: &str = r#"変更をまとめて仕上げる前に、要件、テスト、実装を読み比べて、食い違いを見つける。フェーズを閉じる前と、プルリクエストを出す前に行う。既定のブランチで直接作業しているときは、push の前に行う
+
+読み比べる要件を集める。次の 3 つを合わせたものとする
+- MCP の `changes` が「変わった要件」に並べるもの。比べる相手を省くと、既定のブランチから分かれた所と比べる
+- 同じ `changes` が「コードだけが変わった要件」に並べるもの
+- 作業計画のフェーズが名指しした要件。正本を前のフェーズで直していると、差分には出ない
+
+要件ごとに、本文、それを指すテスト、それを指す実装を読む
+- 印やテストの名前だけで判断しない。テストが、要件に書いた条件、値、例外を確かめているかを読む
+- 「指しているコードに変更なし」の要件は、文面を補っただけか、コードの直し忘れかを確かめる
+- 「コードからの印なし」の要件は、方針や書き方の決まりなら印がなくてよい。実装したのに印がなければ付ける
+- 消えた要件は、その振る舞いがコードに残っていないかを確かめる
+
+結果を次の 3 つに分け、根拠の場所（ファイルと行）を添えてユーザーに伝える
+- 合っている
+- 食い違う
+- 確かめられない。動かさないと分からないもの、submodule の中など
+
+食い違ったとき
+- コードを直すのが基本とする
+- 正本を直す方がよければ、ユーザーに確かめてから直す。コードに合わせて黙って正本を書き換えない
+- 直したら、その要件をもう一度読み比べる
+
+結果を残すファイルは作らない"#;
+// end::verify[]
+
 /// 本体のインデクスの行。
 pub fn core_index() -> Vec<String> {
     GUIDES
@@ -409,6 +443,25 @@ mod hook_tests {
             );
         }
         assert!(CONVENTIONS.contains("owldex://guide/evidence"));
+    }
+
+    // owldex-test: lite.skills
+    // owldex-test: claude-code.verify
+    #[test]
+    fn 照合の手順は_要件の集め方のほかを_軽い版と同じ中身にする() {
+        let project = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let skill =
+            std::fs::read_to_string(project.join("claude-code-lite/skills/verify/SKILL.md"))
+                .unwrap();
+        for line in VERIFY.lines().filter(|l| !l.contains("`changes`")) {
+            assert!(skill.contains(line), "{line}");
+        }
+        assert!(skill.contains("scripts/changes.sh"));
+        assert!(
+            core_index()
+                .iter()
+                .any(|l| l.contains("owldex://guide/verify"))
+        );
     }
 
     #[test]

@@ -503,6 +503,14 @@ async fn api_shutdown(
 /// MCP のツールの呼び出し。
 async fn api_call(AxState(daemon): AxState<Arc<Daemon>>, Json(req): Json<CallReq>) -> ApiResult {
     blocking(daemon, move |d| {
+        if req.name == "changes" {
+            let name = with_worktree(d, &req.root, false, |_, name| name.to_string())?;
+            let against = req.arguments.get("against").and_then(|v| v.as_str());
+            let result = crate::ui::changes(d, &name, against);
+            let is_error = result.is_err();
+            let text = result.unwrap_or_else(|e| e);
+            return Ok(serde_json::json!({ "text": text, "isError": is_error }));
+        }
         let (text, is_error, changed) =
             with_worktree(d, &req.root, req.name == "mv", |state, name| {
                 tools::call(state, name, &req.name, req.arguments)

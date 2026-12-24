@@ -100,7 +100,7 @@ MCP サーバーは、JSON-RPC と、常駐プロセスへの HTTP を、標準�
 include::../../../project/core/owldex/src/daemon/tools.rs[tag=tools]
 ----
 
-`search` は xref:../search/index.adoc[検索] を、`refs` は xref:../search/requirements.adoc#search.references[参照している箇所を探せる] を、`mv` は xref:../check/index.adoc#check.move[ノードと文書を参照ごと移せる] を、それぞれ AI から使えるようにする。
+`search` は xref:../search/index.adoc[検索] を、`refs` は xref:../search/requirements.adoc#search.references[参照している箇所を探せる] を、`changes` は xref:../search/requirements.adoc#search.changes[変わった要件と、それを指すコードが変わったかを返す] を、`mv` は xref:../check/index.adoc#check.move[ノードと文書を参照ごと移せる] を、それぞれ AI から使えるようにする。
 `mv` は常駐プロセスで処理する。
 
 引数の説明では、ノードという語を使わず、`docs/specs/` からのパスやディレクトリで書く。
@@ -112,6 +112,7 @@ include::../../../project/core/owldex/src/daemon/tools.rs[tag=tools]
 宣言されていて、まだ用意できていないプラグインを渡されたら、準備中であることを誤りとして返す。
 
 ツールは常駐プロセスのメモリ上の文書モデルで答える。
+`changes` は、それに加えて、git にある比べる相手の版と、作業ツリーのコードを読む。
 
 ファイルを書くツールは `export` と `mv` だけとし、ほかのツールとプラグインのコマンドは読むだけとする。
 
@@ -197,11 +198,19 @@ include::../../../project/core/owldex/src/guide.rs[tag=evidence]
 include::../../../project/core/owldex/src/guide.rs[tag=code]
 ----
 
+`owldex://guide/verify` の中身は、次の文面とする。
+作業計画の書き方の「閉じる」からも指す。
+
+[source,rust]
+----
+include::../../../project/core/owldex/src/guide.rs[tag=verify]
+----
+
 リソースの名前は、本体のものを `owldex://guide/<名前>`、プラグインのものを `owldex://guide/<プラグインの名前>/<名前>` とする。
 リソースの一覧には、本体の書き方と `owldex://guide/index` と、求められたときに用意できているプラグインの書き方を、名前と `<何をするとき>に読む` という説明を付けて載せる。プラグインの書き方は、`owldex://guide/{plugin}/{name}` のリソースのテンプレートでも示す。テンプレートから URI を作って読むかはクライアントによるので、一覧にも載せる。一覧が変わっても、変わったことは知らせない。
 リソースの中身は、読まれたときに、その worktree の宣言と、取得元とコンパイルの記録が宣言に合う manifest から作り、`text/plain` の文字列で返す。MCP サーバーが自分で作り、常駐プロセスに頼まない。
 
-満たす要件: xref:requirements.adoc#claude-code.mcp-instructions[有効なプラグインに応じた案内を渡す]、xref:requirements.adoc#claude-code.writing-rules[正本の書き方を AI に教える]
+満たす要件: xref:requirements.adoc#claude-code.mcp-instructions[有効なプラグインに応じた案内を渡す]、xref:requirements.adoc#claude-code.writing-rules[正本の書き方を AI に教える]、xref:requirements.adoc#claude-code.verify[変更を仕上げる前の、要件とコードの照合の仕方を AI に教える]
 
 [#hooks]
 == フックで案内を渡し、編集の直後に検査の結果を返す

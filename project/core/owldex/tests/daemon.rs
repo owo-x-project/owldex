@@ -71,7 +71,10 @@ fn 複数の_worktree_から_mcp_を起動しても常駐プロセスは_1_つ�
         );
     }
 
-    // 錠と状態は git の共通ディレクトリに置き、作業ツリーを汚さない。
+    // 錠と状態は OS の一時ディレクトリに置き、作業ツリーと git の共通ディレクトリを汚さない。
+    let state = common::state_dir(&main);
+    assert!(state.join("daemon.json").is_file(), "{}", state.display());
+    assert!(!state.starts_with(&main) && !state.starts_with(&wt));
     for dir in [&main, &wt] {
         let out = std::process::Command::new("git")
             .args(["status", "--porcelain", "--ignored"])

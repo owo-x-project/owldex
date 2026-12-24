@@ -130,7 +130,8 @@ fn 編集の直後のフックは_編集したファイルとそれを参照す�
          docs/specs/b/index.adoc:10:1: error[broken-anchor]: アンカー `a.one` が `docs/specs/a/index.adoc` にない\n\
          \n\
          - 正本を書く・直すときは、owldex://guide/conventions を読んでから進める\n\
-         - 要件を実装する・テストを書くときは、owldex://guide/code を読んでから進める"
+         - 要件を実装する・テストを書くときは、owldex://guide/code を読んでから進める\n\
+         - フェーズを閉じる前と、プルリクエストを出す前に、変更が正本と合っているかを照合するときは、owldex://guide/verify を読んでから進める"
     );
     assert_eq!(std::fs::read_to_string(&a).unwrap(), text);
 }
@@ -280,7 +281,7 @@ fn 常駐プロセスが動いていれば_編集の直後の検査を常駐プ�
     assert_eq!(
         additional_context(&out),
         format!(
-            "{expected}\n\n- 正本を書く・直すときは、owldex://guide/conventions を読んでから進める\n- 要件を実装する・テストを書くときは、owldex://guide/code を読んでから進める"
+            "{expected}\n\n- 正本を書く・直すときは、owldex://guide/conventions を読んでから進める\n- 要件を実装する・テストを書くときは、owldex://guide/code を読んでから進める\n- フェーズを閉じる前と、プルリクエストを出す前に、変更が正本と合っているかを照合するときは、owldex://guide/verify を読んでから進める"
         )
     );
     // 常駐プロセスはもう読み直している。

@@ -12,6 +12,7 @@ use super::{
     diff::Change,
     html::Node,
     map::{self, Unit},
+    page::Item,
     parent,
 };
 
@@ -142,6 +143,10 @@ pub struct Look<'a> {
     pub against: Option<&'a str>,
     /// 見直しの候補の項目と、その参照先の名前と見出し。
     pub review: Vec<(&'a Entry, Vec<(String, String)>)>,
+    /// 変わったのに、指しているコードに変更のない要件と、そのコード。
+    pub stale: Vec<(&'a Entry, Vec<Item>)>,
+    /// 増えたか変わったのに、コードからの印のない要件。
+    pub unmarked: Vec<&'a Entry>,
 }
 
 /// 開く深さ。
@@ -184,7 +189,7 @@ pub fn draw(o: &Outline, look: &Look) -> Markup {
     html! {
         div .outline .comparing[look.against.is_some()] data-depth=(depth) {
             div .outline-head {
-                @if let Some(against) = look.against { (summary(o, against, look.review.len())) }
+                @if let Some(against) = look.against { (summary(o, against, look.review.len() + look.stale.len())) }
                 div .seg .depths role="group" aria-label="開く深さ" {
                     @for (key, label) in DEPTHS.iter().take(if look.against.is_some() { 3 } else { 2 }) {
                         button type="button" .on[*key == depth] aria-pressed=(if *key == depth { "true" } else { "false" }) data-depth=(key) { (label) }
@@ -226,8 +231,8 @@ fn summary(o: &Outline, against: &str, review: usize) -> Markup {
                     b .(class) .zero[n == 0] { (sign) (n) }
                 }
             }
-            // xref のない所は見つけられないので、0 件とは示さない。
-            a .candidate href="#review" { "見直しの候補" @if review > 0 { b { (review) } } @else { small { "xref からは見つからない" } } }
+            // xref と印のない所は見つけられないので、0 件とは示さない。
+            a .candidate href="#review" { "見直しの候補" @if review > 0 { b { (review) } } @else { small { "xref と印からは見つからない" } } }
         }
     }
 }
@@ -379,26 +384,56 @@ fn body(look: &Look, e: &Entry) -> Markup {
     }
 }
 
+/// 見直しの候補の 1 件。`why` は、候補とした理由。
+fn candidate(look: &Look, key: &str, e: &Entry, why: Markup) -> Markup {
+    html! {
+        details .item .candidate id={ (key) ":" (e.key) } {
+            summary { span .title { span .where { ((look.node)(parent(&e.doc)).0) } (e.label) } }
+            (body(look, e))
+            (open_in_doc(look, e))
+        }
+        p .why { (why) }
+    }
+}
+
+/// リンクを「、」で区切って並べる。
+fn links<'a>(items: impl Iterator<Item = (String, &'a str)>) -> Markup {
+    html! {
+        @for (i, (url, label)) in items.enumerate() {
+            @if i > 0 { "、" }
+            a href=(url) { (label) }
+        }
+    }
+}
+
+// owldex-impl: ui.review-code
 fn review(look: &Look) -> Markup {
     html! {
         section .outline-review #review {
             h2 { "見直しの候補" }
-            @if look.review.is_empty() {
-                p .outline-note { "変わったか消えた要件を参照している所は、xref からは見つからない。" }
-            } @else {
-                p .outline-note { "変わったか消えた要件を参照していて、自分は変わっていない所。" }
+            @if look.review.is_empty() && look.stale.is_empty() {
+                p .outline-note { "変わったか消えた要件を参照している所も、変わった要件を指していて変更のないコードも、xref と印からは見つからない。" }
             }
-            @for (e, to) in &look.review {
-                details .item .candidate id={ "review:" (e.key) } {
-                    summary { span .title { span .where { ((look.node)(parent(&e.doc)).0) } (e.label) } }
-                    (body(look, e))
-                    (open_in_doc(look, e))
+            @if !look.stale.is_empty() {
+                h3 { "指しているコードに変更なし" }
+                p .outline-note { "要件は変わったのに、それを指しているコードに変更のない所。文面を補っただけなら、直さなくてよい。" }
+                @for (e, code) in &look.stale {
+                    (candidate(look, "stale", e, html! { "コード: " (links(code.iter().map(|c| (c.url.clone(), c.label.as_str())))) }))
                 }
-                p .why {
-                    "参照先: "
-                    @for (i, (key, label)) in to.iter().enumerate() {
-                        @if i > 0 { "、" }
-                        a href=((look.item_url)(key)) { (label) }
+            }
+            @if !look.review.is_empty() {
+                h3 { "参照先が変わった所" }
+                p .outline-note { "変わったか消えた要件を参照していて、自分は変わっていない所。" }
+                @for (e, to) in &look.review {
+                    (candidate(look, "review", e, html! { "参照先: " (links(to.iter().map(|(key, label)| ((look.item_url)(key), label.as_str())))) }))
+                }
+            }
+            @if !look.unmarked.is_empty() {
+                h3 { "コードからの印なし" }
+                p .outline-note { "増えたか変わった要件のうち、テストからも実装からも指されていないもの。方針や書き方の決まりなら、印がなくてよい。" }
+                ul .unmarked {
+                    @for e in &look.unmarked {
+                        li { span .where { ((look.node)(parent(&e.doc)).0) } a href=((look.item_url)(&e.key)) { (e.label) } }
                     }
                 }
             }

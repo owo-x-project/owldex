@@ -54,6 +54,11 @@ fn 本体の軽い版はセッションの始めに_skill_と検査の場所を�
     assert_session("claude-code-lite", "owldex-lite:specs");
     let (_, out) = run("claude-code-lite/scripts/session-start.sh", &[]);
     assert!(out.contains("`owldex-lite:code`"), "{out}");
+    assert!(out.contains("`owldex-lite:verify`"), "{out}");
+    assert!(
+        out.contains("/claude-code-lite/scripts/changes.sh\""),
+        "{out}"
+    );
 }
 
 // owldex-test: lite.session

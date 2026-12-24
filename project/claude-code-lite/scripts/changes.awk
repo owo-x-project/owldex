@@ -20,7 +20,7 @@ function done(path, old) {
 }
 
 function old_command(path) {
-    return "git show " quote(ENVIRON["OWLDEX_LITE_BASE"] ":" path)
+    return "git show " quote(ENVIRON["OWLDEX_LITE_BASE"] path)
 }
 
 function trim(s) {
@@ -85,8 +85,17 @@ function read_spec(path, old,    lineno, id, body, title, fence, i) {
 function close_span(old, state,    k) {
     if (m == 0) return
     body = trim(body)
-    if (old) known[body] = 1
-    else {
+    if (old) {
+        known[body] = 1
+        for (k = 1; k <= m; k++) {
+            gone_n++
+            gone_id[gone_n] = mark_id[k]
+            gone_key[gone_n] = P SUBSEP mark_id[k] SUBSEP mark_kind[k]
+            gone_body[gone_n] = mark_id[k] SUBSEP mark_kind[k] SUBSEP body
+            gone_line[gone_n] = "  " P ": " mark_kind[k] " 印が消えた"
+            before[gone_key[gone_n]]++
+        }
+    } else {
         if (state == "") state = (!(P in changed) || (body in known)) ? "変更なし" : "変更あり"
         for (k = 1; k <= m; k++) {
             code_n++
@@ -96,6 +105,8 @@ function close_span(old, state,    k) {
             if (state == "変更なし") same[mark_id[k]] = 1
             if (state == "変更あり") differs[mark_id[k]] = 1
             marked[mark_id[k]] = 1
+            now[P SUBSEP mark_id[k] SUBSEP mark_kind[k]]++
+            now_body[mark_id[k] SUBSEP mark_kind[k] SUBSEP body] = 1
         }
     }
     m = 0
@@ -129,15 +140,33 @@ function read_code(path, old, state,    lineno, rest, kind, id, col) {
         if (trim(body) != "") close_span(old, state)
         m++
         mark_id[m] = id
+        mark_kind[m] = kind
         mark_at[m] = path ":" lineno ":" col ": " kind
     }
     close_span(old, state)
     done(path, old)
 }
 
-function show_code(id, only,    k, s) {
+# ファイルの中で減った印のうち、中身ごとほかのファイルに移ったものでなければ、消えたとする。
+function find_gone(    k, key) {
+    for (k = 1; k <= gone_n; k++) {
+        key = gone_key[k]
+        # 同じファイルの同じ印は、1 回だけ示す。
+        if ((key in told) || before[key] <= now[key] + 0 || (gone_body[k] in now_body)) continue
+        told[key] = 1
+        code_n++
+        code_id[code_n] = gone_id[k]
+        code_state[code_n] = "印が消えた"
+        code_line[code_n] = gone_line[k]
+        differs[gone_id[k]] = 1
+    }
+}
+
+function show_code(id, differing,    k) {
     for (k = 1; k <= code_n; k++) {
-        if (code_id[k] == id && (only == "" || code_state[k] == only)) print code_line[k]
+        if (code_id[k] != id) continue
+        if (differing && code_state[k] != "変更あり" && code_state[k] != "印が消えた") continue
+        print code_line[k]
     }
 }
 
@@ -170,6 +199,7 @@ END {
         if (kind_of[i] == "maybesub" && !(p in own)) read_code(p, 0, "submodule の中なので比べられない")
     }
 
+    find_gone()
     print "比べる相手: " ENVIRON["OWLDEX_LITE_LABEL"]
     print ""
     print "変わった要件"
@@ -187,14 +217,14 @@ END {
         if (!(id in marked)) note = "（コードからの印なし）"
         else if (change == "変わった" && (id in same) && !(id in differs)) note = "（指しているコードに変更なし）"
         print at[id] ": " change " " id " " titles[id] note
-        show_code(id, "")
+        show_code(id, 0)
     }
     for (i = 1; i <= old_n; i++) {
         id = old_order[i]
         if (id in new_body) continue
         count++
         print old_file[id] ": 消えた " id " " old_title[id]
-        show_code(id, "")
+        show_code(id, 0)
     }
     if (count == 0) print "なし"
     print ""
@@ -205,7 +235,7 @@ END {
         if (!(id in quiet) || !(id in differs)) continue
         count++
         print at[id] ": " id " " titles[id]
-        show_code(id, "変更あり")
+        show_code(id, 1)
     }
     if (count == 0) print "なし"
 }

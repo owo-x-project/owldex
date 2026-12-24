@@ -320,7 +320,7 @@ pub fn changed_files(root: &Path, rev: &str) -> BTreeSet<String> {
 
 /// `rev` の版で、`words` のどれかを含むテキストのファイル。worktree の直下からのパス。
 pub fn files_with(root: &Path, rev: &str, words: &[&str]) -> Vec<String> {
-    let mut args = vec!["grep", "-l", "-z", "-I", "-F", "--full-name"];
+    let mut args = vec!["grep", "--no-color", "-l", "-z", "-I", "-F", "--full-name"];
     for w in words {
         args.extend(["-e", w]);
     }

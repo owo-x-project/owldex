@@ -106,6 +106,21 @@ fn changes_は変わった要件と_それを指すコードが変わったか�
         .text("changes", json!({ "against": "HEAD" }))
         .ends_with(last)));
 
+    // 実装を印ごと消すと、印が消えたと示す。テストは残るので「印なし」とは言わない。
+    std::fs::remove_file(main.join("src/other.rs")).unwrap();
+    std::fs::write(main.join("src/main.rs"), "fn main() {}\n").unwrap();
+    let last = "コードだけが変わった要件\ndocs/specs/a/index.adoc:9:1: a.one 一つめ\n  src/main.rs: impl 印が消えた";
+    assert!(common::wait_until(10, || mcp
+        .text("changes", json!({}))
+        .ends_with(last)));
+    std::fs::remove_file(main.join("tests/main.rs")).unwrap();
+    std::fs::write(&doc, &edited).unwrap();
+    assert!(common::wait_until(10, || {
+        mcp
+        .text("changes", json!({}))
+        .contains("一つめ（コードからの印なし）\n  src/main.rs: impl 印が消えた\n  tests/main.rs: test 印が消えた")
+    }));
+
     // 要件を消し、印だけを残す。
     std::fs::write(&doc, text.replace("[[a.one]]", "[[a.renamed]]")).unwrap();
     assert!(common::wait_until(10, || mcp
@@ -123,6 +138,10 @@ fn changes_は_id_の書き換えと_ファイルの移動だけのコードを_
     let main = git_repo("daemon", "changes-rename");
     let doc = main.join("docs/specs/a/index.adoc");
     let text = std::fs::read_to_string(&doc).unwrap();
+    // 正本に例として書いた印は、消してもコードの変更ではない。
+    let example = format!("{text}\n----\n// owldex-{}: a.one\n----\n", "test");
+    std::fs::write(&doc, example).unwrap();
+    common::git(&main, &["commit", "-q", "-am", "example"]);
     std::fs::write(&doc, text.replace("[[a.one]]", "[[a.uno]]")).unwrap();
     // 実装は印の ID だけを書き換え、テストは別の名前のファイルにも移す。
     let renamed = |path: &str| {
@@ -142,6 +161,7 @@ fn changes_は_id_の書き換えと_ファイルの移動だけのコードを_
         "{out}"
     );
     assert!(!out.contains("変更あり"), "{out}");
+    assert!(!out.contains("a/index.adoc: test"), "{out}");
     mcp.close();
 }
 

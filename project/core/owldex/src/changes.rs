@@ -22,6 +22,8 @@ pub enum Old<'a> {
 pub enum State {
     Same,
     Changed,
+    /// 比べる相手の版にあった印が、今はない。行と桁は 0 とする。
+    Gone,
     /// submodule の中なので比べない。
     Unknown,
 }
@@ -85,13 +87,14 @@ fn read(root: &Path, path: &str) -> Option<String> {
 // owldex-impl: search.changes
 pub fn places(root: &Path, code: &CodeRefs, old: &Old) -> Places {
     let now: BTreeSet<String> = code.iter().map(|r| r.path.clone()).collect();
-    let (changed, old_texts): (BTreeSet<String>, Vec<String>) = match old {
+    let (changed, old_texts): (BTreeSet<String>, Vec<(String, String)>) = match old {
         Old::Commit(rev) => {
             let changed = repo::changed_files(root, rev);
             let texts = repo::files_with(root, rev, &["owldex-test:", "owldex-impl:"])
                 .iter()
-                .filter(|p| changed.contains(*p))
-                .filter_map(|p| repo::show(root, rev, p))
+                // コードからの参照は `docs/` の外だけで拾う。
+                .filter(|p| changed.contains(*p) && !p.starts_with("docs/"))
+                .filter_map(|p| Some((p.clone(), repo::show(root, rev, p)?)))
                 .collect();
             (changed, texts)
         }
@@ -104,21 +107,27 @@ pub fn places(root: &Path, code: &CodeRefs, old: &Old) -> Places {
             let mut changed = BTreeSet::new();
             let mut texts = vec![];
             for p in paths {
+                if repo::in_submodule(root, &p) || repo::in_submodule(other, &p) {
+                    continue;
+                }
                 let was = read(other, &p);
                 if was != read(root, &p) {
-                    texts.extend(was);
+                    texts.extend(was.map(|t| (p.clone(), t)));
                     changed.insert(p);
                 }
             }
             (changed, texts)
         }
     };
-    let known: HashSet<String> = old_texts
+    let old_spans: Vec<(String, Vec<Mark>, String)> = old_texts
         .iter()
-        .flat_map(|t| spans(t))
-        .map(|(_, body)| body)
+        .flat_map(|(p, t)| spans(t).into_iter().map(|(m, body)| (p.clone(), m, body)))
         .collect();
+    let known: HashSet<&str> = old_spans.iter().map(|(_, _, b)| b.as_str()).collect();
     let mut out = Places::new();
+    // 今ある印の、ファイルごとの数と、範囲の中身。
+    let mut count: BTreeMap<(String, String, bool), usize> = BTreeMap::new();
+    let mut bodies: HashSet<(String, bool, String)> = HashSet::new();
     for path in now {
         let submodule = repo::in_submodule(root, &path);
         let Some(text) = read(root, &path) else {
@@ -127,12 +136,14 @@ pub fn places(root: &Path, code: &CodeRefs, old: &Old) -> Places {
         for (marks, body) in spans(&text) {
             let state = if submodule {
                 State::Unknown
-            } else if !changed.contains(&path) || known.contains(&body) {
+            } else if !changed.contains(&path) || known.contains(body.as_str()) {
                 State::Same
             } else {
                 State::Changed
             };
             for (line, col, test, id) in marks {
+                *count.entry((path.clone(), id.clone(), test)).or_default() += 1;
+                bodies.insert((id.clone(), test, body.clone()));
                 out.entry(id).or_default().push(Place {
                     path: path.clone(),
                     line,
@@ -143,13 +154,44 @@ pub fn places(root: &Path, code: &CodeRefs, old: &Old) -> Places {
             }
         }
     }
+    // ファイルの中で減った印のうち、中身ごとほかのファイルに移ったものでなければ、消えたとする。
+    let mut before: BTreeMap<(String, String, bool), usize> = BTreeMap::new();
+    for (path, marks, _) in &old_spans {
+        for (_, _, test, id) in marks {
+            *before.entry((path.clone(), id.clone(), *test)).or_default() += 1;
+        }
+    }
+    for (path, marks, body) in old_spans {
+        for (_, _, test, id) in marks {
+            let key = (path.clone(), id.clone(), test);
+            let fewer = before.get(&key) > count.get(&key).or(Some(&0));
+            if fewer && !bodies.contains(&(id.clone(), test, body.clone())) {
+                // 同じファイルの同じ印は、1 回だけ示す。
+                before.remove(&key);
+                out.entry(id).or_default().push(Place {
+                    path: path.clone(),
+                    line: 0,
+                    col: 0,
+                    test,
+                    state: State::Gone,
+                });
+            }
+        }
+    }
     out
+}
+
+/// 要件を指す印が、今はないか。
+pub fn unmarked(places: &[Place]) -> bool {
+    places.iter().all(|p| p.state == State::Gone)
 }
 
 /// 変わった要件を指すコードが、比べられた範囲ではどれも変わっていないか。
 pub fn all_same(places: &[Place]) -> bool {
     places.iter().any(|p| p.state == State::Same)
-        && places.iter().all(|p| p.state != State::Changed)
+        && places
+            .iter()
+            .all(|p| matches!(p.state, State::Same | State::Unknown))
 }
 
 /// 比べる相手を決めないときの、既定のブランチから分かれたコミットと、そのブランチの名前。
@@ -203,6 +245,7 @@ mod tests {
         };
         assert!(all_same(&[place(State::Same), place(State::Unknown)]));
         assert!(!all_same(&[place(State::Same), place(State::Changed)]));
+        assert!(!all_same(&[place(State::Same), place(State::Gone)]));
         assert!(!all_same(&[place(State::Unknown)]));
         assert!(!all_same(&[]));
     }

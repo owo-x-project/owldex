@@ -183,7 +183,7 @@ submodule の中のパスを git が無視するかは、その submodule の中
 |`git diff --name-only --no-renames <ref> --` と `git ls-files --others --exclude-standard`
 
 |比べる相手の版で、要件を指すコメントのあるファイル
-|`git grep -l -I -F --full-name -e owldex-test: -e owldex-impl: <ref> --`
+|`git grep --no-color -l -I -F --full-name -e owldex-test: -e owldex-impl: <ref> --`
 
 |既定のブランチから分かれたコミット
 |`git merge-base HEAD <ブランチ>`

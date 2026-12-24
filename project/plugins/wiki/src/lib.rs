@@ -324,6 +324,8 @@ const EXAMPLE_LIMITS: &str = r#"書き方
 :wiki-verified: 2026-12-21 ai
 :wiki-stale-after: 2027-06-30
 
+上限は、認証の仕方で決まる{empty}footnote:[https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api[Rate limits for the REST API]]。
+
 [cols="1,1"]
 |===
 |呼び出し方 |1 時間の上限
@@ -336,7 +338,7 @@ const EXAMPLE_LIMITS: &str = r#"書き方
 |===
 
 上限を超えると、`403` か `429` が返り、`x-ratelimit-remaining` が `0` になる。
-`x-ratelimit-reset` の時刻まで待ってから呼び直す{empty}footnote:[https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api[Rate limits for the REST API]]。
+`x-ratelimit-reset` の時刻まで待ってから呼び直す。
 ```"#;
 
 const EXAMPLE_CONCEPT: &str = r#"書き方

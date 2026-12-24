@@ -13,6 +13,9 @@ git rev-parse --is-inside-work-tree >/dev/null 2>&1 || {
 # リポジトリを書き換えず、日本語のパスをそのまま受け取る。
 GIT_OPTIONAL_LOCKS=0
 export GIT_OPTIONAL_LOCKS
+# Git Bash に、`<ref>:<パス>` の引数を Windows のパスへ書き換えさせない。
+MSYS_NO_PATHCONV=1
+export MSYS_NO_PATHCONV
 g() { git -c core.quotePath=false "$@" 2>/dev/null; }
 
 base= label=
@@ -35,12 +38,15 @@ else
   }
 fi
 
+# 利用者の git の設定（submodule をたどる、色を付ける）に左右されずに、印のあるファイルを探す。
+marks() { g grep --no-color --no-recurse-submodules -I -e owldex-impl: -e owldex-test: "$@"; }
 tag() { awk -v t="$1" '{ print t "\t" $0 }'; }
 {
   { g diff --name-only --no-renames --relative "$base" -- .; g ls-files --others --exclude-standard; } | tag changed
   g ls-tree -r --name-only "$base" -- docs/specs/ | grep '\.adoc$' | tag oldspec
   find docs/specs -name '*.adoc' -type f 2>/dev/null | LC_ALL=C sort | tag spec
-  g grep -l -I -e owldex-impl: -e owldex-test: "$base" -- . ':(exclude)docs' | sed "s/^$base://" | tag oldcode
-  g grep --untracked -l -I -e owldex-impl: -e owldex-test: -- . ':(exclude)docs' | tag code
-  g grep --recurse-submodules -l -I -e owldex-impl: -e owldex-test: -- . ':(exclude)docs' | tag maybesub
-} | OWLDEX_LITE_BASE=$base OWLDEX_LITE_LABEL=$label awk -f "$here/changes.awk"
+  marks -l "$base" -- . ':(exclude)docs' | sed "s/^$base://" | tag oldcode
+  # --untracked は、git が追っていても無視の設定に当たるファイルを拾わないので、両方を合わせる。
+  { marks -l --untracked -- . ':(exclude)docs'; marks -l -- . ':(exclude)docs'; } | LC_ALL=C sort -u | tag code
+  g grep --no-color --recurse-submodules -l -I -e owldex-impl: -e owldex-test: -- . ':(exclude)docs' | tag maybesub
+} | OWLDEX_LITE_BASE=$base:$(g rev-parse --show-prefix) OWLDEX_LITE_LABEL=$label awk -f "$here/changes.awk"

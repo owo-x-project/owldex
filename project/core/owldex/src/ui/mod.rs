@@ -445,6 +445,10 @@ fn changes_text(ws: &Workspace, map: &map::Map, places: &Places, against: &str) 
         for c in found {
             let kind = if c.test { "test" } else { "impl" };
             let state = match c.state {
+                State::Gone => {
+                    out.push(format!("  {}: {kind} 印が消えた", c.path));
+                    continue;
+                }
                 State::Same => "変更なし",
                 State::Changed => "変更あり",
                 State::Unknown => "submodule の中なので比べられない",
@@ -466,7 +470,7 @@ fn changes_text(ws: &Workspace, map: &map::Map, places: &Places, against: &str) 
         };
         let note = match change {
             diff::Change::Gone => "",
-            _ if found.is_empty() => "（コードからの印なし）",
+            _ if changes::unmarked(found) => "（コードからの印なし）",
             diff::Change::Modified if changes::all_same(found) => "（指しているコードに変更なし）",
             _ => "",
         };
@@ -481,7 +485,7 @@ fn changes_text(ws: &Workspace, map: &map::Map, places: &Places, against: &str) 
     for p in map.points.iter() {
         let found: Vec<CodePlace> = of(p)
             .iter()
-            .filter(|c| c.state == State::Changed)
+            .filter(|c| matches!(c.state, State::Changed | State::Gone))
             .cloned()
             .collect();
         if p.requirement && p.change.is_none() && !found.is_empty() {
@@ -1029,9 +1033,9 @@ impl Ctx<'_> {
             source_url: &|d| self.url_at(&doc_url("", d), &[("view", Some("source"))]),
             against: self.param("diff"),
             stale: marked(diff::Change::Modified, &|p| changes::all_same(p)),
-            unmarked: marked(diff::Change::Added, &|p| p.is_empty())
+            unmarked: marked(diff::Change::Added, &changes::unmarked)
                 .into_iter()
-                .chain(marked(diff::Change::Modified, &|p| p.is_empty()))
+                .chain(marked(diff::Change::Modified, &changes::unmarked))
                 .map(|(e, _)| e)
                 .collect(),
             review: map
@@ -1432,7 +1436,7 @@ impl Ctx<'_> {
                     }
                     h2 { @if title.is_empty() { (point.label) } @else { (PreEscaped(html::to_html(&title))) } }
                     (map::state(point, at, overlay, candidate.is_some()))
-                    @if code.as_ref().is_some_and(Vec::is_empty) { p .point-state { "コードからの印なし" } }
+                    @if code.as_ref().is_some_and(|p| changes::unmarked(p)) { p .point-state { "コードからの印なし" } }
                     @if let Some(places) = stale {
                         h3 { "指しているコードに変更なし" }
                         ul .point-links {

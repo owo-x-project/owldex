@@ -419,7 +419,69 @@ fn 本体の軽い版は変わった要件と_それを指すコードが変わ�
     );
     assert!(!out.contains("変更あり"), "{out}");
 
+    // 印ごと消したコードも示す。
+    fs::write(root.join("docs/specs/index.adoc"), spec).unwrap();
+    fs::write(root.join("src/moved.rs"), &one).unwrap();
+    let (_, out, _) = changes(&root, &[]);
+    assert!(
+        out.ends_with("コードだけが変わった要件\ndocs/specs/index.adoc:10:1: a.two 二つめ\n  src/一.rs: test 印が消えた\n"),
+        "{out}"
+    );
+
     let (code, _, err) = changes(&root, &["nothing"]);
     assert_eq!(code, 2);
     assert!(err.contains("`nothing`"), "{err}");
+}
+
+// owldex-test: lite.skills
+#[test]
+fn 変わった要件の一覧は_git_の設定と_無視したファイルと_リポジトリの途中の場所に左右されない() {
+    let mark = |kind: &str, id: &str| format!("// owldex-{kind}: {id}\n");
+    let spec = "= A\n:description: A\n:toc: left\n\n== 要件\n\n[[a.one]]一つめ::\n文。\n";
+    let root = repo(
+        "changes-config",
+        &[
+            (".gitignore", "gen.rs\n"),
+            ("app/docs/specs/index.adoc", spec),
+            (
+                "app/src/a.rs",
+                &format!("{}fn one() {{}}\n", mark("impl", "a.one")),
+            ),
+            (
+                "app/src/gen.rs",
+                &format!("{}fn gen() {{}}\n", mark("test", "a.one")),
+            ),
+        ],
+    );
+    git(&root, &["init", "-q", "-b", "main"]);
+    git(&root, &["config", "submodule.recurse", "true"]);
+    git(&root, &["config", "color.ui", "always"]);
+    git(&root, &["config", "color.grep", "always"]);
+    git(&root, &["add", "-A"]);
+    git(&root, &["add", "-f", "app/src/gen.rs"]);
+    git(&root, &["commit", "-q", "-m", "init"]);
+    let app = root.join("app");
+    fs::write(
+        app.join("docs/specs/index.adoc"),
+        spec.replace("文。", "変えた文。"),
+    )
+    .unwrap();
+    fs::write(
+        app.join("src/a.rs"),
+        format!("use x;\n{}fn one() {{}}\n", mark("impl", "a.one")),
+    )
+    .unwrap();
+    let (code, out, err) = changes(&app, &["main"]);
+    assert_eq!(
+        (code, out.as_str(), err.as_str()),
+        (
+            0,
+            "比べる相手: main\n\n変わった要件\n\
+             docs/specs/index.adoc:7:1: 変わった a.one 一つめ（指しているコードに変更なし）\n  \
+             src/a.rs:2:17: impl 変更なし\n  \
+             src/gen.rs:1:17: test 変更なし\n\n\
+             コードだけが変わった要件\nなし\n",
+            ""
+        )
+    );
 }

@@ -84,7 +84,7 @@ wiki に置かないもの
 | 外部サービスの癖、上限 | 外の事実（`reference`） | 値、条件、出典、確かめ直す日 | 使い方の手順 |
 | 業務知識、用語 | 背景（`concept`） | 何か、なぜ要るか、範囲、例 | システムが満たす決まり |
 
-内容に合う 1 つを読んでから書く。見本の `assets/` のファイルは、そのまま写して書き換える雛形として使える
+内容に合う 1 つを読んでから書く。見本の `assets/` のファイルは、そのまま写して書き換える雛形として使える。`:wiki-verified:` と `:wiki-stale-after:` は写さず、自分で確かめた日と者に合わせて書く
 - 手順書、環境構築、リリース: [references/task.md](references/task.md)、見本は [assets/task.adoc](assets/task.adoc)
 - 障害対応: [references/troubleshooting.md](references/troubleshooting.md)、見本は [assets/troubleshooting.adoc](assets/troubleshooting.adoc)
 - リサーチ、計測: [references/research.md](references/research.md)、見本は [assets/research.adoc](assets/research.adoc)

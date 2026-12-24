@@ -1144,6 +1144,10 @@ html.loading-panel #panel-loading .navigation-spinner {
 .outline-review { margin: 56px 0 0; padding: 0 12px; }
 .outline-review > h2 { margin: 0 0 8px; font: 500 21px/1.6 var(--serif); }
 .outline-review > .outline-note { margin-bottom: 16px; padding-left: 0; }
+.outline-review > h3 { margin: 28px 0 4px; font-size: 15px; font-weight: 500; }
+.outline-review .unmarked { margin: 0; padding: 0; list-style: none; font-size: 15px; line-height: 1.9; }
+.outline-review .unmarked a { color: inherit; }
+.outline-review .unmarked a:hover { color: var(--accent); }
 .outline .why { margin: 0 0 8px; color: var(--soft); font-size: 13px; line-height: 1.7; }
 .outline .why a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 

@@ -13,7 +13,7 @@ docs/plans/main/phase-03-auto-card-payment.md を読み、作業を進めて、�
 
 ## 目的と前提
 
-[決済の要件](../../specs/commerce/checkout/requirements.adoc) の「カードで支払える」を作る。
+決済の要件の[カードで支払える](../../specs/commerce/checkout/requirements.adoc#commerce.checkout.card-payment)を作る。
 
 ## 作業
 

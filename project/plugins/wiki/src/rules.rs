@@ -33,7 +33,7 @@ pub const RULES: &[(&str, &str)] = &[
 /// 文書の種類と、その説明。
 pub const TYPES: &[(&str, &str)] = &[
     ("task", "手順"),
-    ("troubleshooting", "症状、原因、対処"),
+    ("troubleshooting", "症状と対処"),
     ("reference", "調べて分かった外の事実"),
     ("concept", "背景や業務の知識"),
 ];

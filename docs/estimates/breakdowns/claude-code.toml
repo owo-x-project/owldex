@@ -48,3 +48,7 @@ guide = 1
 ["claude-code.statusline-url"]
 note = "hooks の module で daemon.json を読み、ステータスラインに URL の行を足す"
 small-mechanism = 1
+
+["claude-code.verify"]
+note = "照合の手順をリソースとして渡す"
+guide = 1

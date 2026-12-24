@@ -16,6 +16,7 @@ wiki に置かないもの
 - 採らなかった案に結び付いた理由。取捨選択の記録に書く
 - 期限のある作業。作業計画に書く
 - AI の振る舞いの指示。`CLAUDE.md` や Skill に書く
+- 障害の事後検証と議事録は、専用の置き場を作らず中身で分ける。対処は wiki、再発防止は作業計画、決まりは正本に書く
 - 迷ったら「あるべき姿を変えたら書き換わるか」で分ける。書き換わるなら正本に書く
 
 正本との分け方
@@ -24,8 +25,8 @@ wiki に置かないもの
 
 書き方
 - 書く前に、下の「手順を探すとき」の探し方で既にある文書を探し、あれば書き足す
-- 置き場所と名前は 下の「置き場所と名前を決めるとき」に従って決める
-- 文書の頭と、種類ごとの見本は 下の「文書の頭を書くとき」に従う
+- 置き場所と名前は下の「置き場所と名前を決めるとき」に従って決める
+- 内容ごとに書くこと、文書の頭、見本の選び方は下の「書くことと文書の頭を決めるとき」に従う
 - 調べて書いた外の事実には、出典をリンクか脚注で添える。資料の選び方と脚注の書き方は [references/evidence.md](references/evidence.md) を読む
 - 中身を確かめたら `:wiki-verified:` に日付と、確かめたのが人なら `human`、AI なら `ai` を書く。AI が書いたものを人が確かめたら `human` に直す
 - 外のサービスの仕様のように変わりやすい事実には、確かめ直す日を `:wiki-stale-after:` に書く
@@ -59,13 +60,13 @@ wiki に置かないもの
 - 書く前に検索で既にある文書を探し、あれば書き足す。同じ事実を 2 か所に書かず、xref で指す
 - 置き換えたら、古い文書に `:wiki-superseded-by:` を付ける。消すときは、その文書を指しているリンクを直す
 
-## 文書の頭を書くとき
+## 書くことと文書の頭を決めるとき
 
 文書の頭
 - `= 題`、`:description:`（一覧に出す 1 文）、`:toc: left` を書く
 - `:wiki-type:` は必須で、次のどれか
   - `task`: 手順
-  - `troubleshooting`: 症状、原因、対処
+  - `troubleshooting`: 症状と対処
   - `reference`: 調べて分かった外の事実
   - `concept`: 背景や業務の知識
 - `:wiki-verified:` は任意。確かめた日と確かめた者を `2026-12-21 human` か `2026-12-21 ai` と書く
@@ -73,15 +74,26 @@ wiki に置かないもの
 - `:wiki-superseded-by:` は任意。置き換えた先の wiki の文書を、この文書からの相対パスで書く
 - 出典は属性にせず、本文の中にリンクか脚注で書く
 
-種類ごとの見本は、そのまま写して書き換える雛形として `assets/` に置いてある
-- task: [assets/task.adoc](assets/task.adoc)
-- troubleshooting: [assets/troubleshooting.adoc](assets/troubleshooting.adoc)
-- reference: [assets/reference.adoc](assets/reference.adoc)
-- concept: [assets/concept.adoc](assets/concept.adoc)
+よくある内容と、書くこと
+
+| 内容 | 種類 | 書くこと | 書かないこと |
+|---|---|---|---|
+| 手順書、環境構築、リリース | 手順（`task`） | 前提、手順、結果の確かめ方、戻し方 | 背景の説明 |
+| 障害対応 | 症状と対処（`troubleshooting`） | 症状（エラー文はそのまま）、影響、切り分け、応急処置、恒久対処 | 起きた日ごとの記録 |
+| リサーチ、計測 | 外の事実（`reference`） | 問い、分かったこと、調べた条件、分からなかったこと | 採否の決定 |
+| 外部サービスの癖、上限 | 外の事実（`reference`） | 値、条件、出典、確かめ直す日 | 使い方の手順 |
+| 業務知識、用語 | 背景（`concept`） | 何か、なぜ要るか、範囲、例 | システムが満たす決まり |
+
+内容に合う 1 つを読んでから書く。見本の `assets/` のファイルは、そのまま写して書き換える雛形として使える。`:wiki-verified:` と `:wiki-stale-after:` は写さず、自分で確かめた日と者に合わせて書く
+- 手順書、環境構築、リリース: [references/task.md](references/task.md)、見本は [assets/task.adoc](assets/task.adoc)
+- 障害対応: [references/troubleshooting.md](references/troubleshooting.md)、見本は [assets/troubleshooting.adoc](assets/troubleshooting.adoc)
+- リサーチ、計測: [references/research.md](references/research.md)、見本は [assets/research.adoc](assets/research.adoc)
+- 外部サービスの癖、上限: [references/limits.md](references/limits.md)、見本は [assets/limits.adoc](assets/limits.adoc)
+- 業務知識、用語: [references/concept.md](references/concept.md)、見本は [assets/concept.adoc](assets/concept.adoc)
 
 ## wiki を始めるとき
 
-- `docs/wiki/` がまだなければ、書き残す文書の主題のディレクトリ（`docs/wiki/<主題>/`）を作り、種類に合う `assets/` の雛形を `<名前>.adoc` に写して書き換える。主題のディレクトリに入る文書が 1 つだけなら、`docs/wiki/<名前>.adoc` に置く
+- `docs/wiki/` がまだなければ、書き残す文書の主題のディレクトリ（`docs/wiki/<主題>/`）を作り、内容に合う `assets/` の雛形を `<名前>.adoc` に写して書き換える。主題のディレクトリに入る文書が 1 つだけなら、`docs/wiki/<名前>.adoc` に置く
 - 入口の文書（`index.adoc` など）は作らない
 
 ## 確かめる

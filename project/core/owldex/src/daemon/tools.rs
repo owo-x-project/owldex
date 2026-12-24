@@ -99,6 +99,17 @@ pub fn list() -> Vec<Value> {
             },
         }),
         json!({
+            "name": "changes",
+            "description": "比べる相手から変わった要件と、それを指すコードが変わったか、コードだけが変わった要件を返す",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "against": { "type": "string", "description": "比べる相手。worktree の名前（メインの worktree は main）か git の ref。省略すると、既定のブランチから分かれた所" },
+                },
+                "additionalProperties": false,
+            },
+        }),
+        json!({
             "name": "export",
             "description": "正本を指定した形式で書き出し、書き出し先を指定しなければ .owldex/out/<形式>/ に書く",
             "inputSchema": {
@@ -148,6 +159,7 @@ pub fn list() -> Vec<Value> {
 type Changed = Option<(String, Vec<String>)>;
 
 /// ツールを呼び、結果の文字列、誤りか、変えたファイルを返す。
+/// `changes` は、UI の差分と同じ描画を使うので、ここではなく `ui::changes` が答える。
 pub fn call(state: &mut State, worktree: &str, name: &str, args: Value) -> (String, bool, Changed) {
     let args = if args.is_null() { json!({}) } else { args };
     let result = match name {

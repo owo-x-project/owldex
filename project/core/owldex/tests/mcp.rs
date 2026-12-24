@@ -37,6 +37,185 @@ fn search_と_refs_がメモリの上の索引から結果を返す() {
     mcp.close();
 }
 
+// owldex-test: search.changes
+// owldex-test: claude-code.mcp-read-only
+#[test]
+fn changes_は変わった要件と_それを指すコードが変わったかを返す() {
+    let main = git_repo("daemon", "changes");
+    let (mut mcp, _) = Mcp::start(&main);
+    // 何も変えていなければ、何も出ない。
+    let out = mcp.text("changes", json!({}));
+    assert!(
+        out.starts_with("比べる相手: main から分かれた所（"),
+        "{out}"
+    );
+    assert!(
+        out.ends_with("変わった要件\nなし\n\nコードだけが変わった要件\nなし"),
+        "{out}"
+    );
+
+    // 要件だけを変える。コードには印の書き方だけの違いを入れる。
+    let doc = main.join("docs/specs/a/index.adoc");
+    let text = std::fs::read_to_string(&doc).unwrap();
+    let edited = format!(
+        "{}\n\n[[a.new]]新しい要件::\n足した文。\n",
+        text.trim_end().replacen("::\n", "::\n変えた文。\n", 1)
+    );
+    std::fs::write(&doc, &edited).unwrap();
+    let mark = |kind: &str, id: &str| format!("// owldex-{kind}: {id}\n");
+    std::fs::write(
+        main.join("src/main.rs"),
+        format!(
+            "// 前に足した行\n{}\nfn main() {{}}\n",
+            mark("impl", "a.one")
+        ),
+    )
+    .unwrap();
+    assert!(common::wait_until(10, || mcp
+        .text("changes", json!({}))
+        .contains("増えた")));
+    let out = mcp.text("changes", json!({}));
+    assert!(
+        out.contains(
+            "docs/specs/a/index.adoc:9:1: 変わった a.one 一つめ（指しているコードに変更なし）\n  src/main.rs:2:17: impl 変更なし\n  tests/main.rs:1:17: test 変更なし"
+        ),
+        "{out}"
+    );
+    assert!(
+        out.contains(": 増えた a.new 新しい要件（コードからの印なし）"),
+        "{out}"
+    );
+    assert!(out.ends_with("コードだけが変わった要件\nなし"), "{out}");
+
+    // コードも変えれば、変更なしとは言わない。git に足していないファイルも見る。
+    std::fs::write(
+        main.join("src/other.rs"),
+        format!("{}fn other() {{}}\n", mark("impl", "a.one")),
+    )
+    .unwrap();
+    assert!(common::wait_until(10, || mcp
+        .text("changes", json!({}))
+        .contains("src/other.rs:1:17: impl 変更あり")));
+    let out = mcp.text("changes", json!({}));
+    assert!(!out.contains("指しているコードに変更なし"), "{out}");
+
+    // 正本を戻せば、コードだけが変わった要件になる。
+    std::fs::write(&doc, &text).unwrap();
+    let last = "コードだけが変わった要件\ndocs/specs/a/index.adoc:9:1: a.one 一つめ\n  src/other.rs:1:17: impl 変更あり";
+    assert!(common::wait_until(10, || mcp
+        .text("changes", json!({ "against": "HEAD" }))
+        .ends_with(last)));
+
+    // 実装を印ごと消すと、印が消えたと示す。テストは残るので「印なし」とは言わない。
+    std::fs::remove_file(main.join("src/other.rs")).unwrap();
+    std::fs::write(main.join("src/main.rs"), "fn main() {}\n").unwrap();
+    let last = "コードだけが変わった要件\ndocs/specs/a/index.adoc:9:1: a.one 一つめ\n  src/main.rs: impl 印が消えた";
+    assert!(common::wait_until(10, || mcp
+        .text("changes", json!({}))
+        .ends_with(last)));
+    std::fs::remove_file(main.join("tests/main.rs")).unwrap();
+    std::fs::write(&doc, &edited).unwrap();
+    assert!(common::wait_until(10, || {
+        mcp
+        .text("changes", json!({}))
+        .contains("一つめ（コードからの印なし）\n  src/main.rs: impl 印が消えた\n  tests/main.rs: test 印が消えた")
+    }));
+
+    // 要件を消し、印だけを残す。
+    std::fs::write(&doc, text.replace("[[a.one]]", "[[a.renamed]]")).unwrap();
+    assert!(common::wait_until(10, || mcp
+        .text("changes", json!({}))
+        .contains("消えた a.one 一つめ")));
+
+    let (out, is_error) = mcp.call("changes", json!({ "against": "nothing" }));
+    assert!(is_error && out.contains("`nothing`"), "{out}");
+    mcp.close();
+}
+
+// owldex-test: search.changes
+#[test]
+fn changes_は_id_の書き換えと_ファイルの移動だけのコードを_変わったものとしない() {
+    let main = git_repo("daemon", "changes-rename");
+    let doc = main.join("docs/specs/a/index.adoc");
+    let text = std::fs::read_to_string(&doc).unwrap();
+    // 正本に例として書いた印は、消してもコードの変更ではない。
+    let example = format!("{text}\n----\n// owldex-{}: a.one\n----\n", "test");
+    std::fs::write(&doc, example).unwrap();
+    common::git(&main, &["commit", "-q", "-am", "example"]);
+    std::fs::write(&doc, text.replace("[[a.one]]", "[[a.uno]]")).unwrap();
+    // 実装は印の ID だけを書き換え、テストは別の名前のファイルにも移す。
+    let renamed = |path: &str| {
+        std::fs::read_to_string(main.join(path))
+            .unwrap()
+            .replace("a.one", "a.uno")
+    };
+    std::fs::write(main.join("src/main.rs"), renamed("src/main.rs")).unwrap();
+    std::fs::write(main.join("tests/moved.rs"), renamed("tests/main.rs")).unwrap();
+    std::fs::remove_file(main.join("tests/main.rs")).unwrap();
+    let (mut mcp, _) = Mcp::start(&main);
+    let out = mcp.text("changes", json!({}));
+    assert!(
+        out.contains(
+            "a.uno 一つめ\n  src/main.rs:1:17: impl 変更なし\n  tests/moved.rs:1:17: test 変更なし"
+        ),
+        "{out}"
+    );
+    assert!(!out.contains("変更あり"), "{out}");
+    assert!(!out.contains("a/index.adoc: test"), "{out}");
+    mcp.close();
+}
+
+// owldex-test: search.changes
+#[test]
+fn changes_は_worktree_とも比べ_submodule_の中は比べられないと示す() {
+    let main = git_repo("daemon", "changes-wt");
+    // submodule は、`.git` を持つ入れ子のリポジトリとして足す。
+    let sub = main.join("vendor/lib");
+    std::fs::create_dir_all(&sub).unwrap();
+    std::fs::write(
+        sub.join("lib.rs"),
+        format!("// owldex-{}: a.one\nfn lib() {{}}\n", "impl"),
+    )
+    .unwrap();
+    common::git(&sub, &["init", "-q", "-b", "main"]);
+    common::git(&sub, &["add", "-A"]);
+    common::git(&sub, &["commit", "-q", "-m", "init"]);
+    let wt = main.with_file_name(format!(
+        "{}-wt",
+        main.file_name().unwrap().to_string_lossy()
+    ));
+    let _ = std::fs::remove_dir_all(&wt);
+    common::git(
+        &main,
+        &["worktree", "add", "-q", "-b", "side", wt.to_str().unwrap()],
+    );
+    common::git(
+        &main,
+        &["-c", "advice.addEmbeddedRepo=false", "add", "vendor/lib"],
+    );
+    common::git(&main, &["commit", "-q", "-m", "sub"]);
+    std::fs::write(
+        main.join("tests/main.rs"),
+        format!("// owldex-{}: a.one\n#[test]\nfn two() {{}}\n", "test"),
+    )
+    .unwrap();
+    let (mut mcp, _) = Mcp::start(&main);
+    let name = wt.file_name().unwrap().to_string_lossy().into_owned();
+    let get = |mcp: &mut Mcp| mcp.text("changes", json!({ "against": name }));
+    assert!(common::wait_until(10, || get(&mut mcp)
+        .contains("tests/main.rs:1:17: test 変更あり")));
+    let out = get(&mut mcp);
+    assert!(out.starts_with(&format!("比べる相手: {name}\n")), "{out}");
+    assert!(!out.contains("src/main.rs"), "{out}");
+    let doc = main.join("docs/specs/a/index.adoc");
+    let text = std::fs::read_to_string(&doc).unwrap();
+    std::fs::write(&doc, text.replacen("::\n", "::\n変えた文。\n", 1)).unwrap();
+    assert!(common::wait_until(10, || get(&mut mcp).contains(
+        "vendor/lib/lib.rs:1:17: impl submodule の中なので比べられない"
+    )));
+    mcp.close();
+}
+
 // owldex-test: check.move
 // owldex-test: claude-code.mcp-read-only
 #[test]
@@ -100,9 +279,10 @@ fn tool_names(mcp: &mut Mcp) -> Vec<String> {
 }
 
 /// 本体のリソース。
-const CORE_RESOURCES: [&str; 5] = [
+const CORE_RESOURCES: [&str; 6] = [
     "owldex://guide/conventions",
     "owldex://guide/code",
+    "owldex://guide/verify",
     "owldex://guide/conversation",
     "owldex://guide/evidence",
     "owldex://guide/index",
@@ -133,7 +313,7 @@ fn 指示文に本体の要約とインデクスを載せ_正本の規約をリ�
     );
     assert!(
         instructions.ends_with(
-            "\n- 正本を書く・直すときは、owldex://guide/conventions を読んでから進める\n- 要件を実装する・テストを書くときは、owldex://guide/code を読んでから進める"
+            "\n- 正本を書く・直すときは、owldex://guide/conventions を読んでから進める\n- 要件を実装する・テストを書くときは、owldex://guide/code を読んでから進める\n- フェーズを閉じる前と、プルリクエストを出す前に、変更が正本と合っているかを照合するときは、owldex://guide/verify を読んでから進める"
         ),
         "{instructions}"
     );
@@ -157,7 +337,9 @@ fn 指示文に本体の要約とインデクスを載せ_正本の規約をリ�
 }
 
 /// どのプロジェクトでも変わらないツールの一覧。
-const TOOLS: [&str; 6] = ["check", "search", "refs", "export", "mv", "plugin"];
+const TOOLS: [&str; 7] = [
+    "check", "search", "refs", "changes", "export", "mv", "plugin",
+];
 
 // owldex-test: claude-code.mcp-instructions
 // owldex-test: claude-code.runtime-plugin-change
@@ -196,6 +378,7 @@ fn 見せるものは固定で_つないでいる間に宣言したプラグイ�
         [
             "owldex://guide/conventions",
             "owldex://guide/code",
+            "owldex://guide/verify",
             "owldex://guide/conversation",
             "owldex://guide/evidence",
             "owldex://guide/index",

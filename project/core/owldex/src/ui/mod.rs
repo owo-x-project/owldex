@@ -42,6 +42,7 @@ use owldex_plugin_host::{Fragment, Others, PlacedCall, PluginHost, RenderTarget}
 use owldex_search::{Index, Query, UnitKind, search_worktrees};
 
 use crate::{
+    changes::{self, Place as CodePlace, Places, State},
     daemon::{Daemon, MAIN_NAME},
     repo,
 };
@@ -312,6 +313,8 @@ struct Snap {
     worktrees: Vec<(String, PathBuf)>,
     /// すべての worktree の名前と正本。
     specs: BTreeMap<String, Arc<Workspace>>,
+    /// すべての worktree の名前と、コードからの参照。
+    codes: BTreeMap<String, Arc<CodeRefs>>,
 }
 
 impl Snap {
@@ -340,6 +343,11 @@ impl Snap {
                 .worktrees
                 .values()
                 .map(|w| (w.name.clone(), w.ws.clone()))
+                .collect(),
+            codes: state
+                .worktrees
+                .values()
+                .map(|w| (w.name.clone(), w.code.clone()))
                 .collect(),
         })
     }
@@ -377,6 +385,118 @@ impl Target {
             Target::Ref(rev) => format!("commit:{rev}"),
         }
     }
+}
+
+// owldex-impl: search.changes
+/// MCP の `changes` の答え。UI の差分と同じ対応付けで、変わった要件と、それを指すコードを並べる。
+pub(crate) fn changes(
+    daemon: &Daemon,
+    name: &str,
+    against: Option<&str>,
+) -> Result<String, String> {
+    let snap = Snap::take(daemon, name).ok_or("この worktree を読めない")?;
+    let (target, label) = match against {
+        None => {
+            let (rev, branch) = changes::fork_point(&snap.root).ok_or(
+                "既定のブランチが分からない。`against` に、worktree の名前か git の ref を渡す",
+            )?;
+            let label = format!("{branch} から分かれた所（{}）", &rev[..rev.len().min(7)]);
+            (Target::Ref(rev), label)
+        }
+        Some(a) => {
+            let wanted = if a == MAIN_NAME { "" } else { a };
+            let other = snap
+                .worktrees
+                .iter()
+                .find(|(n, _)| n == wanted && *n != snap.name);
+            let target = match other {
+                Some((n, root)) => Target::Worktree(n.clone(), root.clone()),
+                None => repo::resolve_rev(&snap.root, a)
+                    .map(Target::Ref)
+                    .ok_or_else(|| format!("`{a}` という worktree も git の ref もない"))?,
+            };
+            (target, a.to_string())
+        }
+    };
+    let params = Params::new();
+    let ctx = Ctx {
+        daemon,
+        snap,
+        params: &params,
+        rest: String::new(),
+        deferred: false,
+        tree_request: None,
+    };
+    let map = ctx.map_of(Some(&target));
+    let places = ctx.read_places(&target);
+    Ok(changes_text(&ctx.snap.ws, &map, &places, &label))
+}
+
+fn changes_text(ws: &Workspace, map: &map::Map, places: &Places, against: &str) -> String {
+    let line = |p: &map::Point| {
+        let at = ws
+            .document(&p.doc)
+            .and_then(|d| d.requirements().find(|(id, _)| *id == p.id))
+            .map(|(_, e)| format!(":{}:{}", e.pos.line, e.pos.col))
+            .unwrap_or_default();
+        format!("{}{at}", owldex_model::worktree_path(&p.doc))
+    };
+    let code = |found: &[CodePlace], out: &mut Vec<String>| {
+        for c in found {
+            let kind = if c.test { "test" } else { "impl" };
+            let state = match c.state {
+                State::Gone => {
+                    out.push(format!("  {}: {kind} 印が消えた", c.path));
+                    continue;
+                }
+                State::Same => "変更なし",
+                State::Changed => "変更あり",
+                State::Unknown => "submodule の中なので比べられない",
+            };
+            out.push(format!("  {}:{}:{}: {kind} {state}", c.path, c.line, c.col));
+        }
+    };
+    let of = |p: &map::Point| places.get(&p.id).map_or(&[][..], Vec::as_slice);
+    let mut out = vec![format!("比べる相手: {against}"), String::new()];
+    out.push("変わった要件".to_string());
+    let head = out.len();
+    for p in map.points.iter().filter(|p| p.requirement) {
+        let Some(change) = p.change else { continue };
+        let found = of(p);
+        let word = match change {
+            diff::Change::Added => "増えた",
+            diff::Change::Modified => "変わった",
+            diff::Change::Gone => "消えた",
+        };
+        let note = match change {
+            diff::Change::Gone => "",
+            _ if changes::unmarked(found) => "（コードからの印なし）",
+            diff::Change::Modified if changes::all_same(found) => "（指しているコードに変更なし）",
+            _ => "",
+        };
+        out.push(format!("{}: {word} {} {}{note}", line(p), p.id, p.label));
+        code(found, &mut out);
+    }
+    if out.len() == head {
+        out.push("なし".to_string());
+    }
+    out.extend([String::new(), "コードだけが変わった要件".to_string()]);
+    let head = out.len();
+    for p in map.points.iter() {
+        let found: Vec<CodePlace> = of(p)
+            .iter()
+            .filter(|c| matches!(c.state, State::Changed | State::Gone))
+            .cloned()
+            .collect();
+        if p.requirement && p.change.is_none() && !found.is_empty() {
+            out.push(format!("{}: {} {}", line(p), p.id, p.label));
+            code(&found, &mut out);
+        }
+    }
+    if out.len() == head {
+        out.push("なし".to_string());
+    }
+    out.join("\n")
 }
 
 /// 文書のパスと、描画した本文の並び。
@@ -780,7 +900,8 @@ impl Ctx<'_> {
             &|key| self.map_url(key),
             selected.map(|i| map.points[i].key.as_str()),
         );
-        let panel = selected.and_then(|i| self.point_panel(&map, i, &overlay, &hues));
+        let panel =
+            selected.and_then(|i| self.point_panel(&map, i, &overlay, target.as_ref(), &hues));
         let mut f = self.base_frame(
             "全体".to_string(),
             "",
@@ -863,6 +984,21 @@ impl Ctx<'_> {
             let body = o.entries.iter().find(|e| e.key == key).and_then(contents);
             return body.map_or_else(not_found, |b| html_response(doc(&b)));
         }
+        let places = target.as_ref().map(|t| self.code_places(t));
+        // 変わり方が `change` の要件のうち、指すコードが `want` に合うもの。
+        let marked = |change: diff::Change, want: &dyn Fn(&[CodePlace]) -> bool| {
+            let Some(places) = &places else {
+                return vec![];
+            };
+            o.entries
+                .iter()
+                .filter(|e| e.requirement && e.change == Some(change))
+                .filter_map(|e| {
+                    let found = places.get(&e.id).map_or(&[][..], Vec::as_slice);
+                    want(found).then(|| (e, self.code_links(&e.doc, &e.id, found)))
+                })
+                .collect::<Vec<_>>()
+        };
         let look = outline::Look {
             node: &|path| (self.node_title(path), self.node_description(path)),
             changed: &|e| {
@@ -896,6 +1032,12 @@ impl Ctx<'_> {
             item_url: &item_url,
             source_url: &|d| self.url_at(&doc_url("", d), &[("view", Some("source"))]),
             against: self.param("diff"),
+            stale: marked(diff::Change::Modified, &|p| changes::all_same(p)),
+            unmarked: marked(diff::Change::Added, &changes::unmarked)
+                .into_iter()
+                .chain(marked(diff::Change::Modified, &changes::unmarked))
+                .map(|(e, _)| e)
+                .collect(),
             review: map
                 .candidates()
                 .iter()
@@ -994,6 +1136,63 @@ impl Ctx<'_> {
                 o.silent.push(path.clone());
             }
         }
+    }
+
+    /// 要件を指すコードが、比べる相手から変わったか。
+    fn code_places(&self, target: &Target) -> Places {
+        let key = format!("places:{:?}:{}", self.snap.name, target.key());
+        // 印の変わらないコードの変更では世代が進まないので、短い間だけ使い回す。
+        self.daemon
+            .ui_cache
+            .get(self.snap.generation, key, Duration::from_secs(5), || {
+                serde_json::to_string(&self.read_places(target)).ok()
+            })
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    }
+
+    fn read_places(&self, target: &Target) -> Places {
+        let none = Arc::default();
+        let old = match target {
+            Target::Ref(rev) => changes::Old::Commit(rev),
+            Target::Worktree(name, root) => {
+                changes::Old::Worktree(root, self.snap.codes.get(name).unwrap_or(&none))
+            }
+        };
+        changes::places(&self.snap.root, &self.snap.code, &old)
+    }
+
+    /// 要件を指すコードを、文書の横に開くリンク。同じファイルの同じ種類の印は 1 つにまとめる。
+    fn code_links(&self, doc: &str, id: &str, places: &[CodePlace]) -> Vec<Item> {
+        let mut seen = BTreeSet::new();
+        places
+            .iter()
+            .filter(|p| seen.insert((&p.path, p.test)))
+            .map(|p| {
+                let (kind, name) = if p.test {
+                    ("test", "テスト")
+                } else {
+                    ("impl", "実装")
+                };
+                let unknown = if p.state == State::Unknown {
+                    "（submodule の中なので比べられない）"
+                } else {
+                    ""
+                };
+                let keep = self.keep_query();
+                Item {
+                    label: format!("{name} {}{unknown}", p.path),
+                    url: format!(
+                        "{}{keep}{}code={}&file={}#{id}",
+                        doc_url(&self.snap.prefix(), doc),
+                        if keep.is_empty() { "?" } else { "&" },
+                        url_encode(&format!("{kind}:{id}")),
+                        url_encode(&p.path)
+                    ),
+                    current: false,
+                }
+            })
+            .collect()
     }
 
     /// 点の要件を指す、テストと実装の数。
@@ -1164,6 +1363,7 @@ impl Ctx<'_> {
         map: &map::Map,
         at: usize,
         overlay: &map::Overlay,
+        target: Option<&Target>,
         hues: &BTreeMap<String, (String, u16)>,
     ) -> Option<Panel> {
         let point = &map.points[at];
@@ -1195,6 +1395,16 @@ impl Ctx<'_> {
             _ => BTreeMap::new(),
         };
         let candidate = candidates.get(&at);
+        // 増えたか変わった要件の、指しているコード。
+        let code = target
+            .filter(|_| {
+                let changed = [Some(diff::Change::Added), Some(diff::Change::Modified)];
+                point.requirement && changed.contains(&point.change)
+            })
+            .map(|t| self.code_places(t).remove(&point.id).unwrap_or_default());
+        let stale = code
+            .as_ref()
+            .filter(|p| point.change == Some(diff::Change::Modified) && changes::all_same(p));
         let class =
             |i: usize| map::mark_class(&map.points[i], i, overlay, candidates.contains_key(&i));
         let list = |name: &str, points: &[usize]| {
@@ -1226,6 +1436,15 @@ impl Ctx<'_> {
                     }
                     h2 { @if title.is_empty() { (point.label) } @else { (PreEscaped(html::to_html(&title))) } }
                     (map::state(point, at, overlay, candidate.is_some()))
+                    @if code.as_ref().is_some_and(|p| changes::unmarked(p)) { p .point-state { "コードからの印なし" } }
+                    @if let Some(places) = stale {
+                        h3 { "指しているコードに変更なし" }
+                        ul .point-links {
+                            @for c in self.code_links(&point.doc, &point.id, places) {
+                                li { a .candidate href=(c.url) { (c.label) } }
+                            }
+                        }
+                    }
                     (list("変わったか消えた参照先", candidate.map_or(&[], Vec::as_slice)))
                     @if !changed.is_empty() {
                         div .doc { (PreEscaped(html::to_html(&changed))) }

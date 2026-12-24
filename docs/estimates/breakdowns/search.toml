@@ -17,3 +17,8 @@ mechanism = 1
 
 ["search.disposable-index"]
 note = "索引を捨てて作り直せるキャッシュにする方針で、作業は索引の要件で数える"
+
+["search.changes"]
+note = "印の範囲ごとに比べる相手の版と見比べる仕組みと、changes のツール"
+mechanism = 1
+command = 1

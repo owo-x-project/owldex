@@ -1,8 +1,0 @@
-= GitHub の API の呼び出しの上限
-:description: GitHub の REST API の呼び出しの上限と、上限に達したときの返り方
-:toc: left
-:wiki-type: reference
-:wiki-verified: 2026-12-21 ai
-:wiki-stale-after: 2027-06-30
-
-認証した呼び出しは 1 時間に 5,000 回まで{empty}footnote:[https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api[Rate limits for the REST API]]。

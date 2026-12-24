@@ -86,7 +86,7 @@ fn fenced(text: &str, start: &str, fence: &str) -> String {
 
 const CHECK: &str = "plugins/wiki/lite/scripts/check.sh";
 const HOOK: &str = "plugins/wiki/lite/scripts/post-edit.sh";
-const KINDS: [&str; 4] = ["task", "troubleshooting", "reference", "concept"];
+const KINDS: [&str; 5] = ["task", "troubleshooting", "research", "limits", "concept"];
 
 fn asset(kind: &str) -> String {
     read(&format!("plugins/wiki/lite/skills/wiki/assets/{kind}.adoc"))
@@ -202,20 +202,28 @@ fn セッションの始めに_skill_と一覧と検査を案内する() {
 #[test]
 fn 雛形と案内は元のプラグインと同じ中身にする() {
     let source = read("plugins/wiki/src/lib.rs");
-    let format = &source[source.find("const FORMAT").unwrap()..];
+    let skill = read("plugins/wiki/lite/skills/wiki/SKILL.md");
     for kind in KINDS {
+        let example = &source[source
+            .find(&format!("const EXAMPLE_{}", kind.to_uppercase()))
+            .unwrap()..];
         assert_eq!(
             asset(kind),
-            fenced(format, &format!("{kind} の見本"), "```asciidoc"),
+            fenced(example, "見本", "```asciidoc"),
             "{kind}"
         );
+        let how = &example[example.find("書き方").unwrap()..example.find("\n\n見本").unwrap()];
+        let reference = read(&format!(
+            "plugins/wiki/lite/skills/wiki/references/{kind}.md"
+        ));
+        assert!(reference.starts_with(&format!("{how}\n\n")), "{kind}");
+        assert!(skill.contains(&format!("(references/{kind}.md)")), "{kind}");
     }
-    let skill = read("plugins/wiki/lite/skills/wiki/SKILL.md");
-    let guides = &source[source.find("const WRITING").unwrap()
-        ..source.find("const FORMAT").unwrap() + format.find("task の見本").unwrap()];
+    let guides =
+        &source[source.find("const WRITING").unwrap()..source.find("const EXAMPLE_TASK").unwrap()];
     for line in guides
         .lines()
-        .filter(|l| l.starts_with("- ") || l.starts_with("  - "))
+        .filter(|l| l.starts_with("- ") || l.starts_with("  - ") || l.starts_with("| "))
         .filter(|l| {
             !l.contains("owldex://")
                 && !l.contains("MCP")

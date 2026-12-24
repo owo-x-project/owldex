@@ -14,6 +14,7 @@ use owldex_model::{Workspace, code_refs::CodeRefs};
 use owldex_plugin_host::PluginHost;
 use serde::Serialize;
 
+mod changes;
 mod daemon;
 mod detach;
 mod guide;

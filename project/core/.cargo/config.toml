@@ -1,0 +1,3 @@
+# テストが一時ディレクトリに作るものを、テストの実行ファイルごとに片付ける。
+[target.'cfg(unix)']
+runner = ".cargo/run.sh"
